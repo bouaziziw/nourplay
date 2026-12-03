@@ -18,13 +18,19 @@ export default function TwoFactorScreen({ route }: Props) {
   const [loading, setLoading] = useState(false)
 
   const handleVerify = async () => {
-    if (!auth || code.length < 6) return
+    if (!auth || loading || code.length < 6) return
     setError('')
     setLoading(true)
     try {
       await auth.loginWith2fa(userId, code)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Code incorrect.')
+      if (e instanceof ApiError) {
+        setError(e.message)
+      } else if (e instanceof Error && e.name === 'AbortError') {
+        setError('Délai d’attente dépassé. Réessayez.')
+      } else {
+        setError('Impossible de contacter le serveur. Vérifiez votre connexion.')
+      }
       setCode('')
     } finally {
       setLoading(false)
@@ -55,6 +61,7 @@ export default function TwoFactorScreen({ route }: Props) {
           placeholder="000000"
           placeholderTextColor="#9ca3af"
           autoFocus
+          onSubmitEditing={handleVerify}
         />
 
         <TouchableOpacity

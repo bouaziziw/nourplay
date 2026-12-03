@@ -11,16 +11,23 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init.headers },
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string }
-    throw new ApiError(res.status, body.message ?? res.statusText)
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 15000)
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      signal: init.signal ?? controller.signal,
+      headers: { 'Content-Type': 'application/json', ...init.headers },
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({})) as { message?: string }
+      throw new ApiError(res.status, body.message ?? res.statusText)
+    }
+    if (res.status === 204) return undefined as T
+    return res.json() as Promise<T>
+  } finally {
+    clearTimeout(timeoutId)
   }
-  if (res.status === 204) return undefined as T
-  return res.json() as Promise<T>
 }
 
 function bearer(token: string): { headers: Record<string, string> } {

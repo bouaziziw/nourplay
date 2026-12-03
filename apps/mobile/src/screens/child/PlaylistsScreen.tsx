@@ -109,8 +109,17 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                   activatedAt={session.activatedAt}
                   onExpire={() => {
                     void sendLocalScreenTimeNotification(session.displayName)
+                    if (auth?.token && session.profileId) {
+                      void api.users.notifySessionExpired(auth.token, session.profileId).catch(() => {})
+                    }
                     Alert.alert('Temps écoulé ⏰', `La session de ${session.displayName} est terminée pour aujourd'hui.`, [
-                      { text: 'OK', onPress: () => childCtx?.clear() },
+                      {
+                        text: 'OK',
+                        onPress: () => {
+                          void childCtx?.clear()
+                          navigation.navigate('ProfileSelector')
+                        },
+                      },
                     ])
                   }}
                 />
@@ -245,7 +254,13 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                     void api.users.notifySessionExpired(auth.token, session.profileId).catch(() => {})
                   }
                   Alert.alert('Temps écoulé ⏰', `La session de ${session.displayName} est terminée pour aujourd'hui.`, [
-                    { text: 'OK', onPress: () => childCtx?.clear() },
+                    {
+                      text: 'OK',
+                      onPress: () => {
+                        void childCtx?.clear()
+                        navigation.navigate('ProfileSelector')
+                      },
+                    },
                   ])
                 }}
               />

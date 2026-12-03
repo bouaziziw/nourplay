@@ -20,7 +20,7 @@ export default function LoginScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(false)
 
   const handleLogin = async () => {
-    if (!auth) return
+    if (!auth || loading || !email.trim() || !password) return
     setError('')
     setLoading(true)
     try {
@@ -31,8 +31,10 @@ export default function LoginScreen({ navigation }: Props) {
     } catch (e) {
       if (e instanceof ApiError) {
         setError(e.message)
+      } else if (e instanceof Error && e.name === 'AbortError') {
+        setError('Le serveur met trop de temps à répondre. Veuillez réessayer.')
       } else if (e instanceof TypeError) {
-        setError('Serveur inaccessible. Vérifiez que le téléphone et l’ordinateur sont sur le même Wi-Fi et que l’API est démarrée.')
+        setError('Impossible de contacter le serveur. Vérifiez votre connexion internet.')
       } else {
         setError('Une erreur est survenue. Veuillez réessayer.')
       }
@@ -85,9 +87,9 @@ export default function LoginScreen({ navigation }: Props) {
             />
 
             <TouchableOpacity
-              style={[styles.btn, loading && styles.btnDisabled]}
+              style={[styles.btn, (loading || !email.trim() || !password) && styles.btnDisabled]}
               onPress={handleLogin}
-              disabled={loading}
+              disabled={loading || !email.trim() || !password}
             >
               {loading
                 ? <ActivityIndicator color="#fff" />

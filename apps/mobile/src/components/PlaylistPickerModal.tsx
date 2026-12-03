@@ -4,7 +4,7 @@ import {
   FlatList, ActivityIndicator,
 } from 'react-native'
 import { AuthContext } from '../hooks/useAuth'
-import { api, PlaylistSummary } from '../api'
+import { api, ApiError, PlaylistSummary } from '../api'
 
 interface Props {
   visible: boolean
@@ -20,26 +20,29 @@ export function PlaylistPickerModal({ visible, videoId, videoTitle, onClose, onA
   const [loading, setLoading] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
   const [added, setAdded] = useState<string | null>(null)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!visible || !auth?.token) return
     setAdded(null)
+    setError('')
     setLoading(true)
     api.playlists.list(auth.token)
       .then(setPlaylists)
-      .catch(() => {})
+      .catch(() => setError('Impossible de charger les playlists.'))
       .finally(() => setLoading(false))
   }, [visible, auth?.token])
 
   const handleAdd = async (playlistId: string) => {
     if (!auth?.token) return
     setAdding(playlistId)
+    setError('')
     try {
       await api.playlists.addVideo(auth.token, playlistId, videoId)
       setAdded(playlistId)
       setTimeout(() => { onAdded(); onClose() }, 1000)
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erreur lors de l’ajout à la playlist.')
     } finally {
       setAdding(null)
     }
@@ -52,6 +55,7 @@ export function PlaylistPickerModal({ visible, videoId, videoTitle, onClose, onA
         <View style={styles.handle} />
         <Text style={styles.title}>Ajouter à une playlist</Text>
         <Text style={styles.subtitle} numberOfLines={1}>{videoTitle}</Text>
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         {loading ? (
           <ActivityIndicator style={{ marginVertical: 32 }} color="#1c90d8" />
@@ -100,6 +104,7 @@ const styles = StyleSheet.create({
   handle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 16 },
   title: { fontSize: 16, fontWeight: '700', color: '#111827', paddingHorizontal: 20 },
   subtitle: { fontSize: 13, color: '#9ca3af', paddingHorizontal: 20, marginTop: 4, marginBottom: 12 },
+  errorText: { fontSize: 12, color: '#dc2626', paddingHorizontal: 20, marginBottom: 8, fontWeight: '600' },
   empty: { fontSize: 14, color: '#9ca3af', textAlign: 'center', paddingVertical: 24 },
   list: { paddingHorizontal: 16 },
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4, borderRadius: 12 },

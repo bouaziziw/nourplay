@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { View, Text, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native'
 
 interface Props {
@@ -39,6 +39,11 @@ export function ChildCountdownTimer({
   }, [activatedAt, sessionLimitMin])
 
   const [remainingSec, setRemainingSec] = useState<number | null>(calculateRemaining)
+  const expiredRef = useRef(false)
+
+  useEffect(() => {
+    expiredRef.current = false
+  }, [activatedAt, sessionLimitMin])
 
   useEffect(() => {
     if (!hasLimit) return
@@ -46,7 +51,8 @@ export function ChildCountdownTimer({
     const update = () => {
       const remaining = calculateRemaining()
       setRemainingSec(remaining)
-      if (remaining !== null && remaining <= 0) {
+      if (remaining !== null && remaining <= 0 && !expiredRef.current) {
+        expiredRef.current = true
         onExpire?.()
       }
     }

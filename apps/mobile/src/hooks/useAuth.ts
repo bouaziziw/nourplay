@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import * as SecureStore from 'expo-secure-store'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 
 const TOKEN_KEY = 'nourplay_access_token'
 const REFRESH_KEY = 'nourplay_refresh_token'
@@ -134,12 +134,16 @@ export function useAuthState() {
       await api.auth.verifyParentPassword(currentToken, password)
       setState(current => ({ ...current, token: currentToken, parentModeUnlocked: true }))
     } catch (err) {
-      // If 401, refresh token and retry verification
-      const refreshedToken = await refreshSession()
-      if (refreshedToken) {
-        await api.auth.verifyParentPassword(refreshedToken, password)
-        setState(current => ({ ...current, token: refreshedToken, parentModeUnlocked: true }))
-        return
+      // Only refresh & retry if the access token expired (401), not on wrong password/PIN or 429/5xx
+      const isWrongCredentials =
+        err instanceof ApiError && err.status === 401 && err.message === 'Mot de passe ou code PIN incorrect'
+      if (err instanceof ApiError && err.status === 401 && !isWrongCredentials) {
+        const refreshedToken = await refreshSession()
+        if (refreshedToken) {
+          await api.auth.verifyParentPassword(refreshedToken, password)
+          setState(current => ({ ...current, token: refreshedToken, parentModeUnlocked: true }))
+          return
+        }
       }
       throw err
     }
