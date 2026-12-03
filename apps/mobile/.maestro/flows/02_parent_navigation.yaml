@@ -6,8 +6,12 @@ env:
 - launchApp
 - runFlow: "../helpers/_login.yaml"
 
-# Navigate from ProfileSelector to parent tab bar
-- tapOn: "Tableau de bord"
+# Navigate from ProfileSelector to parent tab bar via Mode Parent unlock modal
+- tapOn: "🔒 Mode Parent"
+- assertVisible: "Accès Parent"
+- tapOn: "Mot de passe du compte"
+- inputText: ${TEST_PASSWORD}
+- tapOn: "Accéder"
 - assertVisible: "Profils enfants"
 - assertVisible: "Appuyez pour lancer le mode enfant"
 

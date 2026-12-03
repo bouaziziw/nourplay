@@ -7,6 +7,6 @@ env:
 - runFlow: "../helpers/_login.yaml"
 
 # Verify profile selector is fully rendered
-- assertVisible: "Qui regarde ?"
-- assertVisible: "Choisissez votre profil pour commencer"
+- assertVisible: "Qui regarde ? 🌈"
+- assertVisible: "Touche ton prénom pour commencer !"
 - assertVisible: "Se déconnecter"

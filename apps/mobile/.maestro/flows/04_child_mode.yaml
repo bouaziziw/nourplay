@@ -21,10 +21,9 @@ env:
 - tapOn: "Confirmer"
 
 # Should land on child playlists screen
-- assertVisible: "Mes playlists"
-- assertVisible: "Quitter"
+- assertVisible: "Playlists pour Enfants"
+- assertVisible: "Profils"
 
-# Exit child mode cleanly
-- tapOn: "Quitter"
-- tapOn: "Quitter"
-- assertVisible: "Qui regarde ?"
+# Exit back to profile selector cleanly
+- tapOn: "Profils"
+- assertVisible: "Qui regarde ? 🌈"
