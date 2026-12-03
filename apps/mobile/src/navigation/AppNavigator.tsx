@@ -1,8 +1,9 @@
-import React, { useContext, useState } from 'react'
-import { TouchableOpacity, Text, View, Platform, StyleSheet } from 'react-native'
+import React, { useContext } from 'react'
+import { ActivityIndicator, TouchableOpacity, Text, View, Platform } from 'react-native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
+import { usePushNotifications } from '../hooks/usePushNotifications'
 import { ChildCountdownTimer } from '../components/ChildCountdownTimer'
 
 // Auth screens
@@ -34,11 +35,39 @@ const Stack = createNativeStackNavigator<RootStackParamList>()
 
 export default function AppNavigator() {
   const auth = useContext(AuthContext)
+  const childCtx = useContext(ChildSessionContext)
 
-  if (!auth) return null
+  usePushNotifications(auth?.token ?? null)
+
+  if (!auth || !childCtx) return null
+
+  if (auth.loading || !childCtx.hydrated) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' }}>
+        <ActivityIndicator size="large" color="#1c90d8" />
+      </View>
+    )
+  }
+
+  const isTV = Platform.isTV
+  const navigationKey = !auth.token
+    ? 'auth'
+    : auth.parentModeUnlocked
+      ? 'parent'
+      : 'child'
 
   return (
     <Stack.Navigator
+      key={navigationKey}
+      initialRouteName={
+        !auth.token
+          ? 'Login'
+          : auth.parentModeUnlocked
+            ? 'ParentTabs'
+            : childCtx.session || isTV
+              ? 'ChildPlaylists'
+              : 'ProfileSelector'
+      }
       screenOptions={{
         headerShown: false,
         headerStyle: { backgroundColor: '#ffffff' },
@@ -56,7 +85,6 @@ export default function AppNavigator() {
       ) : auth.parentModeUnlocked ? (
         // ── Parent stack (unlocked with account password) ───────────────────────
         <>
-          <Stack.Screen name="ProfileSelector" component={ProfileSelectorScreen} />
           <Stack.Screen name="ParentTabs" component={ParentTabNavigator} />
           <Stack.Screen
             name="ParentPlaylistDetail"

@@ -44,6 +44,8 @@ export default function DashboardScreen() {
       sessionLimitMin: selected.sessionLimitMin,
       viewingSchedule: selected.viewingSchedule,
     })
+    setSelected(null)
+    auth.lockParentMode()
   }
 
   if (loading) {

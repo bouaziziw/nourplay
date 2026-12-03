@@ -1,14 +1,14 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert, Image, Modal, TextInput, KeyboardAvoidingView, Platform, ImageBackground,
+  ActivityIndicator, Alert, Image, Modal, TextInput, KeyboardAvoidingView, Platform,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
 import { PinModal } from '../../components/PinModal'
-import { api, ProfileSummary } from '../../api'
+import { api, ApiError, ProfileSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
 
@@ -27,22 +27,28 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
 
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState<ProfileSummary | null>(null)
   const [unlockVisible, setUnlockVisible] = useState(false)
   const [parentPassword, setParentPassword] = useState('')
   const [unlockError, setUnlockError] = useState('')
   const [unlocking, setUnlocking] = useState(false)
+  const childCtxRef = useRef(childCtx)
+  childCtxRef.current = childCtx
 
-  useEffect(() => {
+  const fetchProfiles = useCallback(() => {
     if (!auth?.token) return
+    setLoading(true)
+    setLoadError('')
     api.users.profiles(auth.token)
       .then(profs => {
         setProfiles(profs)
 
         // En mode TV, activer le mode enfant par défaut dès le chargement initial si aucune session
-        if (Platform.isTV && profs.length > 0 && childCtx && !childCtx.session) {
+        const currentChildCtx = childCtxRef.current
+        if (Platform.isTV && profs.length > 0 && currentChildCtx && !currentChildCtx.session) {
           const auto = profs[0]
-          void childCtx.set({
+          void currentChildCtx.set({
             profileId: auto.id,
             displayName: auto.displayName,
             ageGroup: auto.ageGroup,
@@ -53,9 +59,19 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
           navigation.navigate('ChildPlaylists')
         }
       })
-      .catch(() => {})
+      .catch(err => {
+        if (err instanceof ApiError) {
+          setLoadError(err.message || 'Impossible de charger les profils.')
+        } else {
+          setLoadError('Impossible de charger les profils. Vérifiez votre connexion.')
+        }
+      })
       .finally(() => setLoading(false))
-  }, [auth?.token, childCtx, navigation])
+  }, [auth?.token, navigation])
+
+  useEffect(() => {
+    fetchProfiles()
+  }, [fetchProfiles])
 
   useEffect(() => {
     if (route.params?.unlockParent) {
@@ -75,6 +91,8 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
       sessionLimitMin: selected.sessionLimitMin,
       viewingSchedule: selected.viewingSchedule,
     })
+    setSelected(null)
+    navigation.navigate('ChildPlaylists')
   }
 
   const handleLogout = () => {
@@ -82,6 +100,12 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
       { text: 'Annuler', style: 'cancel' },
       { text: 'Déconnexion', style: 'destructive', onPress: () => auth?.logout() },
     ])
+  }
+
+  const closeUnlockModal = () => {
+    setUnlockVisible(false)
+    setParentPassword('')
+    setUnlockError('')
   }
 
   const handleParentUnlock = async () => {
@@ -94,7 +118,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
       setUnlockVisible(false)
       setParentPassword('')
     } catch (error) {
-      setUnlockError(error instanceof Error ? error.message : 'Mot de passe incorrect.')
+      if (error instanceof ApiError) {
+        setUnlockError(error.status === 429 ? 'Trop de tentatives. Réessayez dans une minute.' : error.message || 'Mot de passe incorrect.')
+      } else if (error instanceof Error && error.name === 'AbortError') {
+        setUnlockError('Le serveur met trop de temps à répondre. Réessayez.')
+      } else {
+        setUnlockError('Impossible de contacter le serveur. Vérifiez votre connexion.')
+      }
       setParentPassword('')
     } finally {
       setUnlocking(false)
@@ -126,6 +156,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 64 }} size="large" color="#38bdf8" />
+      ) : loadError ? (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyText}>{loadError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={fetchProfiles}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
       ) : profiles.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>Aucun profil enfant disponible.</Text>
@@ -176,7 +213,7 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
       />
 
       {/* Modal de déverrouillage Mode Parent */}
-      <Modal visible={unlockVisible} transparent animationType="fade" onRequestClose={() => setUnlockVisible(false)}>
+      <Modal visible={unlockVisible} transparent animationType="fade" onRequestClose={closeUnlockModal}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Accès Parent</Text>
@@ -193,10 +230,11 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
               secureTextEntry
               autoCapitalize="none"
               autoFocus
+              onSubmitEditing={handleParentUnlock}
             />
 
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setUnlockVisible(false)}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={closeUnlockModal}>
                 <Text style={styles.cancelBtnText}>Annuler</Text>
               </TouchableOpacity>
 
@@ -341,6 +379,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#1c90d8',
     textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#1c90d8',
+  },
+  retryBtnText: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 13,
   },
   modalOverlay: {
     flex: 1,

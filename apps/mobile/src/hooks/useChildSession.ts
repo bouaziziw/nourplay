@@ -54,9 +54,15 @@ export function useChildSessionState(): ChildSessionContextValue {
 
   useEffect(() => {
     AsyncStorage.getItem(SESSION_KEY)
-      .then(raw => {
-        if (raw) setSession(JSON.parse(raw) as ChildSession)
+      .then(async raw => {
+        if (!raw) return
+        try {
+          setSession(JSON.parse(raw) as ChildSession)
+        } catch {
+          await AsyncStorage.removeItem(SESSION_KEY).catch(() => {})
+        }
       })
+      .catch(() => {})
       .finally(() => setHydrated(true))
   }, [])
 
@@ -67,8 +73,8 @@ export function useChildSessionState(): ChildSessionContextValue {
   }, [])
 
   const clear = useCallback(async () => {
-    await AsyncStorage.removeItem(SESSION_KEY)
     setSession(null)
+    await AsyncStorage.removeItem(SESSION_KEY)
   }, [])
 
   const isSessionExpired = useCallback((): boolean => {

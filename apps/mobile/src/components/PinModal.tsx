@@ -4,6 +4,7 @@ import {
   StyleSheet, ActivityIndicator, TouchableWithoutFeedback,
 } from 'react-native'
 import type { TextInputInstance } from 'react-native'
+import { ApiError } from '../api'
 
 interface Props {
   visible: boolean
@@ -29,8 +30,20 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
     try {
       await onSubmit(pin)
       reset()
-    } catch {
-      setError('PIN incorrect, réessayez.')
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401 || err.status === 403) {
+          setError('PIN incorrect, réessayez.')
+        } else if (err.status === 429) {
+          setError('Trop de tentatives. Réessayez dans une minute.')
+        } else {
+          setError(err.message || 'Erreur serveur, réessayez.')
+        }
+      } else if (err instanceof Error && err.name === 'AbortError') {
+        setError('Le serveur met trop de temps à répondre. Réessayez.')
+      } else {
+        setError('Impossible de contacter le serveur. Vérifiez votre connexion.')
+      }
       setPin('')
       inputRef.current?.focus()
     } finally {
@@ -67,6 +80,7 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
             placeholder="• • • •"
             placeholderTextColor="#64748b"
             autoFocus
+            onSubmitEditing={handleSubmit}
           />
 
           <TouchableOpacity
