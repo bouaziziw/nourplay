@@ -16,8 +16,12 @@ export class EmailService {
   private readonly provider: string
 
   constructor(private readonly config: ConfigService) {
-    this.from = config.get<string>('EMAIL_FROM', 'NourPlay <noreply@nour-play.app>')
-    this.provider = config.get<string>('EMAIL_PROVIDER', 'console')
+    this.from = (config.get<string>('EMAIL_FROM') || '').trim() || 'NourPlay <noreply@nour-play.app>'
+    this.provider = (config.get<string>('EMAIL_PROVIDER') || 'console').trim().toLowerCase()
+  }
+
+  private getAppUrl(): string {
+    return (this.config.get<string>('APP_URL') || 'http://localhost:3000').trim().replace(/\/+$/, '')
   }
 
   async send(options: SendOptions): Promise<void> {
@@ -35,8 +39,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(to: string, token: string, locale = 'fr') {
-    const rawAppUrl = this.config.get<string>('APP_URL', 'http://localhost:3000')
-    const appUrl = rawAppUrl.replace(/\/+$/, '')
+    const appUrl = this.getAppUrl()
     const link = `${appUrl}/${locale}/auth/verify-email?token=${token}`
 
     const subjects: Record<string, string> = {
@@ -55,7 +58,7 @@ export class EmailService {
   }
 
   async sendPasswordResetEmail(to: string, token: string, locale = 'fr') {
-    const appUrl = this.config.get<string>('APP_URL', 'http://localhost:3000')
+    const appUrl = this.getAppUrl()
     const link = `${appUrl}/${locale}/auth/reset-password?token=${token}`
 
     await this.send({
@@ -67,7 +70,7 @@ export class EmailService {
   }
 
   async sendMagicLinkEmail(to: string, token: string, locale = 'fr') {
-    const appUrl = this.config.get<string>('APP_URL', 'http://localhost:3000')
+    const appUrl = this.getAppUrl()
     const link = `${appUrl}/${locale}/auth/magic-link/verify?token=${token}`
 
     const subjects: Record<string, string> = {
@@ -92,7 +95,7 @@ export class EmailService {
   }
 
   async sendSubscriptionExpiryEmail(to: string, daysLeft: number, locale = 'fr') {
-    const appUrl = this.config.get<string>('APP_URL', 'http://localhost:3000')
+    const appUrl = this.getAppUrl()
     const link = `${appUrl}/${locale}/dashboard/subscription`
 
     const subjects: Record<string, string> = {
@@ -456,12 +459,16 @@ export class EmailService {
         body: JSON.stringify(makeBody(from)),
       })
 
-      // Si le domaine n'est pas encore vérifié sur Resend (HTTP 403),
-      // on tente automatiquement un renvoi de secours via l'adresse de test Resend 'onboarding@resend.dev'
-      if (response.status === 403 && !from.includes('onboarding@resend.dev')) {
+      // Si l'envoi initial échoue avec HTTP 403 :
+      // - si l'expéditeur était un domaine personnalisé non vérifié, secours via onboarding@resend.dev
+      // - si l'expéditeur était onboarding@resend.dev (restreint au propriétaire), secours via noreply@nour-play.app
+      if (response.status === 403) {
         const initialErr = await response.text()
-        this.logger.warn(`[EMAIL] Domaine non vérifié sur Resend (${initialErr}). Tentative de secours avec onboarding@resend.dev...`)
-        const fallbackFrom = `${appName} <onboarding@resend.dev>`
+        const isOnboardingFrom = from.includes('onboarding@resend.dev')
+        const fallbackFrom = isOnboardingFrom
+          ? `${appName} <noreply@nour-play.app>`
+          : `${appName} <onboarding@resend.dev>`
+        this.logger.warn(`[EMAIL] Envoi Resend refusé (403: ${initialErr}). Tentative de secours avec ${fallbackFrom}...`)
         const retryResponse = await safeFetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -472,9 +479,8 @@ export class EmailService {
         })
         if (retryResponse.ok) {
           response = retryResponse
-          this.logger.log(`[EMAIL] Envoi de secours réussi via onboarding@resend.dev pour ${options.to}`)
+          this.logger.log(`[EMAIL] Envoi de secours réussi via ${fallbackFrom} pour ${options.to}`)
         } else {
-          // Si le secours échoue aussi, on conserve l'erreur initiale
           this.logger.error(`[EMAIL] Échec du renvoi de secours Resend (${retryResponse.status}): ${await retryResponse.text()}`)
         }
       }

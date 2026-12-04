@@ -174,6 +174,59 @@ describe('EmailService', () => {
       expect(secondBody.from).toBe('NourPlay <onboarding@resend.dev>')
     })
 
+    it('should retry with noreply@nour-play.app when onboarding@resend.dev returns 403', async () => {
+      process.env.NODE_ENV = 'production'
+      const fetchSpy = vi.spyOn(safeFetchModule, 'safeFetch')
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 403,
+          json: async () => ({ message: 'Testing emails restricted' }),
+          text: async () => '{"message":"Testing emails restricted"}',
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: 'verified-domain-msg' }),
+          text: async () => '{"id":"verified-domain-msg"}',
+        })
+
+      const service = createService({
+        EMAIL_PROVIDER: 'resend',
+        EMAIL_FROM: 'NourPlay <onboarding@resend.dev>',
+        RESEND_API_KEY: 're_test_key_abc',
+      })
+
+      await service.send({
+        to: 'other@gmail.com',
+        subject: 'Test',
+        html: '<p>Hi</p>',
+      })
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      const secondBody = JSON.parse(fetchSpy.mock.calls[1]?.[1]?.body as string)
+      expect(secondBody.from).toBe('NourPlay <noreply@nour-play.app>')
+    })
+
+    it('should trim trailing slash from APP_URL in reset and magic-link emails', async () => {
+      const service = createService({
+        EMAIL_PROVIDER: 'console',
+        APP_URL: 'https://nour-play.app/',
+      })
+      const sendSpy = vi.spyOn(service, 'send').mockResolvedValue(undefined)
+
+      await service.sendPasswordResetEmail('user@gmail.com', 'tok-1', 'fr')
+      await service.sendMagicLinkEmail('user@gmail.com', 'tok-2', 'fr')
+
+      expect(sendSpy).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ text: 'https://nour-play.app/fr/auth/reset-password?token=tok-1' }),
+      )
+      expect(sendSpy).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ text: 'https://nour-play.app/fr/auth/magic-link/verify?token=tok-2' }),
+      )
+    })
+
     it('should throw an error with response details when Resend returns non-200', async () => {
       process.env.NODE_ENV = 'production'
       vi.spyOn(safeFetchModule, 'safeFetch').mockResolvedValue({
