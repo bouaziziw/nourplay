@@ -1,13 +1,13 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useState } from 'react'
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 type Nav = NativeStackNavigationProp<RootStackParamList>
 
@@ -16,14 +16,22 @@ export default function ParentPlaylistsScreen() {
   const navigation = useNavigation<Nav>()
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
+  const loadPlaylists = useCallback(() => {
     if (!auth?.token) return
+    setLoadError('')
     api.playlists.list(auth.token)
       .then(setPlaylists)
-      .catch(() => {})
+      .catch(err => setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.')))
       .finally(() => setLoading(false))
   }, [auth?.token])
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPlaylists()
+    }, [loadPlaylists]),
+  )
 
   if (loading) {
     return (
@@ -34,13 +42,20 @@ export default function ParentPlaylistsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <View style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Playlists</Text>
         <Text style={styles.count}>{playlists.length} playlist{playlists.length !== 1 ? 's' : ''}</Text>
       </View>
 
-      {playlists.length === 0 ? (
+      {loadError ? (
+        <View style={styles.empty}>
+          <Text style={styles.errorText}>{loadError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadPlaylists() }}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
+      ) : playlists.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Aucune playlist.</Text>
           <Text style={styles.emptyHint}>Créez des playlists depuis l&apos;interface web.</Text>
@@ -74,7 +89,7 @@ export default function ParentPlaylistsScreen() {
           )}
         />
       )}
-    </SafeAreaView>
+    </View>
   )
 }
 
@@ -95,4 +110,7 @@ const styles = StyleSheet.create({
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   emptyText: { fontSize: 15, color: '#9ca3af' },
   emptyHint: { fontSize: 13, color: '#d1d5db', marginTop: 6, textAlign: 'center' },
+  errorText: { fontSize: 14, color: '#b91c1c', textAlign: 'center', marginBottom: 12 },
+  retryBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
 })

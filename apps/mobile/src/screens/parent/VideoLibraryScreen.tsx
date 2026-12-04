@@ -3,11 +3,11 @@ import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   TextInput, ActivityIndicator, Modal,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, VideoSearchResult } from '../../api'
 import { PlaylistPickerModal } from '../../components/PlaylistPickerModal'
 import { ProfilePickerModal } from '../../components/ProfilePickerModal'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 type ActionTarget = { id: string; title: string } | null
 
@@ -28,6 +28,7 @@ export default function VideoLibraryScreen() {
   const [results, setResults] = useState<VideoSearchResult[]>([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
+  const [searchError, setSearchError] = useState('')
   const [actionTarget, setActionTarget] = useState<ActionTarget>(null)
   const [showActionModal, setShowActionModal] = useState(false)
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false)
@@ -37,11 +38,13 @@ export default function VideoLibraryScreen() {
     if (!auth?.token) return
     setLoading(true)
     setSearched(true)
+    setSearchError('')
     try {
       const res = await api.videos.search(auth.token, { q: query || undefined, limit: 30 })
       setResults(res.items)
-    } catch {
+    } catch (err) {
       setResults([])
+      setSearchError(getAuthErrorMessage(err, 'Impossible de rechercher les vidéos.'))
     } finally {
       setLoading(false)
     }
@@ -63,7 +66,7 @@ export default function VideoLibraryScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <View style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Vidéothèque</Text>
       </View>
@@ -86,6 +89,13 @@ export default function VideoLibraryScreen() {
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 48 }} size="large" color="#1c90d8" />
+      ) : searchError ? (
+        <View style={styles.placeholder}>
+          <Text style={styles.errorText}>{searchError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={handleSearch}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
       ) : !searched ? (
         <View style={styles.placeholder}>
           <Text style={styles.placeholderText}>Saisissez un terme et lancez la recherche.</Text>
@@ -171,7 +181,7 @@ export default function VideoLibraryScreen() {
           onAdded={() => setShowProfilePicker(false)}
         />
       )}
-    </SafeAreaView>
+    </View>
   )
 }
 
@@ -181,10 +191,13 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '800', color: '#111827' },
   searchRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 8 },
   input: { flex: 1, backgroundColor: '#fff', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#111827', borderWidth: 1, borderColor: '#e5e7eb' },
-  searchBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center' },
+  searchBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   searchBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   placeholderText: { fontSize: 14, color: '#9ca3af', textAlign: 'center' },
+  errorText: { fontSize: 14, color: '#b91c1c', textAlign: 'center', marginBottom: 12 },
+  retryBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   list: { padding: 16, gap: 10 },
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
   thumb: { width: 52, height: 40, backgroundColor: '#f0f8fd', borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 12 },

@@ -22,6 +22,7 @@ import WatchScreen from '../screens/child/WatchScreen'
 // Parent navigator & screens
 import ParentTabNavigator from './ParentTabNavigator'
 import ParentPlaylistDetailScreen from '../screens/parent/ParentPlaylistDetailScreen'
+import ParentProfileEditScreen from '../screens/parent/ParentProfileEditScreen'
 
 export type RootStackParamList = {
   Login: undefined
@@ -35,6 +36,7 @@ export type RootStackParamList = {
   Watch: { videoId: string; playlistId: string }
   ParentTabs: undefined
   ParentPlaylistDetail: { playlistId: string; playlistName: string }
+  ParentProfileEdit: { profileId?: string; displayName?: string } | undefined
 }
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
@@ -104,6 +106,16 @@ export default function AppNavigator() {
               headerBackTitle: 'Retour',
               headerRight: () => <LockParentModeAction />,
             }}
+          />
+          <Stack.Screen
+            name="ParentProfileEdit"
+            component={ParentProfileEditScreen}
+            options={({ route }) => ({
+              headerShown: true,
+              headerTitle: route.params?.profileId ? 'Modifier le profil' : 'Nouveau profil',
+              headerBackTitle: 'Retour',
+              headerRight: () => <LockParentModeAction />,
+            })}
           />
         </>
       ) : (

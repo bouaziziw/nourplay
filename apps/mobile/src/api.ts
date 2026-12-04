@@ -47,6 +47,7 @@ export interface ProfileSummary {
   dailyLimitMin: number | null
   sessionLimitMin: number | null
   viewingSchedule: Record<string, string[]> | null
+  isViewingBlocked?: boolean
   createdAt: string
 }
 
@@ -179,6 +180,64 @@ export const api = {
 
     getProfile: (token: string, profileId: string) =>
       request<ProfileSummary>(`/users/me/profiles/${profileId}`, bearer(token)),
+
+    createProfile: (
+      token: string,
+      data: {
+        displayName: string
+        ageGroup: string
+        pin: string
+        dailyLimitMin?: number
+        sessionLimitMin?: number
+      },
+    ) =>
+      request<ProfileSummary>('/users/me/profiles', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    updateProfile: (
+      token: string,
+      profileId: string,
+      data: {
+        displayName?: string
+        ageGroup?: string
+        dailyLimitMin?: number
+        sessionLimitMin?: number
+      },
+    ) =>
+      request<ProfileSummary>(`/users/me/profiles/${profileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    deleteProfile: (token: string, profileId: string) =>
+      request<void>(`/users/me/profiles/${profileId}`, {
+        method: 'DELETE',
+        ...bearer(token),
+      }),
+
+    changePin: (token: string, profileId: string, data: { currentPin: string; newPin: string }) =>
+      request<{ updated?: boolean }>(`/users/me/profiles/${profileId}/pin`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    setViewingBlocked: (token: string, profileId: string, blocked: boolean) =>
+      request<ProfileSummary>(`/users/me/profiles/${profileId}/block-viewing`, {
+        method: 'PATCH',
+        body: JSON.stringify({ blocked }),
+        ...bearer(token),
+      }),
+
+    disableTimer: (token: string, profileId: string) =>
+      request<ProfileSummary>(`/users/me/profiles/${profileId}/disable-timer`, {
+        method: 'PATCH',
+        ...bearer(token),
+      }),
 
     verifyPin: (token: string, profileId: string, pin: string) =>
       request<boolean>(`/users/me/profiles/${profileId}/pin/verify`, {

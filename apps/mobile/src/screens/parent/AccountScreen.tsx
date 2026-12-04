@@ -1,10 +1,10 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useState } from 'react'
 import {
   View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, ScrollView,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { AuthContext } from '../../hooks/useAuth'
 import { api } from '../../api'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 interface UserInfo {
   id: string
@@ -18,14 +18,21 @@ export default function AccountScreen() {
   const auth = useContext(AuthContext)
   const [user, setUser] = useState<UserInfo | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
+  const loadAccount = useCallback(() => {
     if (!auth?.token) return
+    setLoading(true)
+    setLoadError('')
     api.users.me(auth.token)
       .then(setUser)
-      .catch(() => {})
+      .catch(err => setLoadError(getAuthErrorMessage(err, 'Impossible de charger les informations du compte.')))
       .finally(() => setLoading(false))
   }, [auth?.token])
+
+  useEffect(() => {
+    loadAccount()
+  }, [loadAccount])
 
   const handleLogout = () => {
     Alert.alert('Déconnexion', 'Voulez-vous vous déconnecter ?', [
@@ -43,11 +50,20 @@ export default function AccountScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Mon compte</Text>
       </View>
+
+      {loadError ? (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{loadError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={loadAccount}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <View style={styles.avatarWrap}>
@@ -79,7 +95,7 @@ export default function AccountScreen() {
         <Text style={styles.logoutText}>Se déconnecter</Text>
       </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   )
 }
 
@@ -105,6 +121,10 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 12, fontWeight: '600' },
   badgeTextOn: { color: '#065f46' },
   badgeTextOff: { color: '#6b7280' },
-  logoutBtn: { marginHorizontal: 16, marginTop: 24, backgroundColor: '#fef2f2', borderRadius: 14, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#fecaca' },
+  logoutBtn: { marginHorizontal: 16, marginTop: 24, backgroundColor: '#fef2f2', borderRadius: 14, paddingVertical: 14, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#fecaca' },
   logoutText: { fontSize: 14, color: '#ef4444', fontWeight: '700' },
+  errorCard: { marginHorizontal: 16, marginBottom: 16, padding: 16, borderRadius: 16, backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', alignItems: 'center' },
+  errorText: { fontSize: 13, color: '#b91c1c', textAlign: 'center', marginBottom: 10 },
+  retryBtn: { backgroundColor: '#1c90d8', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
 })

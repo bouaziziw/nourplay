@@ -1,16 +1,19 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert, Image, Modal, TextInput, KeyboardAvoidingView, Platform,
+  ActivityIndicator, Alert, Image, Modal, TextInput, KeyboardAvoidingView, Platform, useWindowDimensions,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useFocusEffect } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
-import { ChildSessionContext } from '../../hooks/useChildSession'
+import { ChildSessionContext, isWithinSchedule } from '../../hooks/useChildSession'
 import { PinModal } from '../../components/PinModal'
 import { api, ApiError, ProfileSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
+import { computeLayoutMetrics } from '../../utils/responsive'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ProfileSelector'>
 
@@ -24,6 +27,8 @@ const AVATAR_TEXT_COLORS = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff
 export default function ProfileSelectorScreen({ navigation, route }: Props) {
   const auth = useContext(AuthContext)
   const childCtx = useContext(ChildSessionContext)
+  const { width, height } = useWindowDimensions()
+  const metrics = computeLayoutMetrics(width, height)
 
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -38,7 +43,6 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
 
   const fetchProfiles = useCallback(() => {
     if (!auth?.token) return
-    setLoading(true)
     setLoadError('')
     api.users.profiles(auth.token)
       .then(profs => {
@@ -46,32 +50,48 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
 
         // En mode TV, activer le mode enfant par défaut dès le chargement initial si aucune session
         const currentChildCtx = childCtxRef.current
-        if (Platform.isTV && profs.length > 0 && currentChildCtx && !currentChildCtx.session) {
-          const auto = profs[0]
+        const eligibleTvProfile = profs.find(p => !p.isViewingBlocked && isWithinSchedule(p.viewingSchedule))
+        if (Platform.isTV && eligibleTvProfile && currentChildCtx && !currentChildCtx.session) {
           void currentChildCtx.set({
-            profileId: auto.id,
-            displayName: auto.displayName,
-            ageGroup: auto.ageGroup,
-            dailyLimitMin: auto.dailyLimitMin,
-            sessionLimitMin: auto.sessionLimitMin,
-            viewingSchedule: auto.viewingSchedule,
+            profileId: eligibleTvProfile.id,
+            displayName: eligibleTvProfile.displayName,
+            ageGroup: eligibleTvProfile.ageGroup,
+            dailyLimitMin: eligibleTvProfile.dailyLimitMin,
+            sessionLimitMin: eligibleTvProfile.sessionLimitMin,
+            viewingSchedule: eligibleTvProfile.viewingSchedule,
           })
           navigation.navigate('ChildPlaylists')
         }
       })
       .catch(err => {
-        if (err instanceof ApiError) {
-          setLoadError(err.message || 'Impossible de charger les profils.')
-        } else {
-          setLoadError('Impossible de charger les profils. Vérifiez votre connexion.')
-        }
+        setLoadError(getAuthErrorMessage(err, 'Impossible de charger les profils. Vérifiez votre connexion.'))
       })
       .finally(() => setLoading(false))
   }, [auth?.token, navigation])
 
-  useEffect(() => {
-    fetchProfiles()
-  }, [fetchProfiles])
+  useFocusEffect(
+    useCallback(() => {
+      fetchProfiles()
+    }, [fetchProfiles]),
+  )
+
+  const handleSelectProfile = (p: ProfileSummary) => {
+    if (p.isViewingBlocked) {
+      Alert.alert(
+        'Visionnage bloqué',
+        `Le profil de ${p.displayName} est actuellement bloqué par un parent.`,
+      )
+      return
+    }
+    if (!isWithinSchedule(p.viewingSchedule)) {
+      Alert.alert(
+        'Hors horaires autorisés',
+        `Le visionnage pour ${p.displayName} n'est pas autorisé à cette heure-ci.`,
+      )
+      return
+    }
+    setSelected(p)
+  }
 
   useEffect(() => {
     if (route.params?.unlockParent) {
@@ -170,16 +190,17 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
         </View>
       ) : (
         <FlatList
+          key={`child-cols-${metrics.profileColumns}`}
           data={profiles}
           keyExtractor={p => p.id}
-          numColumns={2}
-          contentContainerStyle={styles.grid}
+          numColumns={metrics.profileColumns}
+          contentContainerStyle={[styles.grid, metrics.isCompact && styles.gridCompact]}
           columnWrapperStyle={styles.row}
           renderItem={({ item: p, index }) => {
             const bg = AVATAR_COLORS[index % AVATAR_COLORS.length]
             const fg = AVATAR_TEXT_COLORS[index % AVATAR_TEXT_COLORS.length]
             return (
-              <TouchableOpacity style={styles.profileCard} onPress={() => setSelected(p)} activeOpacity={0.7}>
+              <TouchableOpacity style={styles.profileCard} onPress={() => handleSelectProfile(p)} activeOpacity={0.7}>
                 <View style={[styles.avatar, { backgroundColor: bg }]}>
                   {p.avatarKey && process.env.EXPO_PUBLIC_S3_PUBLIC_URL ? (
                     <Image
@@ -195,6 +216,9 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
                 </View>
                 <Text style={styles.profileName} numberOfLines={1}>{p.displayName}</Text>
                 <Text style={styles.profileAge}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans</Text>
+                {p.isViewingBlocked ? (
+                  <Text style={styles.blockedText}>⏸️ Bloqué</Text>
+                ) : null}
               </TouchableOpacity>
             )
           }}
@@ -299,6 +323,15 @@ const styles = StyleSheet.create({
   grid: {
     paddingHorizontal: 20,
     paddingBottom: 24,
+  },
+  gridCompact: {
+    paddingHorizontal: 12,
+  },
+  blockedText: {
+    marginTop: 6,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#be123c',
   },
   row: {
     gap: 16,

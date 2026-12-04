@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
   ActivityIndicator, Image, Alert, ScrollView, Platform,
@@ -6,12 +6,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
-import { ChildSessionContext } from '../../hooks/useChildSession'
+import { ChildSessionContext, isWithinSchedule } from '../../hooks/useChildSession'
 import { ChildCountdownTimer } from '../../components/ChildCountdownTimer'
 import { api, PlaylistSummary } from '../../api'
 import { sendLocalScreenTimeNotification } from '../../hooks/usePushNotifications'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChildPlaylists'>
 
@@ -30,14 +31,57 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const violationHandledRef = useRef(false)
 
-  useEffect(() => {
+  const loadPlaylists = useCallback(() => {
     if (!auth?.token) return
+    setLoadError('')
     api.playlists.list(auth.token)
       .then(setPlaylists)
-      .catch(() => {})
+      .catch(err => setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.')))
       .finally(() => setLoading(false))
   }, [auth?.token])
+
+  useEffect(() => {
+    loadPlaylists()
+  }, [loadPlaylists])
+
+  useEffect(() => {
+    if (!session) {
+      violationHandledRef.current = false
+      return
+    }
+
+    const checkSessionRules = () => {
+      if (violationHandledRef.current) return
+      const expired = childCtx?.isSessionExpired() ?? false
+      const outsideSchedule = !isWithinSchedule(session.viewingSchedule)
+      if (expired || outsideSchedule) {
+        violationHandledRef.current = true
+        void sendLocalScreenTimeNotification(session.displayName)
+        Alert.alert(
+          expired ? 'Temps écoulé ⏰' : 'Hors horaires autorisés',
+          expired
+            ? `La session de ${session.displayName} est terminée.`
+            : `Le visionnage pour ${session.displayName} n'est plus autorisé à cette heure-ci.`,
+          [
+            {
+              text: 'OK',
+              onPress: () => {
+                void childCtx?.clear()
+                navigation.navigate('ProfileSelector')
+              },
+            },
+          ],
+        )
+      }
+    }
+
+    checkSessionRules()
+    const interval = setInterval(checkSessionRules, 60000)
+    return () => clearInterval(interval)
+  }, [session, childCtx, navigation])
 
   const isTV = Platform.isTV
 
@@ -228,7 +272,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
   // ── MOBILE PHONE & TABLET DISPLAY (MATCHING screenshot-tv-1.png) ──
   return (
     <View style={styles.mobileContainer}>
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         {/* Friendly Kid Top Bar : Logo, Nav items, Timer, Mode Parent */}
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -312,6 +356,13 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
             <View style={styles.center}>
               <ActivityIndicator size="large" color="#1c90d8" />
               <Text style={styles.loadingText}>Chargement des vidéos... 🎬</Text>
+            </View>
+          ) : loadError ? (
+            <View style={styles.center}>
+              <Text style={styles.errorText}>{loadError}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadPlaylists() }}>
+                <Text style={styles.retryBtnText}>Réessayer</Text>
+              </TouchableOpacity>
             </View>
           ) : playlists.length > 0 ? (
             <FlatList
@@ -575,4 +626,7 @@ const styles = StyleSheet.create({
   },
   center: { padding: 32, alignItems: 'center', justifyContent: 'center' },
   loadingText: { color: '#000000', fontWeight: '700', marginTop: 10 },
+  errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600', textAlign: 'center', marginBottom: 12 },
+  retryBtn: { backgroundColor: '#1c90d8', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10, minHeight: 42, justifyContent: 'center' },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
 })

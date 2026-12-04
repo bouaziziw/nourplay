@@ -28,6 +28,7 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [isLoved, setIsLoved] = useState(false)
+  const [favoriteLoading, setFavoriteLoading] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
   useEffect(() => {
@@ -41,6 +42,37 @@ export default function WatchScreen({ route, navigation }: Props) {
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [auth?.token, playlistId])
+
+  useEffect(() => {
+    const token = auth?.token
+    const profileId = childCtx?.session?.profileId
+    if (!token || !profileId) return
+    api.favorites.list(token, profileId)
+      .then(items => {
+        setIsLoved(items.some(f => f.videoId === videoId))
+      })
+      .catch(() => {})
+  }, [auth?.token, childCtx?.session?.profileId, videoId])
+
+  const handleToggleFavorite = async () => {
+    const token = auth?.token
+    const profileId = childCtx?.session?.profileId
+    const next = !isLoved
+    setIsLoved(next)
+    if (!token || !profileId || favoriteLoading) return
+    setFavoriteLoading(true)
+    try {
+      if (next) {
+        await api.favorites.add(token, profileId, videoId)
+      } else {
+        await api.favorites.remove(token, profileId, videoId)
+      }
+    } catch {
+      setIsLoved(!next)
+    } finally {
+      setFavoriteLoading(false)
+    }
+  }
 
   const handleWatched = (durationSec: number, completed: boolean) => {
     const token = auth?.token
@@ -130,7 +162,7 @@ export default function WatchScreen({ route, navigation }: Props) {
               <View style={styles.titleRow}>
                 <Text style={styles.videoTitle}>{video.title}</Text>
                 <TouchableOpacity
-                  onPress={() => setIsLoved(!isLoved)}
+                  onPress={() => { void handleToggleFavorite() }}
                   style={[styles.loveBtn, isLoved && styles.loveBtnActive]}
                   activeOpacity={0.7}
                 >

@@ -1,13 +1,19 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useState } from 'react'
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  ActivityIndicator, FlatList,
+  ActivityIndicator, FlatList, StyleSheet, Text,
+  TouchableOpacity, View, useWindowDimensions,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
 import { PinModal } from '../../components/PinModal'
 import { api, ProfileSummary } from '../../api'
+import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { computeLayoutMetrics } from '../../utils/responsive'
+import { getAuthErrorMessage } from '../../utils/authError'
+
+type Nav = NativeStackNavigationProp<RootStackParamList>
 
 const AGE_LABELS: Record<string, string> = {
   AGE_0_3: '0–3 ans', AGE_4_6: '4–6 ans', AGE_7_9: '7–9 ans',
@@ -20,18 +26,31 @@ const AVATAR_TEXT = ['#1c90d8', '#be185d', '#065f46', '#92400e', '#0369a1', '#0e
 export default function DashboardScreen() {
   const auth = useContext(AuthContext)
   const childCtx = useContext(ChildSessionContext)
+  const navigation = useNavigation<Nav>()
+  const { width, height } = useWindowDimensions()
+  const metrics = computeLayoutMetrics(width, height)
 
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState<ProfileSummary | null>(null)
 
-  useEffect(() => {
+  const loadProfiles = useCallback(() => {
     if (!auth?.token) return
+    setLoadError('')
     api.users.profiles(auth.token)
       .then(setProfiles)
-      .catch(() => {})
+      .catch(err => {
+        setLoadError(getAuthErrorMessage(err, 'Impossible de charger les profils.'))
+      })
       .finally(() => setLoading(false))
   }, [auth?.token])
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProfiles()
+    }, [loadProfiles]),
+  )
 
   const handlePinSubmit = async (pin: string) => {
     if (!auth?.token || !selected || !childCtx) return
@@ -57,44 +76,93 @@ export default function DashboardScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Profils enfants</Text>
-        <Text style={styles.hint}>Appuyez pour lancer le mode enfant</Text>
+    <View style={styles.safe}>
+      <View style={[styles.header, metrics.isCompact && styles.headerCompact]}>
+        <View style={styles.headerTextWrap}>
+          <Text style={[styles.title, metrics.isCompact && styles.titleCompact]}>Profils enfants</Text>
+          <Text style={styles.hint}>Appuyez pour lancer le mode enfant</Text>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Nouveau profil"
+          onPress={() => navigation.navigate('ParentProfileEdit')}
+          style={styles.createBtn}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.createBtnText}>+ Nouveau</Text>
+        </TouchableOpacity>
       </View>
 
-      {profiles.length === 0 ? (
+      {loadError ? (
+        <View style={styles.empty}>
+          <Text style={styles.errorText}>{loadError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadProfiles() }}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
+      ) : profiles.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Aucun profil créé.</Text>
-          <Text style={styles.emptyHint}>Créez des profils depuis l&apos;interface web.</Text>
+          <Text style={styles.emptyHint}>Créez un profil enfant pour démarrer.</Text>
+          <TouchableOpacity
+            style={styles.emptyCreateBtn}
+            onPress={() => navigation.navigate('ParentProfileEdit')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.emptyCreateBtnText}>+ Créer un profil</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
+          key={`cols-${metrics.profileColumns}`}
           data={profiles}
           keyExtractor={p => p.id}
-          numColumns={2}
-          contentContainerStyle={styles.grid}
+          numColumns={metrics.profileColumns}
+          contentContainerStyle={[styles.grid, metrics.isCompact && styles.gridCompact]}
           columnWrapperStyle={styles.row}
           renderItem={({ item: p, index }) => {
             const bg = AVATAR_COLORS[index % AVATAR_COLORS.length]
             const fg = AVATAR_TEXT[index % AVATAR_TEXT.length]
             return (
-              <TouchableOpacity
-                style={styles.card}
-                onPress={() => setSelected(p)}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.avatar, { backgroundColor: bg }]}>
-                  <Text style={[styles.avatarText, { color: fg }]}>
-                    {p.displayName.slice(0, 2).toUpperCase()}
-                  </Text>
-                </View>
-                <Text style={styles.name} numberOfLines={1}>{p.displayName}</Text>
-                <Text style={styles.age}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup}</Text>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>▶ Mode enfant</Text>
-                </View>
-              </TouchableOpacity>
+              <View style={styles.card}>
+                <TouchableOpacity
+                  style={styles.cardMainTap}
+                  onPress={() => setSelected(p)}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.avatar, { backgroundColor: bg }]}>
+                    <Text style={[styles.avatarText, { color: fg }]}>
+                      {p.displayName.slice(0, 2).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.name} numberOfLines={1}>{p.displayName}</Text>
+                  <Text style={styles.age}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup}</Text>
+                  {p.isViewingBlocked ? (
+                    <View style={styles.blockedBadge}>
+                      <Text style={styles.blockedBadgeText}>⏸️ Bloqué</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>▶ Mode enfant</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Modifier ${p.displayName}`}
+                  onPress={() =>
+                    navigation.navigate('ParentProfileEdit', {
+                      profileId: p.id,
+                      displayName: p.displayName,
+                    })
+                  }
+                  style={styles.editBtn}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.editBtnText}>✏️ Modifier</Text>
+                </TouchableOpacity>
+              </View>
             )
           }}
         />
@@ -106,26 +174,96 @@ export default function DashboardScreen() {
         onSubmit={handlePinSubmit}
         onClose={() => setSelected(null)}
       />
-    </SafeAreaView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffffff' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: { paddingHorizontal: 22, paddingTop: 20, paddingBottom: 14 },
-  title: { fontSize: 25, fontWeight: '800', color: '#171a2b', letterSpacing: -0.5 },
-  hint: { fontSize: 13, color: '#777d91', marginTop: 4 },
-  grid: { paddingHorizontal: 18, paddingBottom: 28, paddingTop: 6 },
-  row: { justifyContent: 'space-between', marginBottom: 14 },
-  card: { width: '47%', backgroundColor: '#fff', borderRadius: 20, padding: 18, alignItems: 'center', borderWidth: 1, borderColor: '#eceef5', shadowColor: '#22264a', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-  avatar: { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 12,
+  },
+  headerCompact: { paddingHorizontal: 14, paddingTop: 12 },
+  headerTextWrap: { flex: 1 },
+  title: { fontSize: 24, fontWeight: '800', color: '#171a2b', letterSpacing: -0.5 },
+  titleCompact: { fontSize: 21 },
+  hint: { fontSize: 13, color: '#64748b', marginTop: 3 },
+  createBtn: {
+    backgroundColor: '#1c90d8',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 42,
+    justifyContent: 'center',
+  },
+  createBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  grid: { paddingHorizontal: 16, paddingBottom: 24, paddingTop: 4 },
+  gridCompact: { paddingHorizontal: 12 },
+  row: { gap: 12, marginBottom: 12 },
+  card: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  cardMainTap: { width: '100%', alignItems: 'center', paddingBottom: 10 },
+  avatar: { width: 60, height: 60, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
   avatarText: { fontSize: 20, fontWeight: '800' },
-  name: { fontSize: 13, fontWeight: '600', color: '#111827', textAlign: 'center' },
-  age: { fontSize: 11, color: '#9ca3af', marginTop: 2 },
-  badge: { marginTop: 10, backgroundColor: '#f0efff', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
-  badgeText: { fontSize: 10, color: '#5145cd', fontWeight: '700' },
+  name: { fontSize: 14, fontWeight: '700', color: '#111827', textAlign: 'center' },
+  age: { fontSize: 12, color: '#64748b', marginTop: 2 },
+  badge: { marginTop: 8, backgroundColor: '#e0f2fe', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { fontSize: 11, color: '#0369a1', fontWeight: '700' },
+  blockedBadge: { marginTop: 8, backgroundColor: '#ffe4e6', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+  blockedBadgeText: { fontSize: 11, color: '#be123c', fontWeight: '700' },
+  editBtn: {
+    width: '100%',
+    minHeight: 40,
+    borderRadius: 12,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  editBtnText: { fontSize: 12, fontWeight: '700', color: '#334155' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  emptyText: { fontSize: 15, color: '#9ca3af' },
-  emptyHint: { fontSize: 13, color: '#d1d5db', marginTop: 6, textAlign: 'center' },
+  emptyText: { fontSize: 16, fontWeight: '700', color: '#334155' },
+  emptyHint: { fontSize: 13, color: '#64748b', marginTop: 6, textAlign: 'center' },
+  emptyCreateBtn: {
+    marginTop: 18,
+    backgroundColor: '#1c90d8',
+    borderRadius: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  emptyCreateBtnText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  errorText: { fontSize: 14, color: '#b91c1c', textAlign: 'center', marginBottom: 12 },
+  retryBtn: {
+    backgroundColor: '#1c90d8',
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
 })

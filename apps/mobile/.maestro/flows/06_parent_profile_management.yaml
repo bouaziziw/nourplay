@@ -1,0 +1,54 @@
+appId: app.nourplay.mobile
+env:
+  TEST_EMAIL: parent@example.com
+  TEST_PASSWORD: TestPassword123!
+  TEST_PROFILE_NAME: Lila
+---
+- launchApp
+- runFlow: "../helpers/_login.yaml"
+
+# Unlock parent mode
+- tapOn: "🔒 Mode Parent"
+- assertVisible: "Accès Parent"
+- tapOn: "Mot de passe du compte"
+- inputText: ${TEST_PASSWORD}
+- tapOn: "Accéder"
+- assertVisible: "Profils enfants"
+
+# Verify bottom navigation bar tabs are visible and accessible
+- assertVisible: "Accueil"
+- assertVisible: "Playlists"
+- assertVisible: "Vidéos"
+- assertVisible: "Compte"
+
+# Open profile edit screen via the profile edit button
+- tapOn:
+    text: "✏️ Modifier"
+    index: 0
+- assertVisible: "Modifier le profil"
+- assertVisible: "Informations du profil"
+- assertVisible: "Changer le code PIN"
+- assertVisible: "🗑️ Supprimer ce profil"
+
+# Test delete confirmation dialog and cancel
+- scrollUntilVisible:
+    element: "🗑️ Supprimer ce profil"
+    direction: DOWN
+- tapOn: "🗑️ Supprimer ce profil"
+- assertVisible: "Supprimer le profil"
+- tapOn: "Annuler"
+
+# Navigate back to Dashboard
+- back
+- assertVisible: "Profils enfants"
+
+# Open create profile screen and return
+- tapOn: "+ Nouveau"
+- assertVisible: "Nouveau profil"
+- assertVisible: "Créer le profil"
+- back
+- assertVisible: "Profils enfants"
+
+# Transition back to Child mode
+- tapOn: "Mode enfant"
+- assertVisible: "Qui regarde ? 🌈"
