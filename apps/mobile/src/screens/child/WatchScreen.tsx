@@ -21,7 +21,7 @@ function formatDuration(sec: number | null): string {
 }
 
 export default function WatchScreen({ route, navigation }: Props) {
-  const { videoId, playlistId } = route.params
+  const { videoId, playlistId, fallbackVideo } = route.params
   const auth = useContext(AuthContext)
   const childCtx = useContext(ChildSessionContext)
 
@@ -36,7 +36,10 @@ export default function WatchScreen({ route, navigation }: Props) {
   }, [navigation])
 
   useEffect(() => {
-    if (!auth?.token) return
+    if (!auth?.token || !playlistId) {
+      setLoading(false)
+      return
+    }
     api.playlists.getById(auth.token, playlistId)
       .then(setPlaylist)
       .catch(() => {})
@@ -85,7 +88,7 @@ export default function WatchScreen({ route, navigation }: Props) {
     ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
     : []
   const currentIdx = sorted.findIndex(pv => pv.video.id === videoId)
-  const video = sorted[currentIdx]?.video ?? null
+  const video = sorted[currentIdx]?.video ?? fallbackVideo ?? null
   const nextVideo = sorted[currentIdx + 1]?.video ?? null
 
   const theme = playlist ? getPlaylistTheme(playlist.name) : null
@@ -149,7 +152,7 @@ export default function WatchScreen({ route, navigation }: Props) {
             embedUrl={video.embedUrl}
             title={video.title}
             onWatched={handleWatched}
-            onNext={nextVideo ? () => navigation.replace('Watch', { videoId: nextVideo.id, playlistId }) : undefined}
+            onNext={nextVideo && playlistId ? () => navigation.replace('Watch', { videoId: nextVideo.id, playlistId }) : undefined}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
           />
@@ -175,7 +178,7 @@ export default function WatchScreen({ route, navigation }: Props) {
             </View>
 
             {/* Big "Vidéo Suivante" Button */}
-            {nextVideo && (
+            {nextVideo && playlistId && (
               <TouchableOpacity
                 style={styles.nextBigButton}
                 activeOpacity={0.85}
@@ -213,7 +216,7 @@ export default function WatchScreen({ route, navigation }: Props) {
                         style={[styles.thumbCard, isActive && styles.thumbCardActive]}
                         activeOpacity={0.8}
                         onPress={() => {
-                          if (!isActive) navigation.replace('Watch', { videoId: item.video.id, playlistId })
+                          if (!isActive && playlistId) navigation.replace('Watch', { videoId: item.video.id, playlistId })
                         }}
                       >
                         <View style={styles.thumbBox}>

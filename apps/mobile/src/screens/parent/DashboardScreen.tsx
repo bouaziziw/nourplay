@@ -8,7 +8,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
 import { PinModal } from '../../components/PinModal'
-import { api, ProfileSummary } from '../../api'
+import { AccountLimits, api, ProfileSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { computeLayoutMetrics } from '../../utils/responsive'
 import { getAuthErrorMessage } from '../../utils/authError'
@@ -31,6 +31,7 @@ export default function DashboardScreen() {
   const metrics = computeLayoutMetrics(width, height)
 
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
+  const [limits, setLimits] = useState<AccountLimits | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState<ProfileSummary | null>(null)
@@ -38,8 +39,10 @@ export default function DashboardScreen() {
   const loadProfiles = useCallback(() => {
     if (!auth?.token) return
     setLoadError('')
-    api.users.profiles(auth.token)
-      .then(setProfiles)
+    Promise.all([
+      api.users.profiles(auth.token).then(setProfiles),
+      api.users.getLimits(auth.token).then(setLimits).catch(() => {}),
+    ])
       .catch(err => {
         setLoadError(getAuthErrorMessage(err, 'Impossible de charger les profils.'))
       })
@@ -80,7 +83,11 @@ export default function DashboardScreen() {
       <View style={[styles.header, metrics.isCompact && styles.headerCompact]}>
         <View style={styles.headerTextWrap}>
           <Text style={[styles.title, metrics.isCompact && styles.titleCompact]}>Profils enfants</Text>
-          <Text style={styles.hint}>Appuyez pour lancer le mode enfant</Text>
+          <Text style={styles.hint}>
+            {limits
+              ? `${profiles.length} / ${limits.profiles.max === null ? '∞' : limits.profiles.max} profil${profiles.length > 1 ? 's' : ''} (${limits.planSlug === 'free' ? 'Gratuit' : limits.planSlug})`
+              : 'Appuyez pour lancer le mode enfant'}
+          </Text>
         </View>
         <TouchableOpacity
           accessibilityRole="button"

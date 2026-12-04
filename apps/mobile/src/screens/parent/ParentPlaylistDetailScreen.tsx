@@ -1,12 +1,14 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useState } from 'react'
 import {
-  View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity,
+  ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useFocusEffect } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistDetail } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { getAuthErrorMessage } from '../../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ParentPlaylistDetail'>
 
@@ -17,20 +19,69 @@ function fmtDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export default function ParentPlaylistDetailScreen({ route }: Props) {
+export default function ParentPlaylistDetailScreen({ route, navigation }: Props) {
   const { playlistId, playlistName } = route.params
   const auth = useContext(AuthContext)
   const [detail, setDetail] = useState<PlaylistDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [duplicating, setDuplicating] = useState(false)
   const [displayedCount, setDisplayedCount] = useState(8)
 
-  useEffect(() => {
+  const loadDetail = useCallback(() => {
     if (!auth?.token) return
+    setError('')
     api.playlists.getById(auth.token, playlistId)
       .then(setDetail)
-      .catch(() => {})
+      .catch(err => setError(getAuthErrorMessage(err, 'Impossible de charger la playlist.')))
       .finally(() => setLoading(false))
   }, [auth?.token, playlistId])
+
+  useFocusEffect(
+    useCallback(() => {
+      loadDetail()
+    }, [loadDetail]),
+  )
+
+  const handleDuplicate = async () => {
+    if (!auth?.token || duplicating) return
+    setDuplicating(true)
+    try {
+      const copy = await api.playlists.duplicate(auth.token, playlistId)
+      navigation.replace('ParentPlaylistDetail', { playlistId: copy.id, playlistName: copy.name })
+    } catch (e) {
+      Alert.alert('Erreur', getAuthErrorMessage(e, 'Impossible de dupliquer cette playlist.'))
+    } finally {
+      setDuplicating(false)
+    }
+  }
+
+  const handleRemoveVideo = (videoId: string, title: string) => {
+    Alert.alert(
+      'Retirer la vidéo',
+      `Retirer « ${title} » de cette playlist ?`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Retirer',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              if (!auth?.token) return
+              try {
+                await api.playlists.removeVideo(auth.token, playlistId, videoId)
+                setDetail(prev => prev
+                  ? { ...prev, playlistVideos: prev.playlistVideos.filter(pv => pv.video.id !== videoId) }
+                  : prev)
+              } catch (e) {
+                Alert.alert('Erreur', getAuthErrorMessage(e, 'Impossible de retirer cette vidéo.'))
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
 
   if (loading) {
     return (
@@ -53,13 +104,43 @@ export default function ParentPlaylistDetailScreen({ route }: Props) {
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <View style={styles.meta}>
-        <Text style={styles.subtitle} numberOfLines={2}>{detail?.description ?? ''}</Text>
-        <Text style={styles.count}>{videos.length} vidéo{videos.length !== 1 ? 's' : ''}</Text>
+        <View style={styles.metaTextWrap}>
+          <Text style={styles.title} numberOfLines={1}>{detail?.name ?? playlistName}</Text>
+          {detail?.description ? (
+            <Text style={styles.subtitle} numberOfLines={2}>{detail.description}</Text>
+          ) : null}
+          <Text style={styles.count}>{videos.length} vidéo{videos.length !== 1 ? 's' : ''}</Text>
+        </View>
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => navigation.navigate('ParentPlaylistEdit', { playlistId, playlistName: detail?.name ?? playlistName })}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.actionBtnText}>✏️ Modifier</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={handleDuplicate}
+            disabled={duplicating}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.actionBtnText}>{duplicating ? '…' : '📋 Dupliquer'}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {videos.length === 0 ? (
+      {error ? (
+        <View style={styles.empty}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadDetail() }}>
+            <Text style={styles.retryBtnText}>Réessayer</Text>
+          </TouchableOpacity>
+        </View>
+      ) : videos.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Cette playlist est vide.</Text>
+          <Text style={styles.emptyHint}>Ajoutez des vidéos depuis l&apos;onglet Vidéos.</Text>
         </View>
       ) : (
         <FlatList
@@ -81,8 +162,18 @@ export default function ParentPlaylistDetailScreen({ route }: Props) {
           ) : undefined}
           renderItem={({ item: pv, index }) => (
             <View style={styles.card}>
-              <View style={styles.thumb}>
-                <Text style={styles.thumbNum}>{index + 1}</Text>
+              <View style={styles.cardTop}>
+                <View style={styles.thumb}>
+                  <Text style={styles.thumbNum}>{index + 1}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => handleRemoveVideo(pv.video.id, pv.video.title)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={styles.removeBtn}
+                  accessibilityLabel={`Retirer ${pv.video.title}`}
+                >
+                  <Text style={styles.removeBtnText}>✕</Text>
+                </TouchableOpacity>
               </View>
               <View style={styles.info}>
                 <Text style={styles.videoTitle} numberOfLines={2}>{pv.video.title}</Text>
@@ -103,19 +194,41 @@ export default function ParentPlaylistDetailScreen({ route }: Props) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffffff' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  meta: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
+  meta: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', gap: 10 },
+  metaTextWrap: { gap: 2 },
+  title: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
   subtitle: { fontSize: 13, color: '#6b7280' },
-  count: { fontSize: 12, color: '#9ca3af', marginTop: 4 },
+  count: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
+  actionsRow: { flexDirection: 'row', gap: 8 },
+  actionBtn: {
+    flex: 1,
+    minHeight: 40,
+    backgroundColor: '#f0f9ff',
+    borderWidth: 1,
+    borderColor: '#bae6fd',
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  actionBtnText: { fontSize: 13, fontWeight: '700', color: '#0369a1' },
   list: { padding: 16 },
   row: { gap: 10, marginBottom: 10 },
-  card: { flex: 1, minHeight: 104, justifyContent: 'center', alignItems: 'flex-start', backgroundColor: '#fff', borderRadius: 14, padding: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
-  thumb: { width: 48, height: 36, backgroundColor: '#e0f2fe', borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  thumbNum: { fontSize: 15, fontWeight: '700', color: '#1c90d8' },
+  card: { flex: 1, minHeight: 112, justifyContent: 'flex-start', alignItems: 'flex-start', backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e2e8f0', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
+  cardTop: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  thumb: { width: 44, height: 32, backgroundColor: '#e0f2fe', borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  thumbNum: { fontSize: 14, fontWeight: '700', color: '#1c90d8' },
+  removeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#fef2f2', alignItems: 'center', justifyContent: 'center' },
+  removeBtnText: { fontSize: 12, fontWeight: '800', color: '#dc2626' },
   info: { flex: 1 },
   videoTitle: { fontSize: 13, fontWeight: '600', color: '#111827' },
   videoMeta: { fontSize: 11, color: '#9ca3af', marginTop: 3 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  emptyText: { fontSize: 15, color: '#9ca3af' },
+  emptyText: { fontSize: 15, fontWeight: '700', color: '#475569' },
+  emptyHint: { fontSize: 13, color: '#94a3b8', marginTop: 4, textAlign: 'center' },
+  errorText: { fontSize: 14, color: '#b91c1c', textAlign: 'center', marginBottom: 12 },
+  retryBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10 },
+  retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   footerLoader: { paddingVertical: 18, alignItems: 'center', justifyContent: 'center' },
   endListText: { fontSize: 12, color: '#9ca3af', fontWeight: '500' },
 })

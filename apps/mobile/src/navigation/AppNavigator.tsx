@@ -22,6 +22,7 @@ import WatchScreen from '../screens/child/WatchScreen'
 // Parent navigator & screens
 import ParentTabNavigator from './ParentTabNavigator'
 import ParentPlaylistDetailScreen from '../screens/parent/ParentPlaylistDetailScreen'
+import ParentPlaylistEditScreen from '../screens/parent/ParentPlaylistEditScreen'
 import ParentProfileEditScreen from '../screens/parent/ParentProfileEditScreen'
 
 export type RootStackParamList = {
@@ -33,9 +34,10 @@ export type RootStackParamList = {
   ProfileSelector: { unlockParent?: boolean } | undefined
   ChildPlaylists: undefined
   ChildPlaylistDetail: { playlistId: string; playlistName: string }
-  Watch: { videoId: string; playlistId: string }
+  Watch: { videoId: string; playlistId?: string; fallbackVideo?: { id: string; title: string; embedUrl: string; thumbnailUrl: string | null; durationSec: number | null; language: string | null; ageRating: string } }
   ParentTabs: undefined
   ParentPlaylistDetail: { playlistId: string; playlistName: string }
+  ParentPlaylistEdit: { playlistId?: string; playlistName?: string } | undefined
   ParentProfileEdit: { profileId?: string; displayName?: string } | undefined
 }
 
@@ -106,6 +108,16 @@ export default function AppNavigator() {
               headerBackTitle: 'Retour',
               headerRight: () => <LockParentModeAction />,
             }}
+          />
+          <Stack.Screen
+            name="ParentPlaylistEdit"
+            component={ParentPlaylistEditScreen}
+            options={({ route }) => ({
+              headerShown: true,
+              headerTitle: route.params?.playlistId ? 'Modifier la playlist' : 'Nouvelle playlist',
+              headerBackTitle: 'Retour',
+              headerRight: () => <LockParentModeAction />,
+            })}
           />
           <Stack.Screen
             name="ParentProfileEdit"

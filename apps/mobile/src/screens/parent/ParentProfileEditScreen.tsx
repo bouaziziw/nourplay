@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
-import { api } from '../../api'
+import { api, VideoFavorite, WatchHistoryItem } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 
@@ -33,6 +33,10 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [blockingLoading, setBlockingLoading] = useState(false)
+  const [reactivating, setReactivating] = useState(false)
+  const [history, setHistory] = useState<WatchHistoryItem[]>([])
+  const [favorites, setFavorites] = useState<VideoFavorite[]>([])
+  const [clearingHistory, setClearingHistory] = useState(false)
   const [error, setError] = useState('')
   const [savedMsg, setSavedMsg] = useState('')
 
@@ -68,6 +72,10 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
       setTimerEnabled(hasLimits)
       setDailyLimitMin(p.dailyLimitMin ? String(p.dailyLimitMin) : '')
       setSessionLimitMin(p.sessionLimitMin ? String(p.sessionLimitMin) : '')
+      void Promise.all([
+        api.users.getWatchHistory(auth.token, profileId, 15).then(setHistory).catch(() => {}),
+        api.favorites.list(auth.token, profileId).then(setFavorites).catch(() => {}),
+      ])
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de charger ce profil.'))
     } finally {
@@ -168,6 +176,51 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
     } finally {
       setBlockingLoading(false)
     }
+  }
+
+  const handleReactivate = async () => {
+    if (!auth?.token || !profileId || reactivating) return
+    setReactivating(true)
+    setError('')
+    try {
+      await api.users.reactivateProfile(auth.token, profileId)
+      setIsViewingBlocked(false)
+      setSavedMsg('Profil réactivé et compteur du jour réinitialisé.')
+    } catch (e) {
+      setError(getAuthErrorMessage(e, 'Impossible de réactiver le profil.'))
+    } finally {
+      setReactivating(false)
+    }
+  }
+
+  const handleClearHistory = () => {
+    if (!profileId || clearingHistory) return
+    Alert.alert(
+      "Effacer l'historique",
+      `Effacer tout l'historique de visionnage de « ${displayName.trim() || 'ce profil'} » ?`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Effacer',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              if (!auth?.token) return
+              setClearingHistory(true)
+              try {
+                await api.users.clearWatchHistory(auth.token, profileId)
+                setHistory([])
+                setSavedMsg('Historique effacé.')
+              } catch (e) {
+                setError(getAuthErrorMessage(e, "Impossible d'effacer l'historique."))
+              } finally {
+                setClearingHistory(false)
+              }
+            })()
+          },
+        },
+      ],
+    )
   }
 
   const handleChangePin = async () => {
@@ -402,6 +455,39 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     </Text>
                   )}
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 10 }, reactivating && styles.disabledBtn]}
+                  onPress={handleReactivate}
+                  disabled={reactivating}
+                  activeOpacity={0.85}
+                >
+                  {reactivating
+                    ? <ActivityIndicator color="#0369a1" />
+                    : <Text style={styles.secondaryBtnText}>🔄 Réinitialiser le temps du jour</Text>}
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                <View style={styles.historyHeader}>
+                  <Text style={styles.sectionTitle}>Activité &amp; Favoris</Text>
+                  {history.length > 0 && (
+                    <TouchableOpacity onPress={handleClearHistory} disabled={clearingHistory}>
+                      <Text style={styles.clearLink}>{clearingHistory ? '…' : 'Effacer historique'}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <Text style={styles.activityStat}>
+                  🎬 {history.length} visionnage{history.length !== 1 ? 's' : ''} récent{history.length !== 1 ? 's' : ''} · ❤️ {favorites.length} favori{favorites.length !== 1 ? 's' : ''}
+                </Text>
+                {history.slice(0, 5).map(item => (
+                  <View key={item.id} style={styles.activityRow}>
+                    <Text style={styles.activityTitle} numberOfLines={1}>• {item.video.title}</Text>
+                    <Text style={styles.activityMeta}>
+                      {Math.max(1, Math.round(item.durationWatchedSec / 60))}m
+                    </Text>
+                  </View>
+                ))}
               </View>
 
               <View style={styles.card}>
@@ -610,4 +696,10 @@ const styles = StyleSheet.create({
   errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600' },
   successBox: { backgroundColor: '#f0fdf4', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#bbf7d0', marginBottom: 4 },
   successText: { color: '#15803d', fontSize: 13, fontWeight: '600' },
+  historyHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  clearLink: { fontSize: 12, fontWeight: '700', color: '#dc2626', marginBottom: 12 },
+  activityStat: { fontSize: 13, color: '#475569', fontWeight: '600', marginBottom: 10 },
+  activityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5, gap: 8 },
+  activityTitle: { flex: 1, fontSize: 13, color: '#0f172a' },
+  activityMeta: { fontSize: 12, color: '#64748b', fontWeight: '600' },
 })

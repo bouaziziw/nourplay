@@ -1,14 +1,14 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Image, Alert, ScrollView, Platform,
+  ActivityIndicator, Image, Alert, ScrollView, Platform, Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext, isWithinSchedule } from '../../hooks/useChildSession'
 import { ChildCountdownTimer } from '../../components/ChildCountdownTimer'
-import { api, PlaylistSummary } from '../../api'
+import { api, PlaylistSummary, VideoFavorite } from '../../api'
 import { sendLocalScreenTimeNotification } from '../../hooks/usePushNotifications'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
@@ -32,7 +32,20 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [showFavorites, setShowFavorites] = useState(false)
+  const [favorites, setFavorites] = useState<VideoFavorite[]>([])
+  const [favoritesLoading, setFavoritesLoading] = useState(false)
   const violationHandledRef = useRef(false)
+
+  const openFavorites = () => {
+    setShowFavorites(true)
+    if (!auth?.token || !session?.profileId) return
+    setFavoritesLoading(true)
+    api.favorites.list(auth.token, session.profileId)
+      .then(setFavorites)
+      .catch(() => setFavorites([]))
+      .finally(() => setFavoritesLoading(false))
+  }
 
   const loadPlaylists = useCallback(() => {
     if (!auth?.token) return
@@ -287,6 +300,15 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
               >
                 <Text style={styles.mobileNavTabText}>Profils</Text>
               </TouchableOpacity>
+              {session ? (
+                <TouchableOpacity
+                  onPress={openFavorites}
+                  style={styles.mobileNavTab}
+                  accessibilityLabel="Favoris"
+                >
+                  <Text style={styles.mobileNavTabText}>❤️</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
 
@@ -425,6 +447,39 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
             />
           )}
         </ScrollView>
+
+        <Modal visible={showFavorites} transparent animationType="slide" onRequestClose={() => setShowFavorites(false)}>
+          <TouchableOpacity style={styles.favBackdrop} activeOpacity={1} onPress={() => setShowFavorites(false)} />
+          <View style={styles.favSheet}>
+            <View style={styles.favHandle} />
+            <Text style={styles.favTitle}>❤️ Mes favoris</Text>
+            {favoritesLoading ? (
+              <ActivityIndicator style={{ marginVertical: 24 }} color="#1c90d8" />
+            ) : favorites.length === 0 ? (
+              <Text style={styles.favEmpty}>Aucune vidéo favorite pour le moment.</Text>
+            ) : (
+              <FlatList
+                data={favorites}
+                keyExtractor={f => f.id}
+                renderItem={({ item: fav }) => (
+                  <TouchableOpacity
+                    style={styles.favRow}
+                    onPress={() => {
+                      setShowFavorites(false)
+                      navigation.push('Watch', { videoId: fav.video.id, fallbackVideo: fav.video })
+                    }}
+                  >
+                    <Text style={styles.favRowIcon}>▶</Text>
+                    <Text style={styles.favRowTitle} numberOfLines={2}>{fav.video.title}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+            )}
+            <TouchableOpacity style={styles.favCloseBtn} onPress={() => setShowFavorites(false)}>
+              <Text style={styles.favCloseText}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </Modal>
       </SafeAreaView>
     </View>
   )
@@ -629,4 +684,14 @@ const styles = StyleSheet.create({
   errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600', textAlign: 'center', marginBottom: 12 },
   retryBtn: { backgroundColor: '#1c90d8', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10, minHeight: 42, justifyContent: 'center' },
   retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  favBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  favSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 28, maxHeight: '70%' },
+  favHandle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 12 },
+  favTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
+  favEmpty: { fontSize: 14, color: '#64748b', textAlign: 'center', paddingVertical: 24 },
+  favRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  favRowIcon: { fontSize: 16, color: '#1c90d8', fontWeight: '800' },
+  favRowTitle: { flex: 1, fontSize: 14, fontWeight: '600', color: '#0f172a' },
+  favCloseBtn: { marginTop: 12, backgroundColor: '#f1f5f9', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  favCloseText: { fontSize: 14, fontWeight: '700', color: '#334155' },
 })

@@ -1,10 +1,10 @@
 import React, { useContext, useState } from 'react'
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  TextInput, ActivityIndicator, Modal,
+  TextInput, ActivityIndicator, Modal, ScrollView,
 } from 'react-native'
 import { AuthContext } from '../../hooks/useAuth'
-import { api, VideoSearchResult } from '../../api'
+import { api, VideoSearchResult, VideoSubmission } from '../../api'
 import { PlaylistPickerModal } from '../../components/PlaylistPickerModal'
 import { ProfilePickerModal } from '../../components/ProfilePickerModal'
 import { getAuthErrorMessage } from '../../utils/authError'
@@ -14,6 +14,23 @@ type ActionTarget = { id: string; title: string } | null
 const AGE_COLORS: Record<string, string> = {
   ALL: '#d1fae5', G: '#d1fae5', PG: '#fef3c7', PG13: '#fed7aa', R: '#fecaca',
 }
+
+const AGE_FILTER_OPTIONS = [
+  { value: '', label: 'Tous âges' },
+  { value: 'ALL', label: 'Tous publics' },
+  { value: 'AGE_4_PLUS', label: '4+' },
+  { value: 'AGE_7_PLUS', label: '7+' },
+  { value: 'AGE_10_PLUS', label: '10+' },
+]
+
+const LANG_FILTER_OPTIONS = [
+  { value: '', label: 'Toutes langues' },
+  { value: 'fr', label: 'FR' },
+  { value: 'en', label: 'EN' },
+  { value: 'ar', label: 'AR' },
+]
+
+const VIDEO_URL_RE = /^https:\/\/(www\.)?(youtube\.com\/(watch|shorts)|youtu\.be|vimeo\.com)\//i
 
 function fmtDuration(sec: number | null): string {
   if (!sec) return ''
@@ -25,6 +42,8 @@ function fmtDuration(sec: number | null): string {
 export default function VideoLibraryScreen() {
   const auth = useContext(AuthContext)
   const [query, setQuery] = useState('')
+  const [ageFilter, setAgeFilter] = useState('')
+  const [langFilter, setLangFilter] = useState('')
   const [results, setResults] = useState<VideoSearchResult[]>([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
@@ -34,19 +53,79 @@ export default function VideoLibraryScreen() {
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false)
   const [showProfilePicker, setShowProfilePicker] = useState(false)
 
-  const handleSearch = async () => {
+  // Submit video modal
+  const [showSubmitModal, setShowSubmitModal] = useState(false)
+  const [submitUrl, setSubmitUrl] = useState('')
+  const [submitAge, setSubmitAge] = useState('ALL')
+  const [submitLang, setSubmitLang] = useState('fr')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [submitSuccess, setSubmitSuccess] = useState('')
+
+  // My submissions modal
+  const [showSubmissionsModal, setShowSubmissionsModal] = useState(false)
+  const [submissions, setSubmissions] = useState<VideoSubmission[]>([])
+  const [submissionsLoading, setSubmissionsLoading] = useState(false)
+
+  const handleSearch = async (override?: { age?: string; lang?: string }) => {
     if (!auth?.token) return
+    const nextAge = override?.age !== undefined ? override.age : ageFilter
+    const nextLang = override?.lang !== undefined ? override.lang : langFilter
     setLoading(true)
     setSearched(true)
     setSearchError('')
     try {
-      const res = await api.videos.search(auth.token, { q: query || undefined, limit: 30 })
+      const res = await api.videos.search(auth.token, {
+        q: query.trim() || undefined,
+        ageRating: nextAge || undefined,
+        language: nextLang || undefined,
+        limit: 30,
+      })
       setResults(res.items)
     } catch (err) {
       setResults([])
       setSearchError(getAuthErrorMessage(err, 'Impossible de rechercher les vidéos.'))
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleOpenSubmissions = async () => {
+    if (!auth?.token) return
+    setShowSubmissionsModal(true)
+    setSubmissionsLoading(true)
+    try {
+      setSubmissions(await api.videos.mySubmissions(auth.token))
+    } catch {
+      setSubmissions([])
+    } finally {
+      setSubmissionsLoading(false)
+    }
+  }
+
+  const handleSubmitVideo = async () => {
+    if (!auth?.token || submitting) return
+    const cleanUrl = submitUrl.trim()
+    if (!VIDEO_URL_RE.test(cleanUrl)) {
+      setSubmitError('Entrez une URL HTTPS valide (YouTube ou Vimeo).')
+      return
+    }
+    setSubmitError('')
+    setSubmitSuccess('')
+    setSubmitting(true)
+    try {
+      const created = await api.videos.submit(auth.token, {
+        url: cleanUrl,
+        ageRating: submitAge,
+        language: submitLang || undefined,
+      })
+      await api.videos.approveSubmission(auth.token, created.id).catch(() => {})
+      setSubmitUrl('')
+      setSubmitSuccess('Vidéo ajoutée et envoyée en validation !')
+    } catch (err) {
+      setSubmitError(getAuthErrorMessage(err, 'Impossible d’ajouter cette vidéo.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -69,6 +148,22 @@ export default function VideoLibraryScreen() {
     <View style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Vidéothèque</Text>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.subBtn}
+            onPress={() => { void handleOpenSubmissions() }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.subBtnText}>Mes ajouts</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.addHeaderBtn}
+            onPress={() => { setSubmitError(''); setSubmitSuccess(''); setShowSubmitModal(true) }}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.addHeaderBtnText}>+ Ajouter</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={styles.searchRow}>
@@ -78,27 +173,63 @@ export default function VideoLibraryScreen() {
           placeholderTextColor="#9ca3af"
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={handleSearch}
+          onSubmitEditing={() => { void handleSearch() }}
           returnKeyType="search"
           autoCorrect={false}
         />
-        <TouchableOpacity style={styles.searchBtn} onPress={handleSearch} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.searchBtn} onPress={() => { void handleSearch() }} activeOpacity={0.8}>
           <Text style={styles.searchBtnText}>Chercher</Text>
         </TouchableOpacity>
       </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtersBar} contentContainerStyle={styles.filtersContent}>
+        {AGE_FILTER_OPTIONS.map(opt => {
+          const active = ageFilter === opt.value
+          return (
+            <TouchableOpacity
+              key={`age-${opt.value || 'all'}`}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => {
+                setAgeFilter(opt.value)
+                if (searched) void handleSearch({ age: opt.value })
+              }}
+            >
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{opt.label}</Text>
+            </TouchableOpacity>
+          )
+        })}
+        {LANG_FILTER_OPTIONS.map(opt => {
+          const active = langFilter === opt.value
+          return (
+            <TouchableOpacity
+              key={`lang-${opt.value || 'all'}`}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => {
+                setLangFilter(opt.value)
+                if (searched) void handleSearch({ lang: opt.value })
+              }}
+            >
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{opt.label}</Text>
+            </TouchableOpacity>
+          )
+        })}
+      </ScrollView>
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 48 }} size="large" color="#1c90d8" />
       ) : searchError ? (
         <View style={styles.placeholder}>
           <Text style={styles.errorText}>{searchError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={handleSearch}>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => { void handleSearch() }}>
             <Text style={styles.retryBtnText}>Réessayer</Text>
           </TouchableOpacity>
         </View>
       ) : !searched ? (
         <View style={styles.placeholder}>
           <Text style={styles.placeholderText}>Saisissez un terme et lancez la recherche.</Text>
+          <TouchableOpacity style={styles.browseBtn} onPress={() => { void handleSearch() }} activeOpacity={0.85}>
+            <Text style={styles.browseBtnText}>Parcourir tout le catalogue</Text>
+          </TouchableOpacity>
         </View>
       ) : results.length === 0 ? (
         <View style={styles.placeholder}>
@@ -160,6 +291,91 @@ export default function VideoLibraryScreen() {
         </View>
       </Modal>
 
+      {/* Submit video modal */}
+      <Modal visible={showSubmitModal} transparent animationType="slide" onRequestClose={() => setShowSubmitModal(false)}>
+        <TouchableOpacity style={styles.actionBackdrop} activeOpacity={1} onPress={() => setShowSubmitModal(false)} />
+        <View style={styles.modalSheet}>
+          <View style={styles.handle} />
+          <Text style={styles.modalTitle}>Ajouter une vidéo</Text>
+          <Text style={styles.modalSub}>Collez un lien YouTube ou Vimeo (HTTPS).</Text>
+
+          {submitError ? <Text style={styles.submitErr}>{submitError}</Text> : null}
+          {submitSuccess ? <Text style={styles.submitOk}>{submitSuccess}</Text> : null}
+
+          <TextInput
+            style={styles.modalInput}
+            value={submitUrl}
+            onChangeText={setSubmitUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="https://www.youtube.com/watch?v=..."
+            placeholderTextColor="#9ca3af"
+          />
+
+          <View style={styles.modalChipRow}>
+            {AGE_FILTER_OPTIONS.filter(o => o.value).map(o => (
+              <TouchableOpacity
+                key={o.value}
+                style={[styles.filterChip, submitAge === o.value && styles.filterChipActive]}
+                onPress={() => setSubmitAge(o.value)}
+              >
+                <Text style={[styles.filterChipText, submitAge === o.value && styles.filterChipTextActive]}>{o.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={styles.modalChipRow}>
+            {LANG_FILTER_OPTIONS.filter(o => o.value).map(o => (
+              <TouchableOpacity
+                key={o.value}
+                style={[styles.filterChip, submitLang === o.value && styles.filterChipActive]}
+                onPress={() => setSubmitLang(o.value)}
+              >
+                <Text style={[styles.filterChipText, submitLang === o.value && styles.filterChipTextActive]}>{o.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <TouchableOpacity
+            style={[styles.modalPrimaryBtn, submitting && { opacity: 0.6 }]}
+            onPress={() => { void handleSubmitVideo() }}
+            disabled={submitting}
+          >
+            {submitting
+              ? <ActivityIndicator color="#fff" />
+              : <Text style={styles.modalPrimaryBtnText}>Envoyer la vidéo</Text>}
+          </TouchableOpacity>
+        </View>
+      </Modal>
+
+      {/* My submissions modal */}
+      <Modal visible={showSubmissionsModal} transparent animationType="slide" onRequestClose={() => setShowSubmissionsModal(false)}>
+        <TouchableOpacity style={styles.actionBackdrop} activeOpacity={1} onPress={() => setShowSubmissionsModal(false)} />
+        <View style={[styles.modalSheet, { maxHeight: '70%' }]}>
+          <View style={styles.handle} />
+          <Text style={styles.modalTitle}>Mes vidéos soumises</Text>
+          {submissionsLoading ? (
+            <ActivityIndicator style={{ marginVertical: 24 }} color="#1c90d8" />
+          ) : submissions.length === 0 ? (
+            <Text style={styles.emptySubText}>Aucune vidéo soumise pour le moment.</Text>
+          ) : (
+            <FlatList
+              data={submissions}
+              keyExtractor={s => s.id}
+              renderItem={({ item: s }) => (
+                <View style={styles.subItem}>
+                  <Text style={styles.subTitle} numberOfLines={1}>{s.title || s.sourceUrl}</Text>
+                  <Text style={styles.subStatus}>Statut : {s.validationStatus}</Text>
+                </View>
+              )}
+            />
+          )}
+          <TouchableOpacity style={styles.actionCancel} onPress={() => setShowSubmissionsModal(false)}>
+            <Text style={styles.actionCancelText}>Fermer</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
+
       {/* Playlist picker */}
       {actionTarget && (
         <PlaylistPickerModal
@@ -187,19 +403,73 @@ export default function VideoLibraryScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffffff' },
-  header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   title: { fontSize: 22, fontWeight: '800', color: '#111827' },
+  headerActions: { flexDirection: 'row', gap: 8 },
+  subBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  subBtnText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  addHeaderBtn: {
+    borderRadius: 10,
+    backgroundColor: '#1c90d8',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  addHeaderBtnText: { fontSize: 12, fontWeight: '700', color: '#ffffff' },
   searchRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 8 },
   input: { flex: 1, backgroundColor: '#fff', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#111827', borderWidth: 1, borderColor: '#e5e7eb' },
   searchBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   searchBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  filtersBar: { maxHeight: 44, marginBottom: 6 },
+  filtersContent: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f8fafc',
+  },
+  filterChipActive: { borderColor: '#1c90d8', backgroundColor: '#e0f2fe' },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  filterChipTextActive: { color: '#0369a1', fontWeight: '700' },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   placeholderText: { fontSize: 14, color: '#9ca3af', textAlign: 'center' },
+  browseBtn: {
+    marginTop: 14,
+    backgroundColor: '#f0f9ff',
+    borderWidth: 1,
+    borderColor: '#bae6fd',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  browseBtnText: { color: '#0369a1', fontSize: 13, fontWeight: '700' },
   errorText: { fontSize: 14, color: '#b91c1c', textAlign: 'center', marginBottom: 12 },
   retryBtn: { backgroundColor: '#1c90d8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
   retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   list: { padding: 16, gap: 10 },
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#f1f5f9', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
   thumb: { width: 52, height: 40, backgroundColor: '#f0f8fd', borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   thumbIcon: { fontSize: 20 },
   info: { flex: 1 },
@@ -209,11 +479,24 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 10, fontWeight: '700', color: '#374151' },
   duration: { fontSize: 11, color: '#9ca3af' },
   lang: { fontSize: 11, color: '#9ca3af' },
-  addBtn: { width: 32, height: 32, backgroundColor: '#1c90d8', borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
-  addBtnText: { color: '#fff', fontSize: 20, fontWeight: '300', lineHeight: 28 },
+  addBtn: { width: 38, height: 38, backgroundColor: '#1c90d8', borderRadius: 19, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
+  addBtnText: { color: '#fff', fontSize: 22, fontWeight: '400', lineHeight: 26 },
   actionBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   actionSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 32 },
-  handle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 12 },
+  modalSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 28 },
+  handle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 14 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 4 },
+  modalSub: { fontSize: 13, color: '#64748b', marginBottom: 14 },
+  modalInput: { height: 44, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, fontSize: 14, color: '#0f172a', marginBottom: 12 },
+  modalChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  modalPrimaryBtn: { height: 46, backgroundColor: '#1c90d8', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  modalPrimaryBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  submitErr: { color: '#dc2626', fontSize: 13, fontWeight: '600', marginBottom: 10 },
+  submitOk: { color: '#16a34a', fontSize: 13, fontWeight: '600', marginBottom: 10 },
+  emptySubText: { fontSize: 14, color: '#64748b', textAlign: 'center', paddingVertical: 24 },
+  subItem: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  subTitle: { fontSize: 14, fontWeight: '600', color: '#0f172a' },
+  subStatus: { fontSize: 12, color: '#64748b', marginTop: 2 },
   actionTitle: { fontSize: 13, color: '#6b7280', paddingHorizontal: 20, marginBottom: 8 },
   actionItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14 },
   actionIcon: { fontSize: 20, marginRight: 14 },

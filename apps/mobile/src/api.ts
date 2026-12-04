@@ -106,6 +106,31 @@ export interface VideoFavorite {
   video: VideoSummary
 }
 
+export interface WatchHistoryItem {
+  id: string
+  watchedAt: string
+  durationWatchedSec: number
+  completed: boolean
+  video: { id: string; title: string; thumbnailUrl: string | null }
+}
+
+export interface VideoSubmission {
+  id: string
+  title: string
+  sourceUrl: string
+  ageRating: string
+  language: string | null
+  validationStatus: string
+  submitterApprovedAt: string | null
+  rejectionReason?: string | null
+}
+
+export interface AccountLimits {
+  planSlug: string
+  profiles: { current: number; max: number | null }
+  playlists: { current: number; max: number | null }
+}
+
 // ── API client ────────────────────────────────────────────────────────────────
 
 export const api = {
@@ -173,7 +198,40 @@ export const api = {
 
   users: {
     me: (token: string) =>
-      request<{ id: string; email: string; role: string; locale: string; twoFactorEnabled: boolean }>('/users/me', bearer(token)),
+      request<{
+        id: string
+        email: string
+        role: string
+        locale: string
+        twoFactorEnabled: boolean
+        emailVerified?: boolean
+        weeklyDigestEnabled?: boolean
+        parentPinConfigured?: boolean
+      }>('/users/me', bearer(token)),
+
+    getLimits: (token: string) =>
+      request<AccountLimits>('/users/me/limits', bearer(token)),
+
+    updateLocale: (token: string, locale: string) =>
+      request<{ id: string; locale: string }>('/users/me/locale', {
+        method: 'PATCH',
+        body: JSON.stringify({ locale }),
+        ...bearer(token),
+      }),
+
+    setDigestPreference: (token: string, enabled: boolean) =>
+      request<{ id: string; weeklyDigestEnabled: boolean }>('/users/me/digest', {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+        ...bearer(token),
+      }),
+
+    changePassword: (token: string, data: { currentPassword?: string; newPassword: string }) =>
+      request<{ success: boolean; message: string }>('/users/me/password', {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
 
     profiles: (token: string) =>
       request<ProfileSummary[]>('/users/me/profiles', bearer(token)),
@@ -239,6 +297,21 @@ export const api = {
         ...bearer(token),
       }),
 
+    reactivateProfile: (token: string, profileId: string) =>
+      request<ProfileSummary>(`/users/me/profiles/${profileId}/reactivate`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
+
+    getWatchHistory: (token: string, profileId: string, limit = 30) =>
+      request<WatchHistoryItem[]>(`/users/me/profiles/${profileId}/history?limit=${limit}`, bearer(token)),
+
+    clearWatchHistory: (token: string, profileId: string) =>
+      request<void>(`/users/me/profiles/${profileId}/history`, {
+        method: 'DELETE',
+        ...bearer(token),
+      }),
+
     verifyPin: (token: string, profileId: string, pin: string) =>
       request<boolean>(`/users/me/profiles/${profileId}/pin/verify`, {
         method: 'POST',
@@ -271,10 +344,61 @@ export const api = {
     getById: (token: string, id: string) =>
       request<PlaylistDetail>(`/playlists/${id}`, bearer(token)),
 
+    create: (
+      token: string,
+      data: {
+        name: string
+        description?: string
+        visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'
+        targetAgeGroup?: string[]
+        languages?: string[]
+      },
+    ) =>
+      request<PlaylistSummary>('/playlists', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    update: (
+      token: string,
+      id: string,
+      data: {
+        name?: string
+        description?: string
+        visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'
+        targetAgeGroup?: string[]
+        languages?: string[]
+      },
+    ) =>
+      request<PlaylistSummary>(`/playlists/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    delete: (token: string, id: string) =>
+      request<void>(`/playlists/${id}`, {
+        method: 'DELETE',
+        ...bearer(token),
+      }),
+
+    duplicate: (token: string, id: string) =>
+      request<PlaylistSummary>(`/playlists/${id}/duplicate`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
+
     addVideo: (token: string, id: string, videoId: string) =>
       request<{ id: string; position: number }>(`/playlists/${id}/videos`, {
         method: 'POST',
         body: JSON.stringify({ videoId }),
+        ...bearer(token),
+      }),
+
+    removeVideo: (token: string, id: string, videoId: string) =>
+      request<void>(`/playlists/${id}/videos/${videoId}`, {
+        method: 'DELETE',
         ...bearer(token),
       }),
   },
@@ -292,6 +416,34 @@ export const api = {
         bearer(token),
       )
     },
+
+    submit: (token: string, data: { url: string; ageRating?: string; language?: string }) =>
+      request<VideoSearchResult>('/videos', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    mySubmissions: (token: string) =>
+      request<VideoSubmission[]>('/videos/submissions', bearer(token)),
+
+    approveSubmission: (token: string, id: string) =>
+      request<{ id: string; validationStatus: string }>(`/videos/${id}/submitter-approval`, {
+        method: 'PATCH',
+        ...bearer(token),
+      }),
+  },
+
+  support: {
+    submitContact: (
+      token: string,
+      data: { category: string; subject: string; message: string; childProfileId?: string },
+    ) =>
+      request<{ success: boolean; message: string }>('/support/contact', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
   },
 
   deviceTokens: {
