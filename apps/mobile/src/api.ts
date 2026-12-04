@@ -7,6 +7,7 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
+    this.name = 'ApiError'
   }
 }
 
@@ -20,8 +21,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers: { 'Content-Type': 'application/json', ...init.headers },
     })
     if (!res.ok) {
-      const body = await res.json().catch(() => ({})) as { message?: string }
-      throw new ApiError(res.status, body.message ?? res.statusText)
+      const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+      const msg = Array.isArray(body.message) ? body.message.join('\n') : body.message
+      throw new ApiError(res.status, msg ?? res.statusText)
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>
@@ -120,6 +122,41 @@ export const api = {
 
     loginWith2fa: (data: { userId: string; code: string }) =>
       request<{ accessToken: string; refreshToken?: string }>('/auth/login/2fa', { method: 'POST', body: JSON.stringify(data) }),
+
+    register: (data: { email: string; password: string; role: 'PARENT' | 'TEACHER'; locale?: string }) =>
+      request<{ id: string; email: string; role: string; emailSent?: boolean }>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ ...data, locale: data.locale ?? 'fr' }),
+      }),
+
+    resendVerification: (data: { email: string }) =>
+      request<{ sent: boolean; alreadyVerified?: boolean }>('/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+
+    forgotPassword: (email: string) =>
+      request<void>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+
+    resetPassword: (token: string, password: string) =>
+      request<{ reset: boolean }>('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token, password }),
+      }),
+
+    requestMagicLink: (email: string) =>
+      request<void>('/auth/magic-link', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+
+    verifyMagicLink: (token: string) =>
+      request<{ accessToken: string; refreshToken?: string }>(
+        `/auth/magic-link/verify?token=${encodeURIComponent(token)}`,
+      ),
 
     refresh: (refreshToken: string) =>
       request<{ accessToken: string; refreshToken?: string }>('/auth/refresh', {

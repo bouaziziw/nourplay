@@ -78,6 +78,7 @@ function buildMockEmailService() {
   return {
     sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
     sendPasswordResetEmail: vi.fn().mockResolvedValue(undefined),
+    sendMagicLinkEmail: vi.fn().mockResolvedValue(undefined),
   }
 }
 
@@ -104,6 +105,17 @@ function buildMockTokenService() {
       const userId = tokenStore.get(key) ?? null
       if (userId) tokenStore.delete(key)
       return Promise.resolve(userId)
+    }),
+    createMagicLinkToken: vi.fn((email: string) => {
+      const token = `magic_${email}`
+      tokenStore.set(`magic_link:${token}`, email)
+      return Promise.resolve(token)
+    }),
+    consumeMagicLinkToken: vi.fn((token: string) => {
+      const key = `magic_link:${token}`
+      const email = tokenStore.get(key) ?? null
+      if (email) tokenStore.delete(key)
+      return Promise.resolve(email)
     }),
     redis: {
       setex: vi.fn((key: string, _ttl: number, value: string) => {
@@ -509,6 +521,46 @@ describe('Auth — integration (Supertest)', () => {
     it('401: non authentifié', async () => {
       await supertest(app.getHttpServer())
         .post('/api/v1/auth/2fa/init')
+        .expect(401)
+    })
+  })
+
+  // ── Magic Link ─────────────────────────────────────────────────────────────
+
+  describe('POST /api/v1/auth/magic-link & GET /api/v1/auth/magic-link/verify', () => {
+    it('204: envoie un magic link si l\'utilisateur existe', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: TEST_USER.id, locale: 'fr' })
+
+      await supertest(app.getHttpServer())
+        .post('/api/v1/auth/magic-link')
+        .send({ email: 'parent@example.com' })
+        .expect(204)
+
+      expect(mockEmail.sendMagicLinkEmail).toHaveBeenCalledOnce()
+    })
+
+    it('200: vérifie le magic link et retourne accessToken + refreshToken', async () => {
+      tokenStore.set(`magic_link:${VALID_TOKEN}`, TEST_USER.email)
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: TEST_USER.id,
+        email: TEST_USER.email,
+        role: TEST_USER.role,
+        emailVerified: true,
+      })
+      mockPrisma.refreshToken.create.mockResolvedValueOnce({ id: 'rt-magic' })
+
+      const res = await supertest(app.getHttpServer())
+        .get(`/api/v1/auth/magic-link/verify?token=${VALID_TOKEN}`)
+        .set('User-Agent', FINGERPRINT_UA)
+        .expect(200)
+
+      expect(res.body).toHaveProperty('accessToken')
+      expect(res.body).toHaveProperty('refreshToken')
+    })
+
+    it('401: token magic link invalide ou expiré', async () => {
+      await supertest(app.getHttpServer())
+        .get('/api/v1/auth/magic-link/verify?token=invalid-magic-token')
         .expect(401)
     })
   })

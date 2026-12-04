@@ -7,8 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import type { RootStackParamList } from '../navigation/AppNavigator'
-import { ApiError } from '../api'
 import { Logo } from '../components/Logo'
+import { getAuthErrorMessage } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>
 
@@ -29,15 +29,7 @@ export default function LoginScreen({ navigation }: Props) {
         navigation.replace('TwoFactor', { userId: result.userId })
       }
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message)
-      } else if (e instanceof Error && e.name === 'AbortError') {
-        setError('Le serveur met trop de temps à répondre. Veuillez réessayer.')
-      } else if (e instanceof TypeError) {
-        setError('Impossible de contacter le serveur. Vérifiez votre connexion internet.')
-      } else {
-        setError('Une erreur est survenue. Veuillez réessayer.')
-      }
+      setError(getAuthErrorMessage(e))
     } finally {
       setLoading(false)
     }
@@ -74,7 +66,15 @@ export default function LoginScreen({ navigation }: Props) {
               placeholderTextColor="#9ca3af"
             />
 
-            <Text style={styles.label}>Mot de passe</Text>
+            <View style={styles.passwordHeader}>
+              <Text style={styles.passwordLabel}>Mot de passe</Text>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('ForgotPassword', { email: email.trim() || undefined })}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.forgotLink}>Mot de passe oublié ?</Text>
+              </TouchableOpacity>
+            </View>
             <TextInput
               style={styles.input}
               value={password}
@@ -96,6 +96,20 @@ export default function LoginScreen({ navigation }: Props) {
                 : <Text style={styles.btnText}>Se connecter</Text>
               }
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.magicLinkBtn}
+              onPress={() => navigation.navigate('MagicLink', { email: email.trim() || undefined })}
+            >
+              <Text style={styles.magicLinkText}>Connexion sans mot de passe (lien email)</Text>
+            </TouchableOpacity>
+
+            <View style={styles.registerRow}>
+              <Text style={styles.registerPrompt}>Pas encore de compte ? </Text>
+              <TouchableOpacity onPress={() => navigation.navigate('Register')}>
+                <Text style={styles.registerLink}>Créer un compte</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -112,11 +126,17 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#fff', borderRadius: 20, padding: 24,
     shadowColor: '#1c90d8', shadowOpacity: 0.08, shadowRadius: 20, shadowOffset: { width: 0, height: 6 }, elevation: 4,
+    borderWidth: 1, borderColor: '#f1f5f9',
   },
   cardTitle: { fontSize: 20, fontWeight: '700', color: '#111827', marginBottom: 20 },
   errorBox: { backgroundColor: '#fef2f2', borderRadius: 10, padding: 12, marginBottom: 16 },
   errorText: { color: '#b91c1c', fontSize: 13 },
   label: { fontSize: 13, fontWeight: '500', color: '#374151', marginBottom: 6 },
+  passwordHeader: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6,
+  },
+  passwordLabel: { fontSize: 13, fontWeight: '500', color: '#374151' },
+  forgotLink: { fontSize: 12, fontWeight: '600', color: '#1c90d8' },
   input: {
     height: 44, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 10,
     paddingHorizontal: 12, fontSize: 15, color: '#111827', marginBottom: 16,
@@ -129,4 +149,11 @@ const styles = StyleSheet.create({
   },
   btnDisabled: { opacity: 0.6 },
   btnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  magicLinkBtn: { marginTop: 14, alignItems: 'center', paddingVertical: 4 },
+  magicLinkText: { fontSize: 14, fontWeight: '600', color: '#1c90d8', textAlign: 'center' },
+  registerRow: {
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: 10,
+  },
+  registerPrompt: { fontSize: 14, color: '#6b7280' },
+  registerLink: { fontSize: 14, fontWeight: '600', color: '#1c90d8' },
 })

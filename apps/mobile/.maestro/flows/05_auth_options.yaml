@@ -1,0 +1,30 @@
+appId: app.nourplay.mobile
+---
+- launchApp
+
+# Verify all auth links are visible on LoginScreen
+- assertVisible: "Connexion"
+- assertVisible: "Mot de passe oublié ?"
+- assertVisible: "Connexion sans mot de passe (lien email)"
+- assertVisible: "Créer un compte"
+
+# Open ForgotPassword screen and return
+- tapOn: "Mot de passe oublié ?"
+- assertVisible: "Mot de passe oublié"
+- assertVisible: "Envoyer le lien"
+- tapOn: "Retour à la connexion"
+- assertVisible: "Connexion"
+
+# Open MagicLink screen and return
+- tapOn: "Connexion sans mot de passe (lien email)"
+- assertVisible: "Connexion sans mot de passe"
+- assertVisible: "Envoyer le lien de connexion"
+- tapOn: "Connexion classique"
+- assertVisible: "Connexion"
+
+# Open Register screen and return
+- tapOn: "Créer un compte"
+- assertVisible: "Un parent"
+- assertVisible: "Un enseignant"
+- tapOn: "Se connecter"
+- assertVisible: "Connexion"

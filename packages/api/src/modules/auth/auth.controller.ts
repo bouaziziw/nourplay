@@ -245,7 +245,7 @@ export class AuthController {
     const fingerprint = this.authService.buildFingerprint(req.headers['user-agent'] || '', ip)
     const { accessToken, refreshToken } = await this.authService.loginWithMagicLink(token, fingerprint)
     res.cookie(REFRESH_COOKIE, refreshToken, COOKIE_OPTIONS)
-    return { accessToken }
+    return { accessToken, refreshToken }
   }
 
   // ── 2FA TOTP ─────────────────────────────────────────────────

@@ -22,6 +22,7 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<{ requiresTwoFactor?: boolean; userId?: string }>
   loginWith2fa: (userId: string, code: string) => Promise<void>
+  loginWithMagicLink: (token: string) => Promise<void>
   logout: () => Promise<void>
   unlockParentMode: (password: string) => Promise<void>
   lockParentMode: () => void
@@ -117,6 +118,14 @@ export function useAuthState() {
     await loadUser(result.accessToken)
   }, [loadUser])
 
+  const loginWithMagicLink = useCallback(async (token: string) => {
+    const result = await api.auth.verifyMagicLink(token)
+    if (result.refreshToken) {
+      await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
+    }
+    await loadUser(result.accessToken)
+  }, [loadUser])
+
   const logout = useCallback(async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY)
     await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
@@ -153,5 +162,5 @@ export function useAuthState() {
     setState(current => ({ ...current, parentModeUnlocked: false }))
   }, [])
 
-  return { state, login, loginWith2fa, logout, unlockParentMode, lockParentMode }
+  return { state, login, loginWith2fa, loginWithMagicLink, logout, unlockParentMode, lockParentMode }
 }

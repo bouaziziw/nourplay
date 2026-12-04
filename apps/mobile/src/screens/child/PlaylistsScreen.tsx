@@ -67,6 +67,11 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
         playlistId: featuredPlaylist.id,
         playlistName: featuredPlaylist.name,
       })
+    } else {
+      Alert.alert(
+        'Aucune playlist',
+        'Aucune vidéo disponible pour le moment. Un parent peut créer une playlist depuis son espace.',
+      )
     }
   }
 

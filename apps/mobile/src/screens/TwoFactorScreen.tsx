@@ -6,11 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import type { RootStackParamList } from '../navigation/AppNavigator'
-import { ApiError } from '../api'
+import { getAuthErrorMessage } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TwoFactor'>
 
-export default function TwoFactorScreen({ route }: Props) {
+export default function TwoFactorScreen({ route, navigation }: Props) {
   const auth = useContext(AuthContext)
   const { userId } = route.params
   const [code, setCode] = useState('')
@@ -24,13 +24,7 @@ export default function TwoFactorScreen({ route }: Props) {
     try {
       await auth.loginWith2fa(userId, code)
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message)
-      } else if (e instanceof Error && e.name === 'AbortError') {
-        setError('Délai d’attente dépassé. Réessayez.')
-      } else {
-        setError('Impossible de contacter le serveur. Vérifiez votre connexion.')
-      }
+      setError(getAuthErrorMessage(e, 'Impossible de contacter le serveur. Vérifiez votre connexion.'))
       setCode('')
     } finally {
       setLoading(false)
@@ -74,6 +68,13 @@ export default function TwoFactorScreen({ route }: Props) {
             : <Text style={styles.btnText}>Vérifier</Text>
           }
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => navigation.replace('Login')}
+        >
+          <Text style={styles.backText}>Retour à la connexion</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   )
@@ -96,4 +97,6 @@ const styles = StyleSheet.create({
   },
   btnDisabled: { opacity: 0.5 },
   btnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  backBtn: { marginTop: 18, alignItems: 'center' },
+  backText: { color: '#6b7280', fontSize: 14, fontWeight: '600' },
 })

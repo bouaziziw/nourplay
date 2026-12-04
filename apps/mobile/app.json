@@ -2,6 +2,7 @@
   "expo": {
     "name": "NourPlay",
     "slug": "nourplay",
+    "scheme": "nourplay",
     "version": "1.0.1",
     "orientation": "default",
     "icon": "./assets/icon.png",

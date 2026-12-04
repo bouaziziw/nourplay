@@ -8,6 +8,9 @@ import { ChildCountdownTimer } from '../components/ChildCountdownTimer'
 
 // Auth screens
 import LoginScreen from '../screens/LoginScreen'
+import RegisterScreen from '../screens/RegisterScreen'
+import ForgotPasswordScreen from '../screens/ForgotPasswordScreen'
+import MagicLinkScreen from '../screens/MagicLinkScreen'
 import TwoFactorScreen from '../screens/TwoFactorScreen'
 
 // Child screens
@@ -22,6 +25,9 @@ import ParentPlaylistDetailScreen from '../screens/parent/ParentPlaylistDetailSc
 
 export type RootStackParamList = {
   Login: undefined
+  Register: undefined
+  ForgotPassword: { email?: string } | undefined
+  MagicLink: { email?: string } | undefined
   TwoFactor: { userId: string }
   ProfileSelector: { unlockParent?: boolean } | undefined
   ChildPlaylists: undefined
@@ -80,6 +86,9 @@ export default function AppNavigator() {
         // ── Auth stack ─────────────────────────────────────────────────────────
         <>
           <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="Register" component={RegisterScreen} />
+          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="MagicLink" component={MagicLinkScreen} />
           <Stack.Screen name="TwoFactor" component={TwoFactorScreen} />
         </>
       ) : auth.parentModeUnlocked ? (
