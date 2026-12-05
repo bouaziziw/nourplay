@@ -1,12 +1,18 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useLocale } from 'next-intl'
 import { useAuth } from '../../../../../hooks/useAuth'
 import { api, PlaylistDetail } from '../../../../../lib/api'
 import { RemoteImage } from '../../../../../components/RemoteImage'
+
+const TvCastRemoteModal = dynamic(
+  () => import('../../../../../components/TvCastRemoteModal').then(m => m.TvCastRemoteModal),
+  { ssr: false },
+)
 import {
   unpackPlaylistDescription,
   getCategoryBadge,
@@ -41,6 +47,8 @@ export default function ParentPlaylistPage() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [castOpen, setCastOpen] = useState(false)
+  const [castVideo, setCastVideo] = useState<{ id: string; title: string } | null>(null)
   const [visibleCount, setVisibleCount] = useState(VIDEOS_PER_PAGE)
   const [loadingMore, setLoadingMore] = useState(false)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -190,6 +198,17 @@ export default function ParentPlaylistPage() {
             </svg>
             {exporting ? 'Export…' : 'CSV'}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const first = videos[0]?.video
+              setCastVideo(first ? { id: first.id, title: first.title } : null)
+              setCastOpen(true)
+            }}
+            className="text-sm text-indigo-700 font-medium border border-indigo-200 bg-indigo-50 rounded-xl px-3.5 py-1.5 hover:bg-indigo-100 transition-colors shadow-sm"
+          >
+            📺 Diffuser sur TV
+          </button>
           <Link
             href={`/${locale}/child`}
             className="text-sm text-[#1c90d8] font-medium border border-sky-200 bg-sky-50 rounded-xl px-3.5 py-1.5 hover:bg-sky-100 transition-colors shadow-sm"
@@ -279,6 +298,16 @@ export default function ParentPlaylistPage() {
           </span>
         )}
       </div>
+
+      {token && (
+        <TvCastRemoteModal
+          token={token}
+          open={castOpen}
+          videoId={castVideo?.id}
+          videoTitle={castVideo?.title}
+          onClose={() => setCastOpen(false)}
+        />
+      )}
     </div>
   )
 }

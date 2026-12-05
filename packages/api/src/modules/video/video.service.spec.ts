@@ -471,13 +471,7 @@ describe('VideoService', () => {
         where: { id: 'vid-2' },
         data: { validationStatus: 'APPROVED' },
       })
-      expect(email.sendVideoReviewEmail).toHaveBeenCalledWith(
-        'parent2@nourplay.test',
-        'Comptine Enfants',
-        'approve',
-        undefined,
-        'ar',
-      )
+      expect(email.sendVideoReviewEmail).not.toHaveBeenCalled()
       expect(prisma.notification.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: 'user-submitter-2',

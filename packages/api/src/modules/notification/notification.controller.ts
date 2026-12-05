@@ -7,8 +7,33 @@ import { Throttle } from '@nestjs/throttler'
 import { NotificationService } from './notification.service'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator'
-import { IsOptional, IsBoolean, IsInt, IsString, IsIn, Min, Max } from 'class-validator'
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsIn, Min, Max, ValidateNested } from 'class-validator'
 import { Transform, Type } from 'class-transformer'
+import { NotificationFrequency } from '@nourplay/db'
+
+class NotificationPreferenceItemDto {
+  @IsString()
+  eventType!: string
+
+  @IsOptional() @IsBoolean()
+  inAppEnabled?: boolean
+
+  @IsOptional() @IsBoolean()
+  emailEnabled?: boolean
+
+  @IsOptional() @IsBoolean()
+  pushEnabled?: boolean
+
+  @IsOptional() @IsEnum(NotificationFrequency)
+  frequency?: NotificationFrequency
+}
+
+class UpdatePreferencesDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => NotificationPreferenceItemDto)
+  preferences!: NotificationPreferenceItemDto[]
+}
 
 class RegisterTokenDto {
   @IsString()
@@ -63,6 +88,19 @@ export class NotificationController {
   @ApiOperation({ summary: 'Mes notifications (paginées)' })
   findAll(@CurrentUser() user: JwtPayload, @Query() query: QueryNotificationsDto) {
     return this.notificationService.findForUser(user.sub, query.page, query.limit, query.unread)
+  }
+
+  @Get('preferences')
+  @ApiOperation({ summary: 'Préférences de notifications parent par événement et canal' })
+  getPreferences(@CurrentUser() user: JwtPayload) {
+    return this.notificationService.getPreferences(user.sub)
+  }
+
+  @Patch('preferences')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mettre à jour les préférences de notifications parent' })
+  updatePreferences(@CurrentUser() user: JwtPayload, @Body() dto: UpdatePreferencesDto) {
+    return this.notificationService.updatePreferences(user.sub, dto.preferences)
   }
 
   @Patch(':id/read')

@@ -43,6 +43,14 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
   const [displayName, setDisplayName] = useState(route.params?.displayName ?? '')
   const [ageGroup, setAgeGroup] = useState('AGE_4_6')
   const [isViewingBlocked, setIsViewingBlocked] = useState(false)
+  const [searchDisabled, setSearchDisabled] = useState(false)
+  const [bedtimeStart, setBedtimeStart] = useState('')
+  const [bedtimeEnd, setBedtimeEnd] = useState('')
+  const [breakIntervalMin, setBreakIntervalMin] = useState('')
+  const [breakDurationMin, setBreakDurationMin] = useState('')
+  const [blocks, setBlocks] = useState<Array<{ id: string; type: string; value: string }>>([])
+  const [newBlockType, setNewBlockType] = useState('KEYWORD_BLACKLIST')
+  const [newBlockValue, setNewBlockValue] = useState('')
   const [timerEnabled, setTimerEnabled] = useState(false)
   const [dailyLimitMin, setDailyLimitMin] = useState('')
   const [sessionLimitMin, setSessionLimitMin] = useState('')
@@ -68,6 +76,11 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
       setDisplayName(p.displayName)
       setAgeGroup(p.ageGroup)
       setIsViewingBlocked(Boolean(p.isViewingBlocked))
+      setSearchDisabled(Boolean(p.searchDisabled))
+      setBedtimeStart(p.bedtimeStart ?? '')
+      setBedtimeEnd(p.bedtimeEnd ?? '')
+      setBreakIntervalMin(p.breakIntervalMin ? String(p.breakIntervalMin) : '')
+      setBreakDurationMin(p.breakDurationMin ? String(p.breakDurationMin) : '')
       const hasLimits = Boolean(p.dailyLimitMin || p.sessionLimitMin)
       setTimerEnabled(hasLimits)
       setDailyLimitMin(p.dailyLimitMin ? String(p.dailyLimitMin) : '')
@@ -75,6 +88,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
       void Promise.all([
         api.users.getWatchHistory(auth.token, profileId, 15).then(setHistory).catch(() => {}),
         api.favorites.list(auth.token, profileId).then(setFavorites).catch(() => {}),
+        api.users.getBlocks(auth.token, profileId).then(setBlocks).catch(() => {}),
       ])
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de charger ce profil.'))
@@ -138,6 +152,11 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
         await api.users.updateProfile(auth.token, profileId, {
           displayName: trimmedName,
           ageGroup,
+          searchDisabled,
+          bedtimeStart: bedtimeStart.trim() || null,
+          bedtimeEnd: bedtimeEnd.trim() || null,
+          breakIntervalMin: breakIntervalMin.trim() ? Number(breakIntervalMin) : null,
+          breakDurationMin: breakDurationMin.trim() ? Number(breakDurationMin) : null,
           ...(timerEnabled && parsedDaily !== undefined ? { dailyLimitMin: parsedDaily } : {}),
           ...(timerEnabled && parsedSession !== undefined ? { sessionLimitMin: parsedSession } : {}),
         })
@@ -150,6 +169,11 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
           displayName: trimmedName,
           ageGroup,
           pin,
+          searchDisabled,
+          ...(bedtimeStart.trim() ? { bedtimeStart: bedtimeStart.trim() } : {}),
+          ...(bedtimeEnd.trim() ? { bedtimeEnd: bedtimeEnd.trim() } : {}),
+          ...(breakIntervalMin.trim() ? { breakIntervalMin: Number(breakIntervalMin) } : {}),
+          ...(breakDurationMin.trim() ? { breakDurationMin: Number(breakDurationMin) } : {}),
           ...(timerEnabled && parsedDaily !== undefined ? { dailyLimitMin: parsedDaily } : {}),
           ...(timerEnabled && parsedSession !== undefined ? { sessionLimitMin: parsedSession } : {}),
         })
@@ -416,6 +440,71 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
               </View>
             )}
 
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextWrap}>
+                <Text style={styles.switchTitle}>Mode sans recherche</Text>
+                <Text style={styles.switchDesc}>Masque la recherche pour limiter aux playlists approuvées</Text>
+              </View>
+              <Switch
+                value={searchDisabled}
+                onValueChange={setSearchDisabled}
+                trackColor={{ false: '#cbd5e1', true: '#7dd3fc' }}
+                thumbColor={searchDisabled ? '#1c90d8' : '#f8fafc'}
+              />
+            </View>
+
+            <View style={styles.rowTwo}>
+              <View style={styles.halfCol}>
+                <Text style={styles.label}>Coucher début (HH:MM)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={bedtimeStart}
+                  onChangeText={setBedtimeStart}
+                  maxLength={5}
+                  placeholder="20:30"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+              <View style={styles.halfCol}>
+                <Text style={styles.label}>Coucher fin (HH:MM)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={bedtimeEnd}
+                  onChangeText={setBedtimeEnd}
+                  maxLength={5}
+                  placeholder="07:00"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+            </View>
+
+            <View style={styles.rowTwo}>
+              <View style={styles.halfCol}>
+                <Text style={styles.label}>Pause toutes les (min)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={breakIntervalMin}
+                  onChangeText={t => setBreakIntervalMin(t.replace(/\D/g, ''))}
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  placeholder="Ex : 30"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+              <View style={styles.halfCol}>
+                <Text style={styles.label}>Durée pause (min)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={breakDurationMin}
+                  onChangeText={t => setBreakDurationMin(t.replace(/\D/g, ''))}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  placeholder="Ex : 5"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+            </View>
+
             <TouchableOpacity
               style={[styles.primaryBtn, saving && styles.disabledBtn]}
               onPress={handleSave}
@@ -466,6 +555,78 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     ? <ActivityIndicator color="#0369a1" />
                     : <Text style={styles.secondaryBtnText}>🔄 Réinitialiser le temps du jour</Text>}
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 10, borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
+                  onPress={() => {
+                    if (!auth?.token || !profileId) return
+                    void api.users.remoteStopSession(auth.token, profileId)
+                      .then(() => {
+                        setIsViewingBlocked(true)
+                        setSavedMsg('Session arrêtée à distance.')
+                      })
+                      .catch(e => setError(getAuthErrorMessage(e, 'Impossible d’arrêter la session.')))
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.secondaryBtnText, { color: '#dc2626' }]}>⏹ Arrêt immédiat à distance</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Filtres &amp; Listes blanches</Text>
+                <View style={styles.ageGrid}>
+                  {[
+                    { value: 'KEYWORD_BLACKLIST', label: 'Mot-clé bloqué' },
+                    { value: 'CHANNEL_WHITELIST', label: 'Chaîne autorisée' },
+                    { value: 'CHANNEL_BLACKLIST', label: 'Chaîne bloquée' },
+                  ].map(opt => (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[styles.ageChip, newBlockType === opt.value && styles.ageChipActive]}
+                      onPress={() => setNewBlockType(opt.value)}
+                    >
+                      <Text style={[styles.ageChipText, newBlockType === opt.value && styles.ageChipTextActive]}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.rowTwo}>
+                  <TextInput
+                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                    value={newBlockValue}
+                    onChangeText={setNewBlockValue}
+                    placeholder="Mot-clé ou slug (ex: youtube)"
+                    placeholderTextColor="#9ca3af"
+                  />
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { marginTop: 0, paddingHorizontal: 16 }]}
+                    onPress={() => {
+                      if (!auth?.token || !profileId || !newBlockValue.trim()) return
+                      void api.users.createBlock(auth.token, { profileId, type: newBlockType, value: newBlockValue.trim() })
+                        .then(created => {
+                          setBlocks(prev => [created, ...prev])
+                          setNewBlockValue('')
+                        })
+                        .catch(e => setError(getAuthErrorMessage(e, 'Impossible d’ajouter ce filtre.')))
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>Ajouter</Text>
+                  </TouchableOpacity>
+                </View>
+                {blocks.map(b => (
+                  <View key={b.id} style={styles.activityRow}>
+                    <Text style={styles.activityTitle}>{b.type}: {b.value}</Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (!auth?.token) return
+                        void api.users.deleteBlock(auth.token, b.id)
+                          .then(() => setBlocks(prev => prev.filter(item => item.id !== b.id)))
+                      }}
+                    >
+                      <Text style={styles.clearLink}>Supprimer</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
               </View>
 
               <View style={styles.card}>

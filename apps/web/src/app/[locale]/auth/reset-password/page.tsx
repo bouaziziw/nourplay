@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useLocale } from 'next-intl'
 import { api, ApiError } from '../../../../lib/api'
+import { PasswordInput } from '../../../../components/PasswordInput'
 
 export default function ResetPasswordPage() {
   const locale = useLocale()
@@ -89,10 +90,14 @@ export default function ResetPasswordPage() {
           <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
             Nouveau mot de passe
           </label>
-          <input
-            id="password" type="password" required autoComplete="new-password" minLength={8}
-            value={password} onChange={e => setPassword(e.target.value)}
-            className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+          <PasswordInput
+            id="password"
+            required
+            autoComplete="new-password"
+            minLength={8}
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            inputClassName="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
           />
           <p className="text-xs text-gray-400 mt-1">8 caractères minimum</p>
         </div>
@@ -100,10 +105,13 @@ export default function ResetPasswordPage() {
           <label htmlFor="confirm" className="block text-sm font-medium text-gray-700 mb-1">
             Confirmer le mot de passe
           </label>
-          <input
-            id="confirm" type="password" required autoComplete="new-password"
-            value={confirm} onChange={e => setConfirm(e.target.value)}
-            className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+          <PasswordInput
+            id="confirm"
+            required
+            autoComplete="new-password"
+            value={confirm}
+            onChange={e => setConfirm(e.target.value)}
+            inputClassName="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
           />
         </div>
       </div>

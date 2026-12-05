@@ -14,6 +14,8 @@ const HEADER_NAV_LINKS = [
   { href: '/dashboard', label: 'Accueil', exact: true },
   { href: '/dashboard/playlists', label: 'Playlists', exact: false },
   { href: '/dashboard/videos', label: 'Vidéothèque', exact: false },
+  { href: '/dashboard/history', label: 'Historique', exact: false },
+  { href: '/tv', label: 'TV Cast', exact: false },
   { href: '/dashboard/support', label: 'Support & Contact', exact: false },
 ]
 

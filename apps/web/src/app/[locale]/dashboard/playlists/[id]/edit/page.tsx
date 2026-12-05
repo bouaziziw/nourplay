@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useLocale } from 'next-intl'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { useAuth } from '../../../../../../hooks/useAuth'
-import { api, PlaylistDetail, VideoSearchResult, PlaylistAccess } from '../../../../../../lib/api'
+import { api, PlaylistDetail, PlaylistImportJob, PlaylistVideo, VideoSearchResult, PlaylistAccess } from '../../../../../../lib/api'
 import { RemoteImage } from '../../../../../../components/RemoteImage'
+import { VirtualizedVideoList } from '../../../../../../components/VirtualizedVideoList'
 import {
   PLAYLIST_CATEGORIES,
   LANGUAGE_OPTIONS,
@@ -44,6 +45,20 @@ export default function EditPlaylistPage() {
   const { token } = useAuth()
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
+  const [videos, setVideos] = useState<PlaylistVideo[]>([])
+  const [totalVideos, setTotalVideos] = useState(0)
+  const [videoPage, setVideoPage] = useState(1)
+  const [videoPages, setVideoPages] = useState(1)
+  const [loadingMoreVideos, setLoadingMoreVideos] = useState(false)
+  const [playlistFilterQ, setPlaylistFilterQ] = useState('')
+  const [appliedFilterQ, setAppliedFilterQ] = useState('')
+
+  const [importJob, setImportJob] = useState<PlaylistImportJob | null>(null)
+  const [showImportErrors, setShowImportErrors] = useState(false)
+  const [importActionLoading, setImportActionLoading] = useState(false)
+  const [editImportUrl, setEditImportUrl] = useState('')
+  const [startingEditImport, setStartingEditImport] = useState(false)
+
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -90,6 +105,7 @@ export default function EditPlaylistPage() {
   const [editingVideoId, setEditingVideoId] = useState<string | null>(null)
   const [editedVideoTitle, setEditedVideoTitle] = useState('')
 
+  const initialImportJobId = searchParams.get('importJobId')
   const readImportCount = (key: string) => {
     const value = Number(searchParams.get(key))
     return Number.isSafeInteger(value) && value >= 0 ? value : 0
@@ -130,11 +146,39 @@ export default function EditPlaylistPage() {
     }
   }
 
+  const loadVideosPage = useCallback(async (page: number, q: string, append: boolean) => {
+    if (!token) return
+    if (append) setLoadingMoreVideos(true)
+    try {
+      const res = await api.playlists.getVideos(token, id, {
+        page,
+        limit: 30,
+        q: q.trim() || undefined,
+      })
+      setVideos(prev => (append ? [...prev, ...res.items.filter(item => !prev.some(p => p.video.id === item.video.id))] : res.items))
+      setTotalVideos(res.total)
+      setVideoPage(res.page)
+      setVideoPages(res.pages)
+    } catch {
+      // ignore
+    } finally {
+      if (append) setLoadingMoreVideos(false)
+    }
+  }, [token, id])
+
   const load = useCallback(() => {
     if (!token) return
-    api.playlists.getById(token, id)
-      .then(pl => {
+    Promise.all([
+      api.playlists.getById(token, id, undefined, { page: 1, limit: 1 }),
+      api.playlists.getVideos(token, id, { page: 1, limit: 30, q: appliedFilterQ.trim() || undefined }),
+      api.playlists.listImportJobs(token, id).catch(() => [] as PlaylistImportJob[]),
+    ])
+      .then(([pl, vPage, jobs]) => {
         setPlaylist(pl)
+        setVideos(vPage.items)
+        setTotalVideos(vPage.total)
+        setVideoPage(vPage.page)
+        setVideoPages(vPage.pages)
         const { category, cleanDescription } = unpackPlaylistDescription(pl.description, pl.name)
         setMeta({
           name: pl.name,
@@ -145,7 +189,6 @@ export default function EditPlaylistPage() {
           language: pl.languages?.[0] ?? 'fr',
         })
         if (pl.scheduledPublishAt) {
-          // Convert ISO string to datetime-local format (yyyy-MM-ddTHH:mm)
           setScheduleValue(pl.scheduledPublishAt.slice(0, 16))
         }
         if (pl.shareToken) {
@@ -155,12 +198,76 @@ export default function EditPlaylistPage() {
             .then(setQrDataUrl)
             .catch(() => {})
         }
+        if (initialImportJobId) {
+          const found = jobs.find(j => j.id === initialImportJobId)
+          if (found) setImportJob(found)
+          else {
+            void api.playlists.getImportJob(token, initialImportJobId).then(setImportJob).catch(() => {})
+          }
+        } else if (jobs.length > 0 && ['QUEUED', 'PROCESSING', 'PAUSED', 'FAILED'].includes(jobs[0].status)) {
+          setImportJob(jobs[0])
+        }
       })
       .catch(() => router.replace(`/${locale}/dashboard`))
       .finally(() => setLoading(false))
-  }, [token, id, locale, router])
+  }, [token, id, locale, router, appliedFilterQ, initialImportJobId])
 
   useEffect(() => { load() }, [load])
+
+  const prevImportedRef = useRef(0)
+  useEffect(() => {
+    if (!token || !importJob) return
+    if (importJob.status !== 'QUEUED' && importJob.status !== 'PROCESSING') return
+    const timer = setInterval(() => {
+      void api.playlists.getImportJob(token, importJob.id)
+        .then(updated => {
+          setImportJob(updated)
+          if (updated.importedVideos > prevImportedRef.current || updated.status === 'COMPLETED') {
+            prevImportedRef.current = updated.importedVideos
+            void loadVideosPage(1, appliedFilterQ, false)
+          }
+        })
+        .catch(() => {})
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [token, importJob, appliedFilterQ, loadVideosPage])
+
+  const handleStartEditImport = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!token || !editImportUrl.trim() || startingEditImport) return
+    setStartingEditImport(true)
+    setError('')
+    try {
+      const job = await api.playlists.startImport(token, id, {
+        externalPlaylistUrl: editImportUrl.trim(),
+        batchSize: 25,
+      })
+      prevImportedRef.current = 0
+      setImportJob(job)
+      setEditImportUrl('')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du démarrage de l’import.')
+    } finally {
+      setStartingEditImport(false)
+    }
+  }
+
+  const handleImportJobAction = async (action: 'cancel' | 'pause' | 'resume') => {
+    if (!token || !importJob || importActionLoading) return
+    setImportActionLoading(true)
+    try {
+      const updated = action === 'cancel'
+        ? await api.playlists.cancelImportJob(token, importJob.id)
+        : action === 'pause'
+          ? await api.playlists.pauseImportJob(token, importJob.id)
+          : await api.playlists.resumeImportJob(token, importJob.id)
+      setImportJob(updated)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Action impossible sur cet import.')
+    } finally {
+      setImportActionLoading(false)
+    }
+  }
 
   const handleShare = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -294,9 +401,8 @@ export default function EditPlaylistPage() {
     setRemovingVideoId(videoId)
     try {
       await api.playlists.removeVideo(token, id, videoId)
-      setPlaylist(pl => pl
-        ? { ...pl, playlistVideos: pl.playlistVideos.filter(pv => pv.video.id !== videoId) }
-        : null)
+      setVideos(prev => prev.filter(pv => pv.video.id !== videoId))
+      setTotalVideos(t => Math.max(0, t - 1))
     } catch {
       setError('Impossible de retirer la vidéo.')
     } finally {
@@ -338,12 +444,9 @@ export default function EditPlaylistPage() {
     setError('')
     try {
       const updated = await api.videos.updateSubmission(token, videoId, { title: editedVideoTitle.trim() })
-      setPlaylist(current => current ? {
-        ...current,
-        playlistVideos: current.playlistVideos.map(item => item.video.id === videoId
-          ? { ...item, video: { ...item.video, title: updated.title } }
-          : item),
-      } : null)
+      setVideos(current => current.map(item => item.video.id === videoId
+        ? { ...item, video: { ...item.video, title: updated.title } }
+        : item))
       setEditingVideoId(null)
       setEditedVideoTitle('')
     } catch (err) {
@@ -352,8 +455,8 @@ export default function EditPlaylistPage() {
   }
 
   const moveVideo = async (videoId: string, direction: -1 | 1) => {
-    if (!playlist || !token) return
-    const sorted = [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
+    if (!token) return
+    const sorted = [...videos]
     const idx = sorted.findIndex(pv => pv.video.id === videoId)
     const newIdx = idx + direction
     if (newIdx < 0 || newIdx >= sorted.length) return
@@ -362,11 +465,11 @@ export default function EditPlaylistPage() {
     ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
     const videoIds = newOrder.map(pv => pv.video.id)
 
-    setPlaylist(pl => pl ? { ...pl, playlistVideos: newOrder.map((pv, i) => ({ ...pv, position: i + 1 })) } : null)
+    setVideos(newOrder.map((pv, i) => ({ ...pv, position: i })))
     try {
       await api.playlists.reorderVideos(token, id, videoIds)
     } catch {
-      load()
+      void loadVideosPage(1, appliedFilterQ, false)
     }
   }
 
@@ -380,9 +483,12 @@ export default function EditPlaylistPage() {
 
   if (!playlist) return null
 
-  const sortedVideos = [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
-  const playlistVideoIds = new Set(playlist.playlistVideos.map(pv => pv.video.id))
+  const sortedVideos = videos
+  const playlistVideoIds = new Set(videos.map(pv => pv.video.id))
   const pendingValidationVideos = sortedVideos.filter(pv => pv.video.validationStatus === 'PENDING')
+  const importPercent = importJob && importJob.totalVideos > 0
+    ? Math.min(100, Math.round((importJob.processedVideos / importJob.totalVideos) * 100))
+    : importJob?.status === 'COMPLETED' ? 100 : 0
 
   return (
     <div className="w-full space-y-6">
@@ -395,7 +501,7 @@ export default function EditPlaylistPage() {
         </button>
         <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold text-gray-900 truncate">{playlist.name}</h1>
-          <p className="text-sm text-gray-400">{sortedVideos.length} vidéo{sortedVideos.length !== 1 ? 's' : ''}</p>
+          <p className="text-sm text-gray-400">{totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}</p>
         </div>
         <button
           onClick={handleDuplicate}
@@ -426,6 +532,85 @@ export default function EditPlaylistPage() {
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
+
+      {importJob && (
+        <div role="status" className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-indigo-900">
+              {importJob.status === 'COMPLETED'
+                ? '✓ Importation terminée'
+                : importJob.status === 'CANCELLED'
+                  ? 'Importation annulée'
+                  : importJob.status === 'PAUSED'
+                    ? 'Importation en pause'
+                    : importJob.status === 'FAILED'
+                      ? 'Importation interrompue'
+                      : 'Importation en cours par lots…'}
+            </p>
+            <span className="text-sm font-bold text-indigo-700">{importPercent}%</span>
+          </div>
+          <div className="w-full h-2.5 bg-indigo-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-300"
+              style={{ width: `${importPercent}%` }}
+            />
+          </div>
+          <p className="text-xs text-indigo-800">
+            {importJob.processedVideos}/{importJob.totalVideos || '?'} traitées · {importJob.importedVideos} ajoutées · {importJob.duplicateVideos} doublons · {importJob.failedVideos + importJob.skippedVideos} ignorées/erreurs
+          </p>
+          {importJob.lastError && <p className="text-xs text-red-700 font-medium">{importJob.lastError}</p>}
+          <div className="flex flex-wrap gap-2">
+            {(importJob.status === 'QUEUED' || importJob.status === 'PROCESSING') && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleImportJobAction('pause')}
+                  disabled={importActionLoading}
+                  className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  ⏸ Pause
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleImportJobAction('cancel')}
+                  disabled={importActionLoading}
+                  className="px-3 py-1 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-100"
+                >
+                  ✕ Annuler
+                </button>
+              </>
+            )}
+            {(importJob.status === 'PAUSED' || importJob.status === 'FAILED' || importJob.status === 'CANCELLED') && (
+              <button
+                type="button"
+                onClick={() => handleImportJobAction('resume')}
+                disabled={importActionLoading}
+                className="px-3 py-1 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                ▶ Reprendre
+              </button>
+            )}
+            {Array.isArray(importJob.errors) && importJob.errors.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowImportErrors(v => !v)}
+                className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-indigo-700"
+              >
+                {showImportErrors ? 'Masquer les erreurs' : `Voir erreurs (${importJob.errors.length})`}
+              </button>
+            )}
+          </div>
+          {showImportErrors && Array.isArray(importJob.errors) && importJob.errors.length > 0 && (
+            <ul className="bg-white border border-red-200 rounded-xl p-3 space-y-1 text-xs text-red-700 max-h-40 overflow-y-auto">
+              {importJob.errors.map((errItem, idx) => (
+                <li key={`${errItem.externalId}-${idx}`}>
+                  • {errItem.title || errItem.externalId} : {errItem.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {importResult && (
@@ -580,130 +765,195 @@ export default function EditPlaylistPage() {
             </button>
           </div>
 
-          {/* Video list */}
+          {/* Video list (virtualized + paginated) */}
           <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900">Vidéos ({sortedVideos.length})</h2>
-              {pendingValidationVideos.length > 0 && (
+            <div className="px-5 py-3 border-b border-gray-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-gray-900">Vidéos ({totalVideos})</h2>
+                {pendingValidationVideos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleApprovePlaylist}
+                    disabled={approvingPlaylist || Boolean(approvingVideoId)}
+                    className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                  >
+                    {approvingPlaylist
+                      ? 'Envoi en validation…'
+                      : `Relancer la validation (${pendingValidationVideos.length})`}
+                  </button>
+                )}
+              </div>
+              <form
+                onSubmit={e => {
+                  e.preventDefault()
+                  setAppliedFilterQ(playlistFilterQ)
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="search"
+                  value={playlistFilterQ}
+                  onChange={e => setPlaylistFilterQ(e.target.value)}
+                  placeholder="Filtrer les vidéos de la playlist..."
+                  className="flex-1 h-8 px-3 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
                 <button
-                  type="button"
-                  onClick={handleApprovePlaylist}
-                  disabled={approvingPlaylist || Boolean(approvingVideoId)}
-                  className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                  type="submit"
+                  className="h-8 px-3 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-medium text-gray-700"
                 >
-                  {approvingPlaylist
-                    ? 'Envoi en validation…'
-                    : `Relancer la validation (${pendingValidationVideos.length})`}
+                  Filtrer
                 </button>
-              )}
+              </form>
             </div>
             {sortedVideos.length === 0 ? (
               <div className="text-center py-10 text-gray-400 text-sm">
-                Aucune vidéo — recherchez à droite pour en ajouter.
+                {appliedFilterQ ? 'Aucune vidéo ne correspond à ce filtre.' : 'Aucune vidéo — recherchez à droite pour en ajouter.'}
               </div>
             ) : (
-              <div className="divide-y divide-gray-100">
-                {sortedVideos.map((pv, idx) => (
-                  <div key={pv.video.id} className="flex items-center gap-3 px-4 py-3">
-                    <span className="w-5 text-xs text-center text-gray-400 font-medium">{pv.position}</span>
-                    <div className="w-12 h-9 flex-shrink-0 bg-gray-100 rounded overflow-hidden relative">
-                      {pv.video.thumbnailUrl
-                        ? <RemoteImage src={pv.video.thumbnailUrl} alt="" fill className="w-full h-full object-cover" />
-                        : <div className="w-full h-full flex items-center justify-center text-sm">🎥</div>
-                      }
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      {editingVideoId === pv.video.id ? (
-                        <form
-                          className="flex gap-1"
-                          onSubmit={event => {
-                            event.preventDefault()
-                            void handleSaveVideoTitle(pv.video.id)
-                          }}
-                        >
-                          <input
-                            autoFocus
-                            value={editedVideoTitle}
-                            onChange={event => setEditedVideoTitle(event.target.value)}
-                            maxLength={200}
-                            required
-                            className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
-                            aria-label="Titre de la vidéo"
-                          />
-                          <button type="submit" className="text-xs font-medium text-indigo-600">OK</button>
-                          <button type="button" onClick={() => setEditingVideoId(null)} className="text-xs text-gray-500">Annuler</button>
-                        </form>
-                      ) : (
-                        <p className="text-sm font-medium text-gray-900 truncate">{pv.video.title}</p>
-                      )}
-                      {pv.video.durationSec && (
-                        <p className="text-xs text-gray-400">{formatDuration(pv.video.durationSec)}</p>
-                      )}
-                      {pv.video.validationStatus && pv.video.validationStatus !== 'APPROVED' && (
-                        <p className="text-xs text-amber-700">
-                          {pv.video.validationStatus === 'PENDING'
-                            ? 'Validation automatique en cours'
-                            : pv.video.validationStatus === 'NEEDS_REVIEW' ? 'En attente de modération'
-                              : 'Vidéo refusée'}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      {pv.video.validationStatus === 'PENDING' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingVideoId(pv.video.id)
-                              setEditedVideoTitle(pv.video.title)
+              <>
+                <VirtualizedVideoList
+                  items={sortedVideos}
+                  itemHeight={68}
+                  containerHeight={520}
+                  getKey={pv => pv.video.id}
+                  renderItem={(pv, idx) => (
+                    <div className="flex items-center gap-3 px-4 py-3 h-[68px]">
+                      <span className="w-6 text-xs text-center text-gray-400 font-medium">{idx + 1}</span>
+                      <div className="w-12 h-9 flex-shrink-0 bg-gray-100 rounded overflow-hidden relative">
+                        {pv.video.thumbnailUrl
+                          ? <RemoteImage src={pv.video.thumbnailUrl} alt="" fill className="w-full h-full object-cover" />
+                          : <div className="w-full h-full flex items-center justify-center text-sm">🎥</div>
+                        }
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        {editingVideoId === pv.video.id ? (
+                          <form
+                            className="flex gap-1"
+                            onSubmit={event => {
+                              event.preventDefault()
+                              void handleSaveVideoTitle(pv.video.id)
                             }}
-                            className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
                           >
-                            Modifier
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleApproveVideo(pv.video.id)}
-                            disabled={Boolean(approvingVideoId) || approvingPlaylist}
-                            className="rounded px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-50 disabled:opacity-50"
-                          >
-                            {approvingVideoId === pv.video.id ? 'Relance…' : 'Relancer'}
-                          </button>
-                        </>
-                      )}
-                      <button
-                        onClick={() => moveVideo(pv.video.id, -1)}
-                        disabled={idx === 0}
-                        className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
-                        </svg>
-                      </button>
-                      <button
-                        onClick={() => moveVideo(pv.video.id, 1)}
-                        disabled={idx === sortedVideos.length - 1}
-                        className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </button>
-                      <button
-                        onClick={() => handleRemoveVideo(pv.video.id)}
-                        disabled={removingVideoId === pv.video.id}
-                        className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition-colors"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
+                            <input
+                              autoFocus
+                              value={editedVideoTitle}
+                              onChange={event => setEditedVideoTitle(event.target.value)}
+                              maxLength={200}
+                              required
+                              className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
+                              aria-label="Titre de la vidéo"
+                            />
+                            <button type="submit" className="text-xs font-medium text-indigo-600">OK</button>
+                            <button type="button" onClick={() => setEditingVideoId(null)} className="text-xs text-gray-500">Annuler</button>
+                          </form>
+                        ) : (
+                          <p className="text-sm font-medium text-gray-900 truncate">{pv.video.title}</p>
+                        )}
+                        {pv.video.durationSec && (
+                          <p className="text-xs text-gray-400">{formatDuration(pv.video.durationSec)}</p>
+                        )}
+                        {pv.video.validationStatus && pv.video.validationStatus !== 'APPROVED' && (
+                          <p className="text-xs text-amber-700">
+                            {pv.video.validationStatus === 'PENDING'
+                              ? 'Validation automatique en cours'
+                              : pv.video.validationStatus === 'NEEDS_REVIEW' ? 'En attente de modération'
+                                : 'Vidéo refusée'}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        {pv.video.validationStatus === 'PENDING' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVideoId(pv.video.id)
+                                setEditedVideoTitle(pv.video.title)
+                              }}
+                              className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
+                            >
+                              Modifier
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveVideo(pv.video.id)}
+                              disabled={Boolean(approvingVideoId) || approvingPlaylist}
+                              className="rounded px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-50 disabled:opacity-50"
+                            >
+                              {approvingVideoId === pv.video.id ? 'Relance…' : 'Relancer'}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          onClick={() => moveVideo(pv.video.id, -1)}
+                          disabled={idx === 0}
+                          className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => moveVideo(pv.video.id, 1)}
+                          disabled={idx === sortedVideos.length - 1}
+                          className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => handleRemoveVideo(pv.video.id)}
+                          disabled={removingVideoId === pv.video.id}
+                          className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition-colors"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
+                  )}
+                />
+                {videoPage < videoPages && (
+                  <div className="p-3 border-t border-gray-100 text-center">
+                    <button
+                      type="button"
+                      onClick={() => { void loadVideosPage(videoPage + 1, appliedFilterQ, true) }}
+                      disabled={loadingMoreVideos}
+                      className="text-xs font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                    >
+                      {loadingMoreVideos ? 'Chargement…' : `Charger plus (${sortedVideos.length}/${totalVideos})`}
+                    </button>
                   </div>
-                ))}
-              </div>
+                )}
+              </>
             )}
           </div>
+
+          {/* Import externe asynchrone */}
+          <form onSubmit={handleStartEditImport} className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
+            <h2 className="font-semibold text-gray-900">Importer depuis une URL externe</h2>
+            <p className="text-xs text-gray-500">
+              Traitement en arrière-plan par lots (25 vidéos) avec détection des doublons et suivi de progression.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={editImportUrl}
+                onChange={e => setEditImportUrl(e.target.value)}
+                placeholder="https://www.youtube.com/playlist?list=..."
+                className="flex-1 h-9 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                disabled={startingEditImport || !editImportUrl.trim()}
+                className="h-9 px-4 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {startingEditImport ? 'Démarrage…' : 'Importer'}
+              </button>
+            </div>
+          </form>
         </div>
 
         {/* Right — video search */}

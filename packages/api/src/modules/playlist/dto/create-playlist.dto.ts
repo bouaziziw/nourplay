@@ -1,5 +1,6 @@
-import { IsArray, IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator'
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator'
 import { ApiProperty } from '@nestjs/swagger'
+import { Type } from 'class-transformer'
 import { AgeGroup, PlaylistVisibility } from '@nourplay/db'
 
 export class CreatePlaylistDto {
@@ -41,4 +42,17 @@ export class CreatePlaylistDto {
   @IsString()
   @Length(1, 2048)
   externalPlaylistUrl?: string
+
+  @ApiProperty({ required: false, default: false, description: 'Exécuter l’import en tâche de fond par lots avec progression' })
+  @IsOptional()
+  @IsBoolean()
+  asyncImport?: boolean
+
+  @ApiProperty({ required: false, default: 25, minimum: 10, maximum: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(10)
+  @Max(50)
+  batchSize?: number
 }

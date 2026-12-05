@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useLocale } from 'next-intl'
+import { io } from 'socket.io-client'
 import { useAuth } from '../../../../../hooks/useAuth'
 import { useChildSession } from '../../../../../hooks/useChildSession'
 import { VideoPlayer } from '../../../../../components/VideoPlayer'
@@ -77,6 +78,30 @@ export default function ChildWatchPage() {
       .catch(() => {})
   }, [token, videoId])
 
+  useEffect(() => {
+    if (!token || !session?.profileId) return
+    const apiEnv = process.env.NEXT_PUBLIC_API_URL
+    const baseUrl = apiEnv && apiEnv.startsWith('http')
+      ? apiEnv.replace(/\/api\/v1\/?$/, '')
+      : typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'
+    const socket = io(`${baseUrl}/cast`, {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+    })
+    socket.on('connect', () => {
+      socket.emit('join-child-session', { profileId: session.profileId })
+    })
+    socket.on('child:remote-command', (cmd: { profileId?: string; type?: string }) => {
+      if (cmd.profileId && cmd.profileId !== session.profileId) return
+      if (cmd.type === 'STOP' || cmd.type === 'BLOCK') {
+        updateViewingBlocked(true)
+      } else if (cmd.type === 'UNBLOCK') {
+        updateViewingBlocked(false)
+      }
+    })
+    return () => { socket.disconnect() }
+  }, [token, session?.profileId, updateViewingBlocked])
+
   // Check parental approval if video is age-restricted for this profile
   useEffect(() => {
     if (!token || !session?.profileId || !directVideo) return
@@ -116,6 +141,9 @@ export default function ChildWatchPage() {
       videoId,
       durationWatchedSec: durationSec,
       completed,
+      deviceType: 'web',
+      deviceName: typeof navigator !== 'undefined' ? navigator.platform || 'Navigateur Web' : 'Web',
+      actionType: 'WATCH',
     }).catch((err: unknown) => {
       if (err instanceof Error && (err.message.includes('pause') || err.message.includes('bloqué'))) {
         updateViewingBlocked(true)

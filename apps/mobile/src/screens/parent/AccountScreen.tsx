@@ -4,7 +4,8 @@ import {
   ScrollView, Switch, TextInput, Modal, Linking,
 } from 'react-native'
 import { AuthContext } from '../../hooks/useAuth'
-import { api } from '../../api'
+import { api, NotificationPreference, TvSessionInfo } from '../../api'
+import { PasswordInput } from '../../components/PasswordInput'
 import { getAuthErrorMessage } from '../../utils/authError'
 
 interface UserInfo {
@@ -47,6 +48,17 @@ export default function AccountScreen() {
   const [supportMessage, setSupportMessage] = useState('')
   const [supportSending, setSupportSending] = useState(false)
   const [supportError, setSupportError] = useState('')
+
+  // Notification preferences modal
+  const [showNotifModal, setShowNotifModal] = useState(false)
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreference[]>([])
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false)
+
+  // TV Cast modal
+  const [showTvModal, setShowTvModal] = useState(false)
+  const [tvCode, setTvCode] = useState('')
+  const [tvSessions, setTvSessions] = useState<TvSessionInfo[]>([])
+  const [tvStatusMsg, setTvStatusMsg] = useState('')
 
   const loadAccount = useCallback(() => {
     if (!auth?.token) return
@@ -244,6 +256,35 @@ export default function AccountScreen() {
           <View style={styles.divider} />
           <TouchableOpacity
             style={styles.row}
+            onPress={() => {
+              if (auth?.token) {
+                void api.notifications.getPreferences(auth.token).then(setNotifPrefs).catch(() => {})
+              }
+              setShowNotifModal(true)
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.rowLabel}>🔔 Préférences de notifications</Text>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => {
+              setTvStatusMsg('')
+              if (auth?.token) {
+                void api.tvCast.listSessions(auth.token).then(setTvSessions).catch(() => {})
+              }
+              setShowTvModal(true)
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.rowLabel}>📺 Diffuser sur TV (Jumelage)</Text>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={styles.row}
             onPress={() => { setSupportError(''); setShowSupportModal(true) }}
             activeOpacity={0.7}
           >
@@ -283,29 +324,26 @@ export default function AccountScreen() {
           <Text style={styles.modalTitle}>Modifier le mot de passe</Text>
           {pwdError ? <Text style={styles.modalErr}>{pwdError}</Text> : null}
 
-          <TextInput
-            style={styles.modalInput}
+          <PasswordInput
             value={currentPwd}
             onChangeText={setCurrentPwd}
-            secureTextEntry
             placeholder="Mot de passe actuel"
             placeholderTextColor="#9ca3af"
+            accessibilityLabel="Mot de passe actuel"
           />
-          <TextInput
-            style={styles.modalInput}
+          <PasswordInput
             value={newPwd}
             onChangeText={setNewPwd}
-            secureTextEntry
             placeholder="Nouveau mot de passe (min. 8 car.)"
             placeholderTextColor="#9ca3af"
+            accessibilityLabel="Nouveau mot de passe"
           />
-          <TextInput
-            style={styles.modalInput}
+          <PasswordInput
             value={confirmPwd}
             onChangeText={setConfirmPwd}
-            secureTextEntry
             placeholder="Confirmer le nouveau mot de passe"
             placeholderTextColor="#9ca3af"
+            accessibilityLabel="Confirmer le nouveau mot de passe"
           />
           <TouchableOpacity
             style={[styles.modalBtn, pwdSaving && { opacity: 0.6 }]}
@@ -361,6 +399,128 @@ export default function AccountScreen() {
           >
             {supportSending ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalBtnText}>Envoyer</Text>}
           </TouchableOpacity>
+        </View>
+      </Modal>
+
+      {/* Notification Preferences Modal */}
+      <Modal visible={showNotifModal} transparent animationType="slide" onRequestClose={() => setShowNotifModal(false)}>
+        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setShowNotifModal(false)} />
+        <View style={[styles.modalSheet, { maxHeight: '80%' }]}>
+          <View style={styles.handle} />
+          <Text style={styles.modalTitle}>Alertes parentales</Text>
+          <ScrollView style={{ maxHeight: 340 }}>
+            {notifPrefs.map(pref => (
+              <View key={pref.eventType} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', marginBottom: 6 }}>
+                  {pref.eventType.replace(/_/g, ' ')}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  {(['inAppEnabled', 'pushEnabled', 'emailEnabled'] as const).map(channel => {
+                    const active = pref[channel]
+                    const label = channel === 'inAppEnabled' ? 'In-app' : channel === 'pushEnabled' ? 'Push' : 'Email'
+                    return (
+                      <TouchableOpacity
+                        key={channel}
+                        style={[styles.langChip, active && styles.langChipActive]}
+                        onPress={() => setNotifPrefs(prev => prev.map(p => (p.eventType === pref.eventType ? { ...p, [channel]: !active } : p)))}
+                      >
+                        <Text style={[styles.langChipText, active && styles.langChipTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    )
+                  })}
+                  {(['INSTANT', 'DAILY', 'WEEKLY'] as const).map(freq => {
+                    const active = pref.frequency === freq
+                    const label = freq === 'INSTANT' ? 'Instantané' : freq === 'DAILY' ? 'Quotidien' : 'Hebdo'
+                    return (
+                      <TouchableOpacity
+                        key={freq}
+                        style={[styles.langChip, active && styles.langChipActive]}
+                        onPress={() => setNotifPrefs(prev => prev.map(p => (p.eventType === pref.eventType ? { ...p, frequency: freq } : p)))}
+                      >
+                        <Text style={[styles.langChipText, active && styles.langChipTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    )
+                  })}
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+          <TouchableOpacity
+            style={[styles.modalBtn, { marginTop: 12 }, savingNotifPrefs && { opacity: 0.6 }]}
+            disabled={savingNotifPrefs}
+            onPress={() => {
+              if (!auth?.token) return
+              setSavingNotifPrefs(true)
+              void api.notifications.updatePreferences(auth.token, notifPrefs)
+                .then(updated => {
+                  setNotifPrefs(updated)
+                  setShowNotifModal(false)
+                })
+                .finally(() => setSavingNotifPrefs(false))
+            }}
+          >
+            <Text style={styles.modalBtnText}>{savingNotifPrefs ? 'Enregistrement…' : 'Enregistrer'}</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
+
+      {/* TV Cast Pairing Modal */}
+      <Modal visible={showTvModal} transparent animationType="slide" onRequestClose={() => setShowTvModal(false)}>
+        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setShowTvModal(false)} />
+        <View style={styles.modalSheet}>
+          <View style={styles.handle} />
+          <Text style={styles.modalTitle}>📺 Diffuser sur TV</Text>
+          {tvStatusMsg ? <Text style={{ color: '#0369a1', fontSize: 12, marginBottom: 8 }}>{tvStatusMsg}</Text> : null}
+          <TextInput
+            style={styles.modalInput}
+            value={tvCode}
+            onChangeText={t => setTvCode(t.toUpperCase())}
+            maxLength={6}
+            autoCapitalize="characters"
+            placeholder="Code TV (6 caractères, ex: AB12CD)"
+            placeholderTextColor="#9ca3af"
+          />
+          <TouchableOpacity
+            style={[styles.modalBtn, tvCode.trim().length !== 6 && { opacity: 0.5 }]}
+            disabled={tvCode.trim().length !== 6}
+            onPress={() => {
+              if (!auth?.token) return
+              void api.tvCast.pair(auth.token, tvCode.trim())
+                .then(paired => {
+                  setTvCode('')
+                  setTvStatusMsg(`TV « ${paired.deviceName} » jumelée !`)
+                  return api.tvCast.listSessions(auth.token!).then(setTvSessions)
+                })
+                .catch(err => setTvStatusMsg(getAuthErrorMessage(err, 'Code invalide.')))
+            }}
+          >
+            <Text style={styles.modalBtnText}>Jumeler la TV</Text>
+          </TouchableOpacity>
+          {tvSessions.map(s => (
+            <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: '#0f172a' }}>{s.deviceName} ({s.pairingCode})</Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity
+                  style={styles.langChip}
+                  onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'PLAY' })}
+                >
+                  <Text style={styles.langChipText}>▶</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.langChip}
+                  onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'PAUSE' })}
+                >
+                  <Text style={styles.langChipText}>⏸</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.langChip}
+                  onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'STOP' })}
+                >
+                  <Text style={styles.langChipText}>⏹</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
         </View>
       </Modal>
     </View>

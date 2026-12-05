@@ -34,19 +34,19 @@ test.describe('Child profile selector (authenticated)', () => {
   test('parent mode requires a deliberate unlock action', async ({ page }) => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.goto('/child')
-    await expect(page.locator('button:has-text("Mode Parent")')).toBeVisible({ timeout: 8_000 })
+    await expect(page.getByRole('banner').locator('button:has-text("Mode Parent")')).toBeVisible({ timeout: 8_000 })
   })
 
   test('parent mode unlocks only after the account password is verified', async ({ page }) => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.goto('/child')
-    await page.getByRole('button', { name: 'Mode Parent' }).click()
-    await page.getByLabel('Mot de passe du compte').fill('incorrect-password')
+    await page.getByRole('banner').getByRole('button', { name: /Mode Parent/i }).click()
+    await page.getByLabel(/Mot de passe/i).fill('incorrect-password')
     await page.getByRole('button', { name: 'Déverrouiller' }).click()
     await expect(page.getByRole('dialog').getByRole('alert')).toContainText('incorrect')
     await expect(page).toHaveURL(/\/child/)
 
-    await page.getByLabel('Mot de passe du compte').fill(process.env.TEST_PASSWORD!)
+    await page.getByLabel(/Mot de passe/i).fill(process.env.TEST_PASSWORD!)
     await page.getByRole('button', { name: 'Déverrouiller' }).click()
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 8_000 })
   })
@@ -94,7 +94,7 @@ test.describe('Child header controls', () => {
   test('child playlists page renders after session injection', async ({ page }) => {
     await page.goto('/child/playlists')
     await expect(page).toHaveURL(/\/child\/playlists/)
-    await expect(page.locator('h1:has-text("playlists")')).toBeVisible({ timeout: 8_000 })
+    await expect(page.getByRole('heading', { name: /Playlists pour Enfants/i })).toBeVisible({ timeout: 8_000 })
   })
 
   test('favorites heart link is visible in the child header', async ({ page }) => {

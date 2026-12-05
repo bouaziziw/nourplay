@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, FormEvent } from 'react'
+import { useState, useEffect, FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations, useLocale } from 'next-intl'
 import { useAuth } from '../../../../hooks/useAuth'
-import { ApiError } from '../../../../lib/api'
+import { api, ApiError } from '../../../../lib/api'
+import { PasswordInput } from '../../../../components/PasswordInput'
 
 function getAuthErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError) return error.message
@@ -29,10 +30,22 @@ export default function LoginPage() {
   const [showTotp, setShowTotp] = useState(false)
   const [totpCode, setTotpCode] = useState('')
   const [userId, setUserId] = useState<string | null>(null)
+  const [accountPending, setAccountPending] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [resendMessage, setResendMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const t = setTimeout(() => setResendCooldown(c => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendCooldown])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
+    setAccountPending(false)
+    setResendMessage(null)
     setLoading(true)
     try {
       const result = await login(email, password)
@@ -44,9 +57,28 @@ export default function LoginPage() {
         router.push(redirectParam || `/${locale}/child`)
       }
     } catch (err) {
-      setError(getAuthErrorMessage(err, 'Erreur de connexion'))
+      const msg = getAuthErrorMessage(err, 'Erreur de connexion')
+      setError(msg)
+      if (err instanceof ApiError && err.status === 403 && msg.toLowerCase().includes('activation')) {
+        setAccountPending(true)
+      }
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleResendActivation() {
+    if (!email.trim() || resending || resendCooldown > 0) return
+    setResending(true)
+    setResendMessage(null)
+    try {
+      await api.auth.resendVerification({ email: email.trim().toLowerCase() })
+      setResendMessage('Un nouvel e-mail d’activation vient d’être envoyé.')
+      setResendCooldown(60)
+    } catch (err) {
+      setResendMessage(getAuthErrorMessage(err, 'Impossible de renvoyer l’e-mail d’activation.'))
+    } finally {
+      setResending(false)
     }
   }
 
@@ -60,8 +92,25 @@ export default function LoginPage() {
       <h2 className="text-xl font-semibold text-gray-900 mb-6">{t('login')}</h2>
 
       {error && (
-        <div role="alert" className="bg-red-50 text-red-700 text-sm px-4 py-3 rounded-lg mb-4">
-          {error}
+        <div role="alert" className="bg-red-50 text-red-700 text-sm px-4 py-3 rounded-lg mb-4 space-y-2">
+          <p>{error}</p>
+          {accountPending && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={handleResendActivation}
+                disabled={resending || resendCooldown > 0}
+                className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+              >
+                {resending
+                  ? 'Envoi en cours…'
+                  : resendCooldown > 0
+                    ? `Renvoyer l’e-mail d’activation (${resendCooldown}s)`
+                    : 'Renvoyer l’e-mail d’activation'}
+              </button>
+              {resendMessage && <p className="text-xs text-gray-700 mt-1">{resendMessage}</p>}
+            </div>
+          )}
         </div>
       )}
 
@@ -82,10 +131,12 @@ export default function LoginPage() {
               Mot de passe oublié ?
             </Link>
           </div>
-          <input
-            id="password" type="password" autoComplete="current-password" required
-            value={password} onChange={e => setPassword(e.target.value)}
-            className="w-full h-10 rounded-xl border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+          <PasswordInput
+            id="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={e => setPassword(e.target.value)}
           />
         </div>
       </div>

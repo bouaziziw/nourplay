@@ -21,6 +21,27 @@ enum UserRole {
   ADMIN
 }
 
+enum UserStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum PlaylistImportStatus {
+  QUEUED
+  PROCESSING
+  PAUSED
+  CANCELLED
+  COMPLETED
+  FAILED
+}
+
+enum NotificationFrequency {
+  INSTANT
+  DAILY
+  WEEKLY
+}
+
 enum AgeGroup {
   AGE_0_3
   AGE_4_6
@@ -116,8 +137,9 @@ model User {
   email           String    @unique
   passwordHash    String?
   parentPinHash   String?   @map("parent_pin_hash")
-  role            UserRole  @default(PARENT)
-  emailVerified   Boolean   @default(false)
+  role            UserRole   @default(PARENT)
+  status          UserStatus @default(PENDING)
+  emailVerified   Boolean    @default(false)
   emailVerifiedAt DateTime?
 
   // 2FA
@@ -147,8 +169,14 @@ model User {
   reportedVideos       VideoReport[]
   subscription         Subscription?
   legalDocuments       LegalDocument[]
-  deviceTokens         DeviceToken[]
-  webPushSubscriptions WebPushSubscription[]
+  deviceTokens            DeviceToken[]
+  webPushSubscriptions    WebPushSubscription[]
+  emailVerificationTokens EmailVerificationToken[]
+  playlistImportJobs      PlaylistImportJob[]
+  notificationPreferences NotificationPreference[]
+  childActivityEvents     ChildActivityEvent[]
+  tvSessions              TvSession[]
+  classrooms              Classroom[]
 
   // Stripe
   stripeCustomerId String? @unique
@@ -156,6 +184,7 @@ model User {
   watchParties WatchParty[]
 
   @@index([email])
+  @@index([status])
   @@index([deletedAt])
   @@map("users")
 }
@@ -174,6 +203,11 @@ model ChildProfile {
   dailyLimitMin    Int?
   sessionLimitMin  Int?
   isViewingBlocked Boolean   @default(false) @map("is_viewing_blocked")
+  searchDisabled   Boolean   @default(false) @map("search_disabled")
+  bedtimeStart     String?   @map("bedtime_start")
+  bedtimeEnd       String?   @map("bedtime_end")
+  breakIntervalMin Int?      @map("break_interval_min")
+  breakDurationMin Int?      @map("break_duration_min")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -182,11 +216,13 @@ model ChildProfile {
   // Relations
   user             User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   watchHistory     WatchHistory[]
+  activityEvents   ChildActivityEvent[]
   favorites        VideoFavorite[]
   videoProgress    VideoProgress[]
   videoRatings     VideoRating[]
   categoryLimits   ProfileCategoryLimit[]
   approvalRequests ParentalApprovalRequest[]
+  classrooms       ClassroomMember[]
 
   @@index([userId])
   @@map("child_profiles")
@@ -210,6 +246,21 @@ model RefreshToken {
   @@index([userId])
   @@index([tokenHash])
   @@map("refresh_tokens")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -247,6 +298,8 @@ model Video {
   description         String?
   durationSec         Int?
   thumbnailUrl        String?
+  channelName         String?
+  channelId           String?
   language            String?
   ageRating           AgeRating             @default(ALL)
   validationStatus    VideoValidationStatus @default(PENDING)
@@ -263,6 +316,7 @@ model Video {
   playlistVideos   PlaylistVideo[]
   tags             VideoTag[]
   watchHistory     WatchHistory[]
+  activityEvents   ChildActivityEvent[]
   reports          VideoReport[]
   favorites        VideoFavorite[]
   videoProgress    VideoProgress[]
@@ -273,6 +327,7 @@ model Video {
   @@index([validationStatus])
   @@index([language])
   @@index([ageRating])
+  @@index([channelId])
   @@map("videos")
 }
 
@@ -355,15 +410,45 @@ model Playlist {
   deletedAt          DateTime?
 
   // Relations
-  owner          User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner          User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   playlistVideos PlaylistVideo[]
   categories     Category[]
   accesses       PlaylistAccess[]
   watchParties   WatchParty[]
+  importJobs     PlaylistImportJob[]
 
   @@index([ownerId])
   @@index([visibility])
   @@map("playlists")
+}
+
+model PlaylistImportJob {
+  id              String               @id @default(uuid()) @db.Uuid
+  playlistId      String               @db.Uuid
+  userId          String               @db.Uuid
+  externalUrl     String
+  sourceSlug      String?
+  status          PlaylistImportStatus @default(QUEUED)
+  totalVideos     Int                  @default(0)
+  processedVideos Int                  @default(0)
+  importedVideos  Int                  @default(0)
+  skippedVideos   Int                  @default(0)
+  duplicateVideos Int                  @default(0)
+  failedVideos    Int                  @default(0)
+  batchSize       Int                  @default(25)
+  nextCursor      String?
+  errors          Json?
+  lastError       String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  completedAt     DateTime?
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([playlistId, createdAt])
+  @@index([userId, status])
+  @@map("playlist_import_jobs")
 }
 
 model PlaylistVideo {
@@ -426,12 +511,38 @@ model WatchHistory {
   watchedAt          DateTime @default(now())
   durationWatchedSec Int      @default(0)
   completed          Boolean  @default(false)
+  deviceType         String?  @map("device_type")
+  deviceName         String?  @map("device_name")
+  actionType         String   @default("WATCH") @map("action_type")
+  metadata           Json?
 
   profile ChildProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   video   Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
 
   @@index([profileId, watchedAt])
+  @@index([videoId])
   @@map("watch_history")
+}
+
+model ChildActivityEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  profileId  String   @db.Uuid
+  videoId    String?  @db.Uuid
+  actionType String   @map("action_type")
+  deviceType String?  @map("device_type")
+  deviceName String?  @map("device_name")
+  details    Json?
+  occurredAt DateTime @default(now()) @map("occurred_at")
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profile ChildProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  video   Video?       @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAt])
+  @@index([profileId, occurredAt])
+  @@index([actionType])
+  @@map("child_activity_events")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -569,17 +680,36 @@ model VideoReport {
 // ─────────────────────────────────────────────────────────────
 
 model Notification {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  type      String
-  payload   Json
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  type         String
+  payload      Json
+  readAt       DateTime?
+  digestSentAt DateTime? @map("digest_sent_at")
+  createdAt    DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+  @@index([userId, createdAt])
   @@map("notifications")
+}
+
+model NotificationPreference {
+  id           String                @id @default(uuid()) @db.Uuid
+  userId       String                @db.Uuid
+  eventType    String                @map("event_type")
+  inAppEnabled Boolean               @default(true) @map("in_app_enabled")
+  emailEnabled Boolean               @default(false) @map("email_enabled")
+  pushEnabled  Boolean               @default(true) @map("push_enabled")
+  frequency    NotificationFrequency @default(INSTANT)
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventType])
+  @@index([userId])
+  @@map("notification_preferences")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -715,4 +845,61 @@ model WatchParty {
 
   @@index([hostId])
   @@map("watch_parties")
+}
+
+// ─────────────────────────────────────────────────────────────
+//  TV Cast / Jumelage par code ou QR
+// ─────────────────────────────────────────────────────────────
+
+model TvSession {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String?  @db.Uuid
+  pairingCode    String   @unique @map("pairing_code")
+  deviceName     String   @default("TV NourPlay") @map("device_name")
+  status         String   @default("WAITING")
+  currentVideoId String?  @map("current_video_id") @db.Uuid
+  queue          Json     @default("[]")
+  playbackState  Json?    @map("playback_state")
+  lastSeenAt     DateTime @default(now()) @map("last_seen_at")
+  expiresAt      DateTime @map("expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("tv_sessions")
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Gestion de classe (rôle Enseignant)
+// ─────────────────────────────────────────────────────────────
+
+model Classroom {
+  id          String    @id @default(uuid()) @db.Uuid
+  teacherId   String    @map("teacher_id") @db.Uuid
+  name        String
+  description String?
+  ageGroup    AgeGroup? @map("age_group")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  teacher User              @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  members ClassroomMember[]
+
+  @@index([teacherId])
+  @@map("classrooms")
+}
+
+model ClassroomMember {
+  classroomId String   @map("classroom_id") @db.Uuid
+  profileId   String   @map("profile_id") @db.Uuid
+  addedAt     DateTime @default(now()) @map("added_at")
+
+  classroom Classroom    @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  profile   ChildProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([classroomId, profileId])
+  @@map("classroom_members")
 }

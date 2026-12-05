@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common'
 import { Prisma, AgeGroup } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { AuditService } from '../../common/audit/audit.service'
 import { EmailService } from '../../common/email/email.service'
+import { NotificationService } from '../notification/notification.service'
 import { QueryQueueDto } from './dto/query-queue.dto'
 import { ReviewVideoDto, ReviewAction } from './dto/review-video.dto'
 import { QueryReportsDto } from './dto/query-reports.dto'
@@ -42,6 +43,7 @@ export class ModerationService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly email: EmailService,
+    @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
   // ── File d'attente ────────────────────────────────────────────
@@ -107,33 +109,43 @@ export class ModerationService {
     }
     const updated = { ...video, validationStatus: newStatus }
 
-    // Notify the submitter by email + in-app notification
+    // Notify the submitter by in-app/push notification (emails disabled temporarily on approval)
     if (video.submittedById) {
       const submitter = await this.prisma.user.findUnique({
         where: { id: video.submittedById },
         select: { email: true, locale: true },
       })
       if (submitter) {
-        const action = dto.action === ReviewAction.APPROVE ? 'approve' : 'reject'
-        void this.email
-          .sendVideoReviewEmail(submitter.email, video.title, action, dto.reason, submitter.locale)
-          .catch(error => {
-            this.logger.error(
-              `Failed to send video review email for video ${videoId}`,
-              error instanceof Error ? error.stack : String(error),
-            )
-          })
-        void this.prisma.notification.create({
-          data: {
-            userId: video.submittedById,
-            type: dto.action === ReviewAction.APPROVE ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED',
-            payload: {
-              videoId,
-              videoTitle: video.title,
-              ...(dto.reason && { reason: dto.reason }),
-            } as Prisma.InputJsonValue,
-          },
-        }).catch(error => {
+        if (dto.action === ReviewAction.REJECT) {
+          void this.email
+            .sendVideoReviewEmail(submitter.email, video.title, 'reject', dto.reason, submitter.locale)
+            .catch(error => {
+              this.logger.error(
+                `Failed to send video review email for video ${videoId}`,
+                error instanceof Error ? error.stack : String(error),
+              )
+            })
+        }
+        const notifType = dto.action === ReviewAction.APPROVE ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
+        const notifPayload = {
+          videoId,
+          videoTitle: video.title,
+          ...(dto.reason && { reason: dto.reason }),
+        }
+        const notifPromise = this.notificationService
+          ? this.notificationService.create({
+              userId: video.submittedById,
+              type: notifType,
+              payload: notifPayload,
+            })
+          : this.prisma.notification.create({
+              data: {
+                userId: video.submittedById,
+                type: notifType,
+                payload: notifPayload as Prisma.InputJsonValue,
+              },
+            })
+        void notifPromise.catch(error => {
           this.logger.error(
             `Failed to create video review notification for video ${videoId}`,
             error instanceof Error ? error.stack : String(error),

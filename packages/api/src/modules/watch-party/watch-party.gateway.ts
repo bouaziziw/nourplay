@@ -8,6 +8,7 @@ import {
 import { Server, Socket } from 'socket.io'
 import { JwtService } from '@nestjs/jwt'
 import { PrismaService } from '../../common/prisma/prisma.service'
+import { isAllowedCorsOrigin } from '../../common/http/cors-origins'
 
 interface RoomState {
   hostId: string
@@ -21,7 +22,13 @@ interface SocketMeta {
   code: string
 }
 
-@WebSocketGateway({ namespace: '/watch', cors: { origin: '*' } })
+@WebSocketGateway({
+  namespace: '/watch',
+  cors: {
+    origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)),
+    credentials: true,
+  },
+})
 export class WatchPartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server

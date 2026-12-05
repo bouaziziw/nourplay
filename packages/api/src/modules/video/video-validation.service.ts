@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { EmailService } from '../../common/email/email.service'
+import { NotificationService } from '../notification/notification.service'
 import { AgeRating, Prisma, VideoValidationStatus } from '@nourplay/db'
 
 export type VideoStatus = 'APPROVED' | 'REJECTED' | 'NEEDS_REVIEW'
@@ -155,6 +156,7 @@ export class VideoValidationService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly email?: EmailService,
+    @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
   /**
@@ -620,12 +622,12 @@ export class VideoValidationService {
         select: { email: true, locale: true },
       })
 
-      if (submitter?.email && this.email) {
+      if (!isApproved && submitter?.email && this.email) {
         void this.email
           .sendVideoReviewEmail(
             submitter.email,
             video.title,
-            isApproved ? 'approve' : 'reject',
+            'reject',
             reason,
             submitter.locale,
           )
@@ -637,25 +639,32 @@ export class VideoValidationService {
           })
       }
 
-      void this.prisma.notification
-        .create({
-          data: {
+      const notifType = isApproved ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
+      const notifPayload = {
+        videoId,
+        videoTitle: video.title,
+        ...(reason ? { reason } : {}),
+        automated: true,
+      }
+      const notifPromise = this.notificationService
+        ? this.notificationService.create({
             userId: video.submittedById,
-            type: isApproved ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED',
-            payload: {
-              videoId,
-              videoTitle: video.title,
-              ...(reason ? { reason } : {}),
-              automated: true,
-            } as Prisma.InputJsonValue,
-          },
-        })
-        .catch(error => {
-          this.logger.error(
-            `Failed to create auto-validation notification for video ${videoId}`,
-            error instanceof Error ? error.stack : String(error),
-          )
-        })
+            type: notifType,
+            payload: notifPayload,
+          })
+        : this.prisma.notification.create({
+            data: {
+              userId: video.submittedById,
+              type: notifType,
+              payload: notifPayload as Prisma.InputJsonValue,
+            },
+          })
+      void notifPromise.catch(error => {
+        this.logger.error(
+          `Failed to create auto-validation notification for video ${videoId}`,
+          error instanceof Error ? error.stack : String(error),
+        )
+      })
     }
 
     this.logger.log(`Vidéo ${videoId} validée en direct → ${result.status} (score: ${result.score.toFixed(2)}, modèle: ${result.log.model})`)

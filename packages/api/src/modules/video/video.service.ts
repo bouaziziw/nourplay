@@ -18,6 +18,7 @@ import { AuditService } from '../../common/audit/audit.service'
 import { VIDEO_VALIDATION_QUEUE } from '../../common/bull/bull.module'
 import { VideoValidationService, extractRejectionReason } from './video-validation.service'
 import { EmailService } from '../../common/email/email.service'
+import { NotificationService } from '../notification/notification.service'
 import { allowedAgeRatings } from '../../common/age-utils'
 import { safeFetch } from '../../common/http/safe-fetch'
 import { SubmitVideoDto } from './dto/submit-video.dto'
@@ -45,6 +46,7 @@ export class VideoService implements OnModuleInit {
     private readonly audit: AuditService,
     @Optional() private readonly videoValidationService?: VideoValidationService,
     @Optional() private readonly email?: EmailService,
+    @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
   async onModuleInit() {
@@ -491,14 +493,14 @@ export class VideoService implements OnModuleInit {
 
     let ageRatingFilter: string | string[] | undefined = ageRating
     if (profileId && userId) {
-      let profile: { ageGroup: any; isViewingBlocked?: boolean } | null = null
+      let profile: { ageGroup: any; isViewingBlocked?: boolean; searchDisabled?: boolean } | null = null
       try {
         profile = await this.prisma.childProfile.findFirst({
           where: { id: profileId, userId, deletedAt: null },
-          select: { ageGroup: true, isViewingBlocked: true },
+          select: { ageGroup: true, isViewingBlocked: true, searchDisabled: true },
         })
       } catch (err: any) {
-        if (err?.message?.includes('is_viewing_blocked') || err?.code === 'P2021' || err?.code === 'P2022') {
+        if (err?.message?.includes('is_viewing_blocked') || err?.message?.includes('search_disabled') || err?.code === 'P2021' || err?.code === 'P2022') {
           profile = await this.prisma.childProfile.findFirst({
             where: { id: profileId, userId, deletedAt: null },
             select: { ageGroup: true },
@@ -507,7 +509,7 @@ export class VideoService implements OnModuleInit {
           throw err
         }
       }
-      if (profile?.isViewingBlocked) {
+      if (profile?.isViewingBlocked || (profile?.searchDisabled && q?.trim())) {
         return { items: [], total: 0, page, limit, pages: 0 }
       }
       if (profile) ageRatingFilter = allowedAgeRatings(profile.ageGroup) as unknown as string[]
@@ -627,15 +629,14 @@ export class VideoService implements OnModuleInit {
 
       if (video.submittedById) {
         const submitter = submitterMap.get(video.submittedById)
-        const emailAction = action === 'APPROVE' ? 'approve' : 'reject'
         const reasonToSend = action === 'REJECT' ? finalReason : undefined
 
-        if (submitter?.email && this.email) {
+        if (action === 'REJECT' && submitter?.email && this.email) {
           void this.email
             .sendVideoReviewEmail(
               submitter.email,
               video.title,
-              emailAction,
+              'reject',
               reasonToSend,
               submitter.locale,
             )
@@ -647,25 +648,32 @@ export class VideoService implements OnModuleInit {
             })
         }
 
-        void this.prisma.notification
-          .create({
-            data: {
+        const notifType = action === 'APPROVE' ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
+        const notifPayload = {
+          videoId: video.id,
+          videoTitle: video.title,
+          ...(reasonToSend ? { reason: reasonToSend } : {}),
+          automated: false,
+        }
+        const notifPromise = this.notificationService
+          ? this.notificationService.create({
               userId: video.submittedById,
-              type: action === 'APPROVE' ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED',
-              payload: {
-                videoId: video.id,
-                videoTitle: video.title,
-                ...(reasonToSend ? { reason: reasonToSend } : {}),
-                automated: false,
-              } as Prisma.InputJsonValue,
-            },
-          })
-          .catch(error => {
-            this.logger.error(
-              `Failed to create bulk review notification for video ${video.id}`,
-              error instanceof Error ? error.stack : String(error),
-            )
-          })
+              type: notifType,
+              payload: notifPayload,
+            })
+          : this.prisma.notification.create({
+              data: {
+                userId: video.submittedById,
+                type: notifType,
+                payload: notifPayload as Prisma.InputJsonValue,
+              },
+            })
+        void notifPromise.catch(error => {
+          this.logger.error(
+            `Failed to create bulk review notification for video ${video.id}`,
+            error instanceof Error ? error.stack : String(error),
+          )
+        })
       }
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
-import * as Notifications from 'expo-notifications'
+import type * as NotificationsTypes from 'expo-notifications'
 import * as Device from 'expo-device'
 import Constants from 'expo-constants'
 import { api } from '../api'
@@ -8,22 +8,46 @@ import { api } from '../api'
 // Couleur d'accentuation NourPlay
 const BRAND_COLOR = '#1c90d8'
 
-// Configure comment les notifications sont affichées lorsque l'application est au premier plan
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-})
+const isExpoGo =
+  Constants.executionEnvironment === 'storeClient' ||
+  Constants.appOwnership === 'expo'
+
+let handlerConfigured = false
+
+function getNotificationsModule(): typeof NotificationsTypes | null {
+  if (isExpoGo) {
+    // Expo Go (SDK 53+) ne supporte plus les notifications push distantes sur Android
+    // et émet des avertissements au chargement de `expo-notifications`.
+    return null
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo-notifications') as typeof NotificationsTypes
+    if (!handlerConfigured) {
+      handlerConfigured = true
+      mod.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: true,
+          shouldShowBanner: true,
+          shouldShowList: true,
+        }),
+      })
+    }
+    return mod
+  } catch {
+    return null
+  }
+}
 
 /**
  * Envoie une notification locale immédiate sur l'appareil pour alerter
  * le parent ou l'enfant lorsque le temps d'écran autorisé est écoulé.
  */
 export async function sendLocalScreenTimeNotification(profileName: string): Promise<void> {
+  const Notifications = getNotificationsModule()
+  if (!Notifications) return
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
@@ -44,15 +68,18 @@ export function usePushNotifications(accessToken: string | null) {
   const registeredRef = useRef(false)
 
   useEffect(() => {
-    if (!accessToken || registeredRef.current) return
+    if (!accessToken || registeredRef.current || isExpoGo) return
 
     registerForPushNotificationsAsync(accessToken)
       .then(() => { registeredRef.current = true })
       .catch(err => console.warn('Échec enregistrement push token :', err))
   }, [accessToken])
 
-  // Écoute de la réception de notifications
+  // Écoute de la réception de notifications (development build / production uniquement)
   useEffect(() => {
+    const Notifications = getNotificationsModule()
+    if (!Notifications) return
+
     const receivedSubscription = Notifications.addNotificationReceivedListener(notification => {
       const data = notification.request.content.data
       if (data?.type === 'SCREEN_TIME_ALERT') {
@@ -73,6 +100,9 @@ export function usePushNotifications(accessToken: string | null) {
 }
 
 async function registerForPushNotificationsAsync(accessToken: string) {
+  const Notifications = getNotificationsModule()
+  if (!Notifications) return
+
   // Les notifications push Expo nécessitent un appareil physique
   if (!Device.isDevice) return
 

@@ -1,4 +1,4 @@
-import { IsEnum, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator'
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator'
 import { ApiProperty } from '@nestjs/swagger'
 import { AgeGroup } from '@nourplay/db'
 
@@ -37,4 +37,35 @@ export class CreateProfileDto {
   @Min(1)
   @Max(120)
   sessionLimitMin?: number
+
+  @ApiProperty({ required: false, description: 'Mode sans recherche pour ce profil enfant' })
+  @IsOptional()
+  @IsBoolean()
+  searchDisabled?: boolean
+
+  @ApiProperty({ required: false, example: '20:30' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Format HH:MM attendu' })
+  bedtimeStart?: string
+
+  @ApiProperty({ required: false, example: '07:00' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Format HH:MM attendu' })
+  bedtimeEnd?: string
+
+  @ApiProperty({ required: false, description: 'Pause obligatoire toutes les X minutes' })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(180)
+  breakIntervalMin?: number
+
+  @ApiProperty({ required: false, description: 'Durée de la pause obligatoire en minutes' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  breakDurationMin?: number
 }

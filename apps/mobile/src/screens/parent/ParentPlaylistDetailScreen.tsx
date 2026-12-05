@@ -1,12 +1,12 @@
 import React, { useCallback, useContext, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View,
+  ActivityIndicator, Alert, FlatList, Image, Platform, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
-import { api, PlaylistDetail } from '../../api'
+import { api, PlaylistDetail, PlaylistVideo } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
@@ -28,16 +28,32 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
   const { playlistId, playlistName } = route.params
   const auth = useContext(AuthContext)
   const [detail, setDetail] = useState<PlaylistDetail | null>(null)
+  const [videos, setVideos] = useState<PlaylistVideo[]>([])
+  const [totalVideos, setTotalVideos] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pages, setPages] = useState(1)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [duplicating, setDuplicating] = useState(false)
-  const [displayedCount, setDisplayedCount] = useState(8)
 
   const loadDetail = useCallback(() => {
     if (!auth?.token) return
     setError('')
-    api.playlists.getById(auth.token, playlistId)
-      .then(setDetail)
+    Promise.all([
+      api.playlists.getById(auth.token, playlistId, { page: 1, limit: 1 }),
+      api.playlists.getVideos(auth.token, playlistId, { page: 1, limit: 24 }),
+    ])
+      .then(([pl, vPage]) => {
+        setDetail(pl)
+        setVideos(vPage.items)
+        setTotalVideos(vPage.total)
+        setPage(vPage.page)
+        setPages(vPage.pages)
+        for (const pv of vPage.items) {
+          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
+        }
+      })
       .catch(err => setError(getAuthErrorMessage(err, 'Impossible de charger la playlist.')))
       .finally(() => setLoading(false))
   }, [auth?.token, playlistId])
@@ -75,9 +91,8 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
               if (!auth?.token) return
               try {
                 await api.playlists.removeVideo(auth.token, playlistId, videoId)
-                setDetail(prev => prev
-                  ? { ...prev, playlistVideos: prev.playlistVideos.filter(pv => pv.video.id !== videoId) }
-                  : prev)
+                setVideos(prev => prev.filter(pv => pv.video.id !== videoId))
+                setTotalVideos(t => Math.max(0, t - 1))
               } catch (e) {
                 Alert.alert('Erreur', getAuthErrorMessage(e, 'Impossible de retirer cette vidéo.'))
               }
@@ -96,20 +111,27 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
     )
   }
 
-  const videos = detail
-    ? [...detail.playlistVideos].sort((a, b) => a.position - b.position)
-    : []
-  const visibleVideos = videos.slice(0, displayedCount)
-  const hasMore = displayedCount < videos.length
+  const hasMore = page < pages
+  const visibleVideos = videos
 
   const { category, cleanDescription } = unpackPlaylistDescription(detail?.description, detail?.name ?? playlistName)
   const categoryBadge = getCategoryBadge(category)
   const primaryLang = detail?.languages?.[0] ? getLanguageBadge(detail.languages[0]) : null
 
   const handleLoadMore = () => {
-    if (hasMore) {
-      setDisplayedCount(prev => Math.min(prev + 6, videos.length))
-    }
+    if (!hasMore || loadingMore || !auth?.token) return
+    setLoadingMore(true)
+    api.playlists.getVideos(auth.token, playlistId, { page: page + 1, limit: 24 })
+      .then(vPage => {
+        setVideos(prev => [...prev, ...vPage.items.filter(item => !prev.some(p => p.video.id === item.video.id))])
+        setPage(vPage.page)
+        setPages(vPage.pages)
+        for (const pv of vPage.items) {
+          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false))
   }
 
   return (
@@ -130,7 +152,7 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
           {cleanDescription ? (
             <Text style={styles.subtitle} numberOfLines={2}>{cleanDescription}</Text>
           ) : null}
-          <Text style={styles.count}>{videos.length} vidéo{videos.length !== 1 ? 's' : ''}</Text>
+          <Text style={styles.count}>{totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}</Text>
         </View>
         <View style={styles.actionsRow}>
           <TouchableOpacity
@@ -172,13 +194,17 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
           columnWrapperStyle={styles.row}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={hasMore ? (
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          ListFooterComponent={loadingMore || hasMore ? (
             <View style={styles.footerLoader}>
               <ActivityIndicator size="small" color="#1c90d8" />
             </View>
-          ) : videos.length > 8 ? (
+          ) : totalVideos > 8 ? (
             <View style={styles.footerLoader}>
-              <Text style={styles.endListText}>Toutes les {videos.length} vidéos sont affichées</Text>
+              <Text style={styles.endListText}>Toutes les {totalVideos} vidéos sont affichées</Text>
             </View>
           ) : undefined}
           renderItem={({ item: pv, index }) => (

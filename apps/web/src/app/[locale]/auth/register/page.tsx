@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, FormEvent } from 'react'
+import { useState, useEffect, FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations, useLocale } from 'next-intl'
 import { api, ApiError } from '../../../../lib/api'
+import { PasswordInput } from '../../../../components/PasswordInput'
 
 export default function RegisterPage() {
   const t = useTranslations('auth')
@@ -20,7 +21,14 @@ export default function RegisterPage() {
   const [emailSent, setEmailSent] = useState(true)
   const [resending, setResending] = useState(false)
   const [resent, setResent] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [resendError, setResendError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = setTimeout(() => setResendCooldown(c => c - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendCooldown])
 
   const passwordStrength = (() => {
     if (password.length < 8) return 0
@@ -74,16 +82,23 @@ export default function RegisterPage() {
               try {
                 await api.auth.resendVerification({ email })
                 setResent(true)
+                setResendCooldown(60)
               } catch (err) {
                 setResendError(err instanceof ApiError ? err.message : "Erreur lors de l'envoi de l'email.")
               } finally {
                 setResending(false)
               }
             }}
-            disabled={resending || resent}
+            disabled={resending || resendCooldown > 0}
             className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
           >
-            {resent ? 'Email de vérification renvoyé !' : resending ? 'Envoi en cours…' : 'Vous n\'avez pas reçu l\'email ? Renvoyer'}
+            {resending
+              ? 'Envoi en cours…'
+              : resendCooldown > 0
+                ? `Email renvoyé ! Renvoyer dans ${resendCooldown}s`
+                : resent
+                  ? 'Renvoyer l’e-mail d’activation'
+                  : 'Vous n\'avez pas reçu l\'email ? Renvoyer l\'e-mail d\'activation'}
           </button>
           {resendError && (
             <p className="text-xs text-red-600 mt-2">{resendError}</p>
@@ -129,9 +144,13 @@ export default function RegisterPage() {
 
         <div>
           <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">{t('password')}</label>
-          <input id="password" type="password" autoComplete="new-password" required minLength={12}
-            value={password} onChange={e => setPassword(e.target.value)}
-            className="w-full h-10 rounded-xl border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          <PasswordInput
+            id="password"
+            autoComplete="new-password"
+            required
+            minLength={12}
+            value={password}
+            onChange={e => setPassword(e.target.value)}
           />
           {password.length > 0 && (
             <div className="mt-2">

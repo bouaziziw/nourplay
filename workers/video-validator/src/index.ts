@@ -33,6 +33,20 @@ const connectionOptions = {
   tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
 }
 
+function formatRedisError(err: unknown): string {
+  if (!err || typeof err !== 'object') return String(err)
+  const e = err as { message?: string; code?: string; address?: string; port?: number; errors?: unknown[] }
+  if (e.message) return e.message
+  if (Array.isArray(e.errors) && e.errors.length > 0) {
+    const details = e.errors.map((sub) => formatRedisError(sub)).filter(Boolean)
+    if (details.length > 0) return details.join('; ')
+  }
+  if (e.code) {
+    return e.address ? `${e.code} (${e.address}${e.port ? `:${e.port}` : ''})` : e.code
+  }
+  return String(err)
+}
+
 const connection = new Redis(REDIS_URL, connectionOptions)
 const prisma = new PrismaClient()
 
@@ -45,7 +59,7 @@ connection.on('error', (err) => {
   const now = Date.now()
   if (now - lastRedisError > 10000) {
     lastRedisError = now
-    console.warn('[validator] Redis connection error:', err.message)
+    console.warn('[validator] Redis connection error:', formatRedisError(err))
   }
 })
 
@@ -231,7 +245,7 @@ worker.on('error', (err) => {
   const now = Date.now()
   if (now - lastWorkerError > 10000) {
     lastWorkerError = now
-    console.warn('[validator] Worker error:', err.message)
+    console.warn('[validator] Worker error:', formatRedisError(err))
   }
 })
 

@@ -3,6 +3,9 @@ import {
   UnauthorizedException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Logger,
 } from '@nestjs/common'
@@ -15,6 +18,7 @@ import { toDataURL } from 'qrcode'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { EmailService } from '../../common/email/email.service'
 import { RedisTokenService } from '../../common/redis/redis-token.service'
+import { isRedisReady } from '../../common/bull/bull.module'
 import { RegisterDto } from './dto/register.dto'
 
 @Injectable()
@@ -47,9 +51,11 @@ export class AuthService {
             passwordHash,
             role: this.isSuperAdminEmail(dto.email) ? 'ADMIN' : 'MODERATOR',
             locale: dto.locale,
+            status: 'ACTIVE',
             emailVerified: true,
+            emailVerifiedAt: new Date(),
           },
-          select: { id: true, email: true, role: true, locale: true, createdAt: true },
+          select: { id: true, email: true, role: true, status: true, locale: true, createdAt: true },
         })
         this.logger.log(`Admin/Moderator user password updated on register: ${updated.email} (${updated.role})`)
         return updated
@@ -78,9 +84,11 @@ export class AuthService {
         passwordHash,
         role: assignedRole,
         locale: dto.locale,
+        status: isAutoVerified ? 'ACTIVE' : 'PENDING',
         emailVerified: isAutoVerified,
+        ...(isAutoVerified ? { emailVerifiedAt: new Date() } : {}),
       },
-      select: { id: true, email: true, role: true, locale: true, createdAt: true },
+      select: { id: true, email: true, role: true, status: true, locale: true, createdAt: true },
     })
 
     let emailSent = true
@@ -107,12 +115,12 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { emailVerified: true, emailVerifiedAt: new Date() },
+      data: { status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
     })
     return { verified: true }
   }
 
-  async resendVerification({ email, authHeader }: { email?: string; authHeader?: string }): Promise<{ sent: boolean; alreadyVerified?: boolean }> {
+  async resendVerification({ email, authHeader }: { email?: string; authHeader?: string }): Promise<{ sent: boolean; alreadyVerified?: boolean; cooldownSec?: number }> {
     let userId: string | undefined
     if (authHeader?.startsWith('Bearer ')) {
       try {
@@ -130,12 +138,12 @@ export class AuthService {
     if (userId) {
       user = await this.prisma.user.findUnique({
         where: { id: userId, deletedAt: null },
-        select: { id: true, email: true, locale: true, emailVerified: true },
+        select: { id: true, email: true, locale: true, emailVerified: true, status: true },
       })
     } else if (email) {
       user = await this.prisma.user.findUnique({
         where: { email: email.trim().toLowerCase(), deletedAt: null },
-        select: { id: true, email: true, locale: true, emailVerified: true },
+        select: { id: true, email: true, locale: true, emailVerified: true, status: true },
       })
     }
 
@@ -143,12 +151,53 @@ export class AuthService {
       return { sent: true }
     }
 
-    if (user.emailVerified) {
+    if (user.emailVerified && user.status !== 'PENDING') {
       return { sent: true, alreadyVerified: true }
+    }
+
+    // Per-account rate limit: 60s cooldown + max 5 sends per hour
+    const redis = this.tokenService?.['redis']
+    if (isRedisReady(redis)) {
+      try {
+        const cooldownKey = `resend_verify_cd:${user.id}`
+        const ttl = typeof redis.ttl === 'function' ? await redis.ttl(cooldownKey) : -2
+        if (ttl > 0) {
+          throw new HttpException(
+            {
+              message: `Veuillez patienter ${ttl} seconde${ttl > 1 ? 's' : ''} avant de renvoyer l’e-mail d’activation.`,
+              code: 'RESEND_RATE_LIMITED',
+              retryAfterSec: ttl,
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          )
+        }
+        const hourlyKey = `resend_verify_hr:${user.id}`
+        const countRaw = await redis.get(hourlyKey)
+        const count = countRaw ? Number(countRaw) : 0
+        if (count >= 5) {
+          throw new HttpException(
+            {
+              message: 'Trop de demandes de renvoi. Réessayez dans une heure.',
+              code: 'RESEND_RATE_LIMITED',
+              retryAfterSec: 3600,
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          )
+        }
+      } catch (err) {
+        if (err instanceof HttpException) throw err
+      }
     }
 
     try {
       await this.sendVerificationEmail(user.id, user.email, user.locale)
+      if (isRedisReady(redis)) {
+        await redis.setex(`resend_verify_cd:${user.id}`, 60, '1').catch(() => {})
+        const hourlyKey = `resend_verify_hr:${user.id}`
+        const currentRaw = await redis.get(hourlyKey).catch(() => null)
+        const nextCount = (currentRaw ? Number(currentRaw) : 0) + 1
+        await redis.setex(hourlyKey, 3600, String(nextCount)).catch(() => {})
+      }
       return { sent: true }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -168,26 +217,78 @@ export class AuthService {
   // ── Login ────────────────────────────────────────────────────
 
   async validateUser(email: string, password: string) {
+    const normalizedEmail = email.trim().toLowerCase()
+    const redis = this.tokenService?.['redis']
+    const lockKey = `login_lock:${normalizedEmail}`
+    const failKey = `login_fail:${normalizedEmail}`
+
+    if (isRedisReady(redis)) {
+      try {
+        const locked = await redis.get(lockKey)
+        if (locked) {
+          throw new HttpException(
+            'Trop de tentatives de connexion échouées. Compte temporairement verrouillé pendant 15 minutes.',
+            HttpStatus.TOO_MANY_REQUESTS,
+          )
+        }
+      } catch (err) {
+        if (err instanceof HttpException) throw err
+      }
+    }
+
     const user = await this.prisma.user.findUnique({
-      where: { email, deletedAt: null },
-      select: { id: true, email: true, role: true, passwordHash: true, emailVerified: true, twoFactorEnabled: true },
+      where: { email: normalizedEmail, deletedAt: null },
+      select: { id: true, email: true, role: true, status: true, passwordHash: true, emailVerified: true, twoFactorEnabled: true },
     })
     if (!user || !user.passwordHash) return null
     const valid = await argon2.verify(user.passwordHash, password)
-    if (!valid) return null
+    if (!valid) {
+      if (isRedisReady(redis)) {
+        try {
+          const failsRaw = await redis.get(failKey)
+          const fails = (failsRaw ? Number(failsRaw) : 0) + 1
+          await redis.setex(failKey, 900, String(fails))
+          if (fails >= 5) {
+            await redis.setex(lockKey, 900, '1')
+          }
+        } catch {
+          // Ignore Redis error
+        }
+      }
+      return null
+    }
 
-    if (this.isSuperAdminEmail(user.email) && user.role !== 'ADMIN') {
+    if (isRedisReady(redis)) {
+      await redis.del(failKey, lockKey).catch(() => {})
+    }
+
+    if (this.isSuperAdminEmail(user.email) && (user.role !== 'ADMIN' || !user.emailVerified || user.status !== 'ACTIVE')) {
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { role: 'ADMIN', emailVerified: true },
+        data: { role: 'ADMIN', status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
       })
       user.role = 'ADMIN'
-    } else if (this.isModeratorEmail(user.email) && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+      user.emailVerified = true
+      user.status = 'ACTIVE'
+    } else if (this.isModeratorEmail(user.email) && (user.role !== 'MODERATOR' && user.role !== 'ADMIN')) {
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { role: 'MODERATOR', emailVerified: true },
+        data: { role: 'MODERATOR', status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
       })
       user.role = 'MODERATOR'
+      user.emailVerified = true
+      user.status = 'ACTIVE'
+    }
+
+    if (user.status === 'SUSPENDED') {
+      throw new ForbiddenException('Ce compte a été suspendu.')
+    }
+
+    if (user.status === 'PENDING' || !user.emailVerified) {
+      throw new ForbiddenException({
+        message: "Votre compte est en attente d'activation. Cliquez sur le lien reçu par e-mail ou demandez un nouvel e-mail d'activation.",
+        code: 'ACCOUNT_PENDING',
+      })
     }
 
     const { passwordHash: _, ...result } = user
@@ -279,7 +380,7 @@ export class AuthService {
       type: argon2.argon2id,
       memoryCost: 65536,
       timeCost: 3,
-      parallelism: 4,
+      parallelism: 1,
     })
 
     await this.prisma.user.update({
@@ -323,10 +424,20 @@ export class AuthService {
   async refreshTokens(tokenHash: string, fingerprint: string) {
     const stored = await this.prisma.refreshToken.findUnique({
       where: { tokenHash },
-      include: { user: { select: { id: true, email: true, role: true, deletedAt: true } } },
+      include: {
+        user: { select: { id: true, email: true, role: true, status: true, emailVerified: true, deletedAt: true } },
+      },
     })
 
     if (!stored || stored.revokedAt || stored.expiresAt < new Date() || stored.user.deletedAt) {
+      throw new UnauthorizedException('Session expirée, reconnectez-vous')
+    }
+
+    if (stored.user.status === 'PENDING' || stored.user.status === 'SUSPENDED') {
+      await this.prisma.refreshToken.update({
+        where: { id: stored.id },
+        data: { revokedAt: new Date() },
+      })
       throw new UnauthorizedException('Session expirée, reconnectez-vous')
     }
 
@@ -487,20 +598,24 @@ export class AuthService {
     const shouldBeModerator = this.isModeratorEmail(email)
     let user = await this.prisma.user.findUnique({
       where: { email, deletedAt: null },
-      select: { id: true, email: true, role: true, emailVerified: true },
+      select: { id: true, email: true, role: true, status: true, emailVerified: true },
     })
 
     if (!user) {
       // Création automatique d'un compte si l'email est inconnu (premier usage magic link)
       const role = shouldBeAdmin ? 'ADMIN' : (shouldBeModerator ? 'MODERATOR' : 'PARENT')
       user = await this.prisma.user.create({
-        data: { email, role, emailVerified: true, emailVerifiedAt: new Date() },
-        select: { id: true, email: true, role: true, emailVerified: true },
+        data: { email, role, status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
+        select: { id: true, email: true, role: true, status: true, emailVerified: true },
       })
       this.logger.log(`New account created via magic link: ${email}`)
     } else {
-      const updateData: { emailVerified?: boolean; emailVerifiedAt?: Date; role?: 'ADMIN' | 'MODERATOR' } = {}
-      if (!user.emailVerified) {
+      if (user.status === 'SUSPENDED') {
+        throw new ForbiddenException('Ce compte a été suspendu.')
+      }
+      const updateData: { status?: 'ACTIVE'; emailVerified?: boolean; emailVerifiedAt?: Date; role?: 'ADMIN' | 'MODERATOR' } = {}
+      if (!user.emailVerified || user.status === 'PENDING') {
+        updateData.status = 'ACTIVE'
         updateData.emailVerified = true
         updateData.emailVerifiedAt = new Date()
       }
@@ -541,15 +656,17 @@ export class AuthService {
           googleId: profile.googleId,
           role,
           locale: profile.locale ?? 'fr',
+          status: 'ACTIVE',
           emailVerified: true,
           emailVerifiedAt: new Date(),
         },
         select: { id: true, email: true, role: true, googleId: true },
       })
     } else {
-      const updateData: { googleId?: string; emailVerified?: boolean; role?: 'ADMIN' | 'MODERATOR' } = {}
+      const updateData: { googleId?: string; status?: 'ACTIVE'; emailVerified?: boolean; role?: 'ADMIN' | 'MODERATOR' } = {}
       if (!user.googleId) {
         updateData.googleId = profile.googleId
+        updateData.status = 'ACTIVE'
         updateData.emailVerified = true
       }
       if (shouldBeAdmin && user.role !== 'ADMIN') {

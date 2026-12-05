@@ -94,6 +94,61 @@ export class EmailService {
     })
   }
 
+  async sendParentEventEmail(
+    to: string,
+    title: string,
+    body: string,
+    locale = 'fr',
+  ) {
+    const appUrl = this.getAppUrl()
+    const html = this.layout(
+      title,
+      `<p style="color:#374151;font-size:15px;line-height:1.6">${body}</p>
+       <a href="${appUrl}/${locale}/dashboard" style="background:#1c90d8;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;display:inline-block;margin-top:16px;font-weight:600">Ouvrir le tableau de bord parent</a>`,
+      locale === 'ar',
+    )
+    await this.send({
+      to,
+      subject: `${title} — NourPlay`,
+      html,
+      text: `${title}\n${body}\n${appUrl}/${locale}/dashboard`,
+    })
+  }
+
+  async sendNotificationDigestEmail(
+    to: string,
+    frequency: 'DAILY' | 'WEEKLY',
+    items: Array<{ title: string; body: string; createdAt: Date }>,
+    locale = 'fr',
+  ) {
+    if (items.length === 0) return
+    const appUrl = this.getAppUrl()
+    const heading = frequency === 'DAILY'
+      ? 'Résumé quotidien d’activité — NourPlay'
+      : 'Résumé hebdomadaire d’activité — NourPlay'
+    const listHtml = items
+      .map(
+        item => `<li style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f3f4f6">
+          <strong style="color:#111827">${item.title}</strong>
+          <p style="margin:2px 0 0;color:#4b5563;font-size:13px">${item.body}</p>
+        </li>`,
+      )
+      .join('')
+    const html = this.layout(
+      heading,
+      `<p style="color:#374151;font-size:14px">Voici les ${items.length} notification(s) regroupée(s) :</p>
+       <ul style="padding-left:18px;margin:16px 0">${listHtml}</ul>
+       <a href="${appUrl}/${locale}/dashboard" style="background:#1c90d8;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:600">Consulter le tableau de bord</a>`,
+      locale === 'ar',
+    )
+    await this.send({
+      to,
+      subject: heading,
+      html,
+      text: items.map(i => `- ${i.title}: ${i.body}`).join('\n'),
+    })
+  }
+
   async sendSubscriptionExpiryEmail(to: string, daysLeft: number, locale = 'fr') {
     const appUrl = this.getAppUrl()
     const link = `${appUrl}/${locale}/dashboard/subscription`

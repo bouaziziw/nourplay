@@ -1,12 +1,19 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react'
+import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView,
+  ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView,
   Share, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
-import { api, PlaylistAccess, PlaylistDetail, VideoSearchResult } from '../../api'
+import {
+  api,
+  PlaylistAccess,
+  PlaylistDetail,
+  PlaylistImportJob,
+  PlaylistVideo,
+  VideoSearchResult,
+} from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
@@ -25,6 +32,7 @@ import {
 type Props = NativeStackScreenProps<RootStackParamList, 'ParentPlaylistEdit'>
 
 const APP_WEB_URL = process.env.EXPO_PUBLIC_APP_URL ?? 'https://nour-play.app'
+const PAGE_SIZE = 30
 
 function formatDuration(sec: number | null): string {
   if (!sec) return ''
@@ -44,21 +52,165 @@ function getTomorrowEveningInput(): string {
   return formatScheduleInputValue(d.toISOString())
 }
 
+interface VideoRowProps {
+  pv: PlaylistVideo
+  index: number
+  totalCount: number
+  isEditingTitle: boolean
+  editedTitle: string
+  removing: boolean
+  approving: boolean
+  approvingAny: boolean
+  onChangeEditedTitle: (val: string) => void
+  onStartEditTitle: (videoId: string, currentTitle: string) => void
+  onCancelEditTitle: () => void
+  onSaveTitle: (videoId: string) => void
+  onApproveVideo: (videoId: string) => void
+  onMoveVideo: (videoId: string, direction: -1 | 1) => void
+  onRemoveVideo: (videoId: string) => void
+}
+
+const PlaylistVideoRow = memo(function PlaylistVideoRow({
+  pv,
+  index,
+  totalCount,
+  isEditingTitle,
+  editedTitle,
+  removing,
+  approving,
+  approvingAny,
+  onChangeEditedTitle,
+  onStartEditTitle,
+  onCancelEditTitle,
+  onSaveTitle,
+  onApproveVideo,
+  onMoveVideo,
+  onRemoveVideo,
+}: VideoRowProps) {
+  return (
+    <View style={styles.videoRow}>
+      <Text style={styles.videoPos}>{index + 1}</Text>
+      {pv.video.thumbnailUrl ? (
+        <Image
+          source={{ uri: pv.video.thumbnailUrl, cache: 'force-cache' }}
+          style={styles.videoThumb}
+          resizeMode="cover"
+        />
+      ) : (
+        <View style={[styles.videoThumb, styles.videoThumbPlaceholder]}>
+          <Text style={styles.videoThumbEmoji}>🎥</Text>
+        </View>
+      )}
+      <View style={styles.videoInfo}>
+        {isEditingTitle ? (
+          <View style={styles.inlineEditRow}>
+            <TextInput
+              style={styles.inlineEditInput}
+              value={editedTitle}
+              onChangeText={onChangeEditedTitle}
+              maxLength={200}
+              autoFocus
+            />
+            <TouchableOpacity onPress={() => onSaveTitle(pv.video.id)}>
+              <Text style={styles.inlineOk}>OK</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={onCancelEditTitle}>
+              <Text style={styles.inlineCancel}>Annuler</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={styles.videoTitle} numberOfLines={2}>{pv.video.title}</Text>
+        )}
+        {pv.video.durationSec ? (
+          <Text style={styles.videoMeta}>{formatDuration(pv.video.durationSec)}</Text>
+        ) : null}
+        {pv.video.validationStatus && pv.video.validationStatus !== 'APPROVED' ? (
+          <Text style={styles.videoStatusPending}>
+            {pv.video.validationStatus === 'PENDING'
+              ? 'Validation automatique en cours'
+              : pv.video.validationStatus === 'NEEDS_REVIEW'
+                ? 'En attente de modération'
+                : 'Vidéo refusée'}
+          </Text>
+        ) : null}
+        {pv.video.validationStatus === 'PENDING' ? (
+          <View style={styles.pendingActionsRow}>
+            <TouchableOpacity onPress={() => onStartEditTitle(pv.video.id, pv.video.title)}>
+              <Text style={styles.pendingEditText}>Modifier</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={approvingAny}
+              onPress={() => onApproveVideo(pv.video.id)}
+            >
+              <Text style={styles.pendingRetryText}>
+                {approving ? 'Relance…' : 'Relancer'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.videoControls}>
+        <TouchableOpacity
+          style={[styles.iconCtrlBtn, index === 0 && styles.ctrlDisabled]}
+          onPress={() => onMoveVideo(pv.video.id, -1)}
+          disabled={index === 0}
+          accessibilityLabel={`Monter ${pv.video.title}`}
+        >
+          <Text style={styles.iconCtrlText}>▲</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.iconCtrlBtn, index === totalCount - 1 && styles.ctrlDisabled]}
+          onPress={() => onMoveVideo(pv.video.id, 1)}
+          disabled={index === totalCount - 1}
+          accessibilityLabel={`Descendre ${pv.video.title}`}
+        >
+          <Text style={styles.iconCtrlText}>▼</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.iconCtrlBtnDanger, removing && styles.ctrlDisabled]}
+          onPress={() => onRemoveVideo(pv.video.id)}
+          disabled={removing}
+          accessibilityLabel={`Retirer ${pv.video.title}`}
+        >
+          <Text style={styles.iconCtrlDangerText}>✕</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+})
+
 export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const playlistId = route.params?.playlistId
+  const initialImportJobId = route.params?.importJobId
   const importResult = route.params?.importResult
   const isEditing = Boolean(playlistId)
   const auth = useContext(AuthContext)
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
+  const [videos, setVideos] = useState<PlaylistVideo[]>([])
+  const [totalVideos, setTotalVideos] = useState(0)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [playlistFilterQ, setPlaylistFilterQ] = useState('')
+  const [appliedFilterQ, setAppliedFilterQ] = useState('')
+
   const [loading, setLoading] = useState(isEditing)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [showMetaForm, setShowMetaForm] = useState(false)
 
-  // Core metadata (identical between Web and Mobile)
+  // Async background import state
+  const [importJob, setImportJob] = useState<PlaylistImportJob | null>(null)
+  const [showImportErrors, setShowImportErrors] = useState(false)
+  const [importActionLoading, setImportActionLoading] = useState(false)
+  const [editImportUrl, setEditImportUrl] = useState('')
+  const [startingEditImport, setStartingEditImport] = useState(false)
+
+  // Core metadata
   const [name, setName] = useState(route.params?.playlistName ?? '')
   const [category, setCategory] = useState('stories')
   const [language, setLanguage] = useState('fr')
@@ -68,17 +220,17 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [showLanguageModal, setShowLanguageModal] = useState(false)
   const [showCategoryModal, setShowCategoryModal] = useState(false)
 
-  // External playlist/channel/video import (Create mode, matching Web)
+  // External playlist/channel/video import (Create mode)
   const [externalPlaylistUrl, setExternalPlaylistUrl] = useState('')
   const [importExternalPlaylist, setImportExternalPlaylist] = useState(false)
 
-  // Schedule (Edit mode)
+  // Schedule
   const [scheduleValue, setScheduleValue] = useState('')
   const [scheduling, setScheduling] = useState(false)
   const [scheduleResult, setScheduleResult] = useState<string | null | undefined>(undefined)
   const [scheduleError, setScheduleError] = useState('')
 
-  // Sharing (Edit mode)
+  // Sharing
   const [shareEmail, setShareEmail] = useState('')
   const [shareRole, setShareRole] = useState<'VIEWER' | 'EDITOR'>('VIEWER')
   const [sharing, setSharing] = useState(false)
@@ -87,7 +239,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [shareLink, setShareLink] = useState('')
   const [generatingLink, setGeneratingLink] = useState(false)
 
-  // Video search & management (Edit mode)
+  // Video search & management
   const [searchQ, setSearchQ] = useState('')
   const [searchLang, setSearchLang] = useState('')
   const [searchResults, setSearchResults] = useState<VideoSearchResult[]>([])
@@ -99,13 +251,52 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [editingVideoId, setEditingVideoId] = useState<string | null>(null)
   const [editedVideoTitle, setEditedVideoTitle] = useState('')
 
+  const prefetchThumbnails = useCallback((items: PlaylistVideo[]) => {
+    for (const pv of items) {
+      if (pv.video.thumbnailUrl) {
+        void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
+      }
+    }
+  }, [])
+
+  const loadVideosPage = useCallback(async (page: number, q: string, append: boolean) => {
+    if (!auth?.token || !playlistId) return
+    if (append) setLoadingMore(true)
+    try {
+      const res = await api.playlists.getVideos(auth.token, playlistId, {
+        page,
+        limit: PAGE_SIZE,
+        q: q.trim() || undefined,
+      })
+      prefetchThumbnails(res.items)
+      setVideos(prev => (append ? [...prev, ...res.items.filter(item => !prev.some(p => p.video.id === item.video.id))] : res.items))
+      setTotalVideos(res.total)
+      setCurrentPage(res.page)
+      setTotalPages(res.pages)
+    } catch (e) {
+      if (!append) setError(getAuthErrorMessage(e, 'Impossible de charger les vidéos.'))
+    } finally {
+      if (append) setLoadingMore(false)
+    }
+  }, [auth?.token, playlistId, prefetchThumbnails])
+
   const loadPlaylist = useCallback(async () => {
     if (!auth?.token || !playlistId) return
     setLoading(true)
     setError('')
     try {
-      const pl = await api.playlists.getById(auth.token, playlistId)
+      const [pl, videosPage, jobs] = await Promise.all([
+        api.playlists.getById(auth.token, playlistId, { page: 1, limit: 1 }),
+        api.playlists.getVideos(auth.token, playlistId, { page: 1, limit: PAGE_SIZE, q: appliedFilterQ.trim() || undefined }),
+        api.playlists.listImportJobs(auth.token, playlistId).catch(() => [] as PlaylistImportJob[]),
+      ])
       setPlaylist(pl)
+      setVideos(videosPage.items)
+      setTotalVideos(videosPage.total)
+      setCurrentPage(videosPage.page)
+      setTotalPages(videosPage.pages)
+      prefetchThumbnails(videosPage.items)
+
       const unpacked = unpackPlaylistDescription(pl.description, pl.name)
       setName(pl.name)
       setDescription(unpacked.cleanDescription)
@@ -121,18 +312,54 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
       if (pl.shareToken) {
         setShareLink(`${APP_WEB_URL}/fr/shared/${pl.shareToken}`)
       }
+      if (initialImportJobId) {
+        const match = jobs.find(j => j.id === initialImportJobId)
+        if (match) setImportJob(match)
+        else {
+          const single = await api.playlists.getImportJob(auth.token, initialImportJobId).catch(() => null)
+          if (single) setImportJob(single)
+        }
+      } else if (jobs.length > 0 && ['QUEUED', 'PROCESSING', 'PAUSED', 'FAILED'].includes(jobs[0].status)) {
+        setImportJob(jobs[0])
+      }
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de charger la playlist.'))
     } finally {
       setLoading(false)
     }
-  }, [auth?.token, playlistId])
+  }, [auth?.token, playlistId, appliedFilterQ, initialImportJobId, prefetchThumbnails])
 
   useEffect(() => {
     if (isEditing) {
       void loadPlaylist()
     }
   }, [isEditing, loadPlaylist])
+
+  // Poll active import job every 2 seconds and refresh first video page incrementally
+  const prevImportedRef = useRef(0)
+  useEffect(() => {
+    if (!auth?.token || !importJob) return
+    if (importJob.status !== 'QUEUED' && importJob.status !== 'PROCESSING') return
+
+    const timer = setInterval(() => {
+      void api.playlists.getImportJob(auth.token!, importJob.id)
+        .then(updated => {
+          setImportJob(updated)
+          if (updated.importedVideos > prevImportedRef.current || updated.status === 'COMPLETED') {
+            prevImportedRef.current = updated.importedVideos
+            void loadVideosPage(1, appliedFilterQ, false)
+          }
+        })
+        .catch(() => {})
+    }, 2000)
+
+    return () => clearInterval(timer)
+  }, [auth?.token, importJob, appliedFilterQ, loadVideosPage])
+
+  const handleLoadMore = () => {
+    if (loadingMore || currentPage >= totalPages) return
+    void loadVideosPage(currentPage + 1, appliedFilterQ, true)
+  }
 
   const toggleAge = (value: string) => {
     setTargetAgeGroup(prev => (prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]))
@@ -165,25 +392,60 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           ? {
               importExternalPlaylist: true,
               externalPlaylistUrl: trimmedUrl,
+              asyncImport: true,
+              batchSize: 25,
             }
           : {}),
       })
-      const nextImportResult = pl.importedVideoCount === undefined
-        ? undefined
-        : {
-            imported: pl.importedVideoCount,
-            pending: pl.pendingValidationCount ?? 0,
-            skipped: pl.skippedVideoCount ?? 0,
-            queueFailed: pl.validationQueueFailedCount ?? 0,
-          }
       navigation.replace('ParentPlaylistEdit', {
         playlistId: pl.id,
         playlistName: pl.name,
-        importResult: nextImportResult,
+        importJobId: pl.importJob?.id,
       })
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Une erreur est survenue.'))
       setSaving(false)
+    }
+  }
+
+  const handleStartEditImport = async () => {
+    if (!auth?.token || !playlistId || startingEditImport) return
+    const trimmed = editImportUrl.trim()
+    if (!isValidExternalPlaylistUrl(trimmed)) {
+      setError('Entrez une URL valide commençant par http:// ou https:// (YouTube, Vimeo, Dailymotion).')
+      return
+    }
+    setError('')
+    setStartingEditImport(true)
+    try {
+      const job = await api.playlists.startImport(auth.token, playlistId, {
+        externalPlaylistUrl: trimmed,
+        batchSize: 25,
+      })
+      prevImportedRef.current = 0
+      setImportJob(job)
+      setEditImportUrl('')
+    } catch (e) {
+      setError(getAuthErrorMessage(e, 'Impossible de démarrer l’importation.'))
+    } finally {
+      setStartingEditImport(false)
+    }
+  }
+
+  const handleImportJobAction = async (action: 'cancel' | 'pause' | 'resume') => {
+    if (!auth?.token || !importJob || importActionLoading) return
+    setImportActionLoading(true)
+    try {
+      const updated = action === 'cancel'
+        ? await api.playlists.cancelImportJob(auth.token, importJob.id)
+        : action === 'pause'
+          ? await api.playlists.pauseImportJob(auth.token, importJob.id)
+          : await api.playlists.resumeImportJob(auth.token, importJob.id)
+      setImportJob(updated)
+    } catch (e) {
+      setError(getAuthErrorMessage(e, 'Action impossible sur cet import.'))
+    } finally {
+      setImportActionLoading(false)
     }
   }
 
@@ -359,7 +621,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     setError('')
     try {
       await api.playlists.addVideo(auth.token, playlistId, videoId)
-      await loadPlaylist()
+      await loadVideosPage(1, appliedFilterQ, false)
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible d’ajouter la vidéo.'))
     } finally {
@@ -367,35 +629,34 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     }
   }
 
-  const handleRemoveVideo = async (videoId: string) => {
+  const handleRemoveVideo = useCallback(async (videoId: string) => {
     if (!auth?.token || !playlistId) return
     setRemovingVideoId(videoId)
     setError('')
     try {
       await api.playlists.removeVideo(auth.token, playlistId, videoId)
-      setPlaylist(pl => (pl
-        ? { ...pl, playlistVideos: pl.playlistVideos.filter(pv => pv.video.id !== videoId) }
-        : null))
+      setVideos(prev => prev.filter(pv => pv.video.id !== videoId))
+      setTotalVideos(t => Math.max(0, t - 1))
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de retirer la vidéo.'))
     } finally {
       setRemovingVideoId(null)
     }
-  }
+  }, [auth?.token, playlistId])
 
-  const handleApproveVideo = async (videoId: string) => {
+  const handleApproveVideo = useCallback(async (videoId: string) => {
     if (!auth?.token) return
     setApprovingVideoId(videoId)
     setError('')
     try {
       await api.videos.approveSubmission(auth.token, videoId)
-      await loadPlaylist()
+      await loadVideosPage(1, appliedFilterQ, false)
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de lancer la validation de cette vidéo.'))
     } finally {
       setApprovingVideoId(null)
     }
-  }
+  }, [auth?.token, appliedFilterQ, loadVideosPage])
 
   const handleApprovePlaylist = async () => {
     if (!auth?.token || !playlistId) return
@@ -403,7 +664,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     setError('')
     try {
       const { queued } = await api.videos.approvePlaylistSubmissions(auth.token, playlistId)
-      await loadPlaylist()
+      await loadVideosPage(1, appliedFilterQ, false)
       if (queued <= 0) {
         setError('Aucune vidéo en attente à envoyer en validation.')
       }
@@ -414,47 +675,44 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     }
   }
 
-  const handleSaveVideoTitle = async (videoId: string) => {
+  const handleSaveVideoTitle = useCallback(async (videoId: string) => {
     if (!auth?.token || !editedVideoTitle.trim()) return
     setError('')
     try {
       const updated = await api.videos.updateSubmission(auth.token, videoId, { title: editedVideoTitle.trim() })
-      setPlaylist(current => (current
-        ? {
-            ...current,
-            playlistVideos: current.playlistVideos.map(item => (item.video.id === videoId
-              ? { ...item, video: { ...item.video, title: updated.title } }
-              : item)),
-          }
-        : null))
+      setVideos(current => current.map(item => (item.video.id === videoId
+        ? { ...item, video: { ...item.video, title: updated.title } }
+        : item)))
       setEditingVideoId(null)
       setEditedVideoTitle('')
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de modifier cette vidéo.'))
     }
-  }
+  }, [auth?.token, editedVideoTitle])
 
-  const moveVideo = async (videoId: string, direction: -1 | 1) => {
-    if (!playlist || !auth?.token || !playlistId) return
-    const sorted = [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
-    const idx = sorted.findIndex(pv => pv.video.id === videoId)
-    const newIdx = idx + direction
-    if (newIdx < 0 || newIdx >= sorted.length) return
-
-    const newOrder = [...sorted]
-    ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
-    const videoIds = newOrder.map(pv => pv.video.id)
-
-    setPlaylist(pl => (pl ? { ...pl, playlistVideos: newOrder.map((pv, i) => ({ ...pv, position: i + 1 })) } : null))
-    try {
-      await api.playlists.reorderVideos(auth.token, playlistId, videoIds)
-    } catch {
-      void loadPlaylist()
-    }
-  }
+  const moveVideo = useCallback(async (videoId: string, direction: -1 | 1) => {
+    if (!auth?.token || !playlistId) return
+    setVideos(prev => {
+      const idx = prev.findIndex(pv => pv.video.id === videoId)
+      const newIdx = idx + direction
+      if (idx < 0 || newIdx < 0 || newIdx >= prev.length) return prev
+      const newOrder = [...prev]
+      ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
+      const videoIds = newOrder.map(pv => pv.video.id)
+      void api.playlists.reorderVideos(auth.token!, playlistId, videoIds).catch(() => {
+        void loadVideosPage(1, appliedFilterQ, false)
+      })
+      return newOrder.map((pv, i) => ({ ...pv, position: i }))
+    })
+  }, [auth?.token, playlistId, appliedFilterQ, loadVideosPage])
 
   const selectedLangBadge = getLanguageBadge(language)
   const selectedCatObj = PLAYLIST_CATEGORIES.find(c => c.id === category) ?? PLAYLIST_CATEGORIES[PLAYLIST_CATEGORIES.length - 1]
+  const playlistVideoIds = useMemo(() => new Set(videos.map(pv => pv.video.id)), [videos])
+  const pendingValidationVideos = useMemo(
+    () => videos.filter(pv => pv.video.validationStatus === 'PENDING'),
+    [videos],
+  )
 
   if (loading) {
     return (
@@ -464,11 +722,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     )
   }
 
-  const sortedVideos = playlist ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position) : []
-  const playlistVideoIds = new Set(sortedVideos.map(pv => pv.video.id))
-  const pendingValidationVideos = sortedVideos.filter(pv => pv.video.validationStatus === 'PENDING')
-
-  // ── CREATE MODE (100% matching Web new/page.tsx) ──────────────────────────
+  // ── CREATE MODE ────────────────────────────────────────────────────────────
   if (!isEditing) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -488,7 +742,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             ) : null}
 
             <View style={styles.card}>
-              {/* 1. Nom */}
               <Text style={styles.label}>Nom de la playlist *</Text>
               <TextInput
                 style={styles.input}
@@ -499,7 +752,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 placeholderTextColor="#9ca3af"
               />
 
-              {/* 2. Catégorie thématique */}
               <View style={styles.labelRow}>
                 <Text style={styles.labelNoMargin}>Catégorie thématique *</Text>
                 <Text style={styles.labelHintRight}>Définit le style et le classement</Text>
@@ -528,7 +780,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 })}
               </View>
 
-              {/* 3. Langue principale */}
               <Text style={styles.label}>Langue de la playlist *</Text>
               <TouchableOpacity
                 style={styles.selectBtn}
@@ -540,11 +791,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 </Text>
                 <Text style={styles.selectChevron}>▾</Text>
               </TouchableOpacity>
-              <Text style={styles.helperText}>
-                Sélectionnez la langue principale pour filtrer et recommander les contenus adaptés.
-              </Text>
 
-              {/* 4. Description */}
               <Text style={styles.label}>
                 Description <Text style={styles.optionalTag}>(optionnel)</Text>
               </Text>
@@ -559,7 +806,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 placeholderTextColor="#9ca3af"
               />
 
-              {/* 5. Tranches d'âge cibles */}
               <Text style={styles.label}>Tranches d&apos;âge cibles</Text>
               <View style={styles.chipRow}>
                 {AGE_GROUPS.map(g => {
@@ -577,7 +823,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 })}
               </View>
 
-              {/* 6. Visibilité */}
               <Text style={styles.label}>Visibilité</Text>
               <View style={styles.visibilityList}>
                 {VISIBILITY_OPTIONS.map(v => {
@@ -601,7 +846,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 })}
               </View>
 
-              {/* 7. Import optionnel depuis URL externe */}
               <View style={styles.importDivider}>
                 <Text style={styles.label}>
                   URL d’une playlist, chaîne ou vidéo (YouTube, Vimeo, Dailymotion...){' '}
@@ -634,10 +878,10 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                     </View>
                     <View style={styles.importCheckTextWrap}>
                       <Text style={styles.importCheckTitle}>
-                        Importer les vidéos de cette playlist, chaîne ou vidéo
+                        Importer les vidéos en tâche de fond (par lots)
                       </Text>
                       <Text style={styles.importCheckDesc}>
-                        Chaque vidéo importée sera analysée et envoyée automatiquement en validation prioritaire.
+                        Compatible avec les grandes playlists sans figer l’application. Suivi temps réel, pause et annulation disponibles.
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -653,9 +897,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 {saving ? (
                   <View style={styles.savingRow}>
                     <ActivityIndicator color="#fff" size="small" />
-                    <Text style={styles.primaryBtnText}>
-                      {importExternalPlaylist ? 'Importation des vidéos...' : 'Création en cours...'}
-                    </Text>
+                    <Text style={styles.primaryBtnText}>Création en cours...</Text>
                   </View>
                 ) : (
                   <Text style={styles.primaryBtnText}>Créer et organiser les vidéos →</Text>
@@ -665,7 +907,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           </ScrollView>
         </KeyboardAvoidingView>
 
-        {/* Language selector modal */}
         <Modal visible={showLanguageModal} transparent animationType="slide" onRequestClose={() => setShowLanguageModal(false)}>
           <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setShowLanguageModal(false)} />
           <View style={styles.modalSheet}>
@@ -697,84 +938,165 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     )
   }
 
-  // ── EDIT MODE (matching Web edit/page.tsx) ────────────────────────────────
-  return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.kav}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          {/* Header with Duplicate, Preview, Delete */}
-          <View style={styles.editHeaderCard}>
-            <View style={styles.editHeaderTop}>
-              <View style={styles.editHeaderTitleWrap}>
-                <Text style={styles.pageTitle} numberOfLines={1}>{playlist?.name ?? name}</Text>
-                <Text style={styles.videoCountText}>
-                  {sortedVideos.length} vidéo{sortedVideos.length !== 1 ? 's' : ''}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.headerActionsRow}>
-              <TouchableOpacity
-                style={[styles.headerActionBtn, duplicating && styles.disabledBtn]}
-                onPress={() => { void handleDuplicate() }}
-                disabled={duplicating}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.headerActionText}>{duplicating ? '…' : 'Dupliquer'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.headerActionBtnIndigo}
-                onPress={() => navigation.navigate('ParentPlaylistDetail', {
-                  playlistId: playlistId!,
-                  playlistName: name.trim() || playlist?.name || '',
-                })}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.headerActionTextIndigo}>Aperçu</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.headerActionBtnDanger, deleting && styles.disabledBtn]}
-                onPress={confirmDelete}
-                disabled={deleting}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.headerActionTextDanger}>{deleting ? '…' : 'Supprimer'}</Text>
-              </TouchableOpacity>
-            </View>
+  // ── EDIT MODE (Virtualized FlatList + Async Import Progress) ───────────────
+  const importPercent = importJob && importJob.totalVideos > 0
+    ? Math.min(100, Math.round((importJob.processedVideos / importJob.totalVideos) * 100))
+    : importJob?.status === 'COMPLETED' ? 100 : 0
+
+  const listHeader = (
+    <View style={styles.headerSections}>
+      <View style={styles.editHeaderCard}>
+        <View style={styles.editHeaderTop}>
+          <View style={styles.editHeaderTitleWrap}>
+            <Text style={styles.pageTitle} numberOfLines={1}>{playlist?.name ?? name}</Text>
+            <Text style={styles.videoCountText}>
+              {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.headerActionsRow}>
+          <TouchableOpacity
+            style={[styles.headerActionBtn, duplicating && styles.disabledBtn]}
+            onPress={() => { void handleDuplicate() }}
+            disabled={duplicating}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.headerActionText}>{duplicating ? '…' : 'Dupliquer'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.headerActionBtnIndigo}
+            onPress={() => navigation.navigate('ParentPlaylistDetail', {
+              playlistId: playlistId!,
+              playlistName: name.trim() || playlist?.name || '',
+            })}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.headerActionTextIndigo}>Aperçu</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.headerActionBtnDanger, deleting && styles.disabledBtn]}
+            onPress={confirmDelete}
+            disabled={deleting}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.headerActionTextDanger}>{deleting ? '…' : 'Supprimer'}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {error ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      {importJob ? (
+        <View style={styles.importProgressCard}>
+          <View style={styles.importProgressHeader}>
+            <Text style={styles.importProgressTitle}>
+              {importJob.status === 'COMPLETED'
+                ? '✓ Importation terminée'
+                : importJob.status === 'CANCELLED'
+                  ? 'Importation annulée'
+                  : importJob.status === 'PAUSED'
+                    ? 'Importation en pause'
+                    : importJob.status === 'FAILED'
+                      ? 'Importation interrompue'
+                      : 'Importation en cours par lots…'}
+            </Text>
+            <Text style={styles.importPercentText}>{importPercent}%</Text>
           </View>
 
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${importPercent}%` }]} />
+          </View>
+
+          <Text style={styles.importStatsText}>
+            {importJob.processedVideos}/{importJob.totalVideos || '?'} traitées · {importJob.importedVideos} ajoutées · {importJob.duplicateVideos} doublons · {importJob.failedVideos + importJob.skippedVideos} ignorées/erreurs
+          </Text>
+
+          {importJob.lastError ? (
+            <Text style={styles.importBannerErr}>{importJob.lastError}</Text>
           ) : null}
 
-          {importResult ? (
-            <View style={styles.importBanner}>
-              <Text style={styles.importBannerText}>
-                {importResult.imported} vidéo{importResult.imported !== 1 ? 's' : ''} importée{importResult.imported !== 1 ? 's' : ''} dans cette playlist.
-              </Text>
-              {importResult.pending > 0 ? (
-                <Text style={styles.importBannerSub}>
-                  {importResult.pending} vidéo{importResult.pending !== 1 ? 's sont' : ' est'} en cours de validation automatique prioritaire.
+          <View style={styles.importActionsRow}>
+            {(importJob.status === 'QUEUED' || importJob.status === 'PROCESSING') ? (
+              <>
+                <TouchableOpacity
+                  style={styles.importCtrlBtn}
+                  onPress={() => { void handleImportJobAction('pause') }}
+                  disabled={importActionLoading}
+                >
+                  <Text style={styles.importCtrlBtnText}>⏸ Pause</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.importCtrlBtnDanger}
+                  onPress={() => { void handleImportJobAction('cancel') }}
+                  disabled={importActionLoading}
+                >
+                  <Text style={styles.importCtrlBtnDangerText}>✕ Annuler</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+            {(importJob.status === 'PAUSED' || importJob.status === 'FAILED' || importJob.status === 'CANCELLED') ? (
+              <TouchableOpacity
+                style={styles.importCtrlBtnPrimary}
+                onPress={() => { void handleImportJobAction('resume') }}
+                disabled={importActionLoading}
+              >
+                <Text style={styles.importCtrlBtnPrimaryText}>▶ Reprendre</Text>
+              </TouchableOpacity>
+            ) : null}
+            {Array.isArray(importJob.errors) && importJob.errors.length > 0 ? (
+              <TouchableOpacity
+                style={styles.importCtrlBtn}
+                onPress={() => setShowImportErrors(v => !v)}
+              >
+                <Text style={styles.importCtrlBtnText}>
+                  {showImportErrors ? 'Masquer erreurs' : `Erreurs (${importJob.errors.length})`}
                 </Text>
-              ) : null}
-              {importResult.skipped > 0 ? (
-                <Text style={styles.importBannerSub}>
-                  {importResult.skipped} vidéo{importResult.skipped !== 1 ? 's n’ont pas pu être ajoutées' : ' n’a pas pu être ajoutée'} car {importResult.skipped !== 1 ? 'elles sont' : 'elle est'} indisponible ou en cours de validation.
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {showImportErrors && Array.isArray(importJob.errors) && importJob.errors.length > 0 ? (
+            <View style={styles.importErrorsBox}>
+              {importJob.errors.slice(0, 10).map((errItem, idx) => (
+                <Text key={`${errItem.externalId}-${idx}`} style={styles.importErrorRow}>
+                  • {errItem.title || errItem.externalId} : {errItem.reason}
                 </Text>
-              ) : null}
-              {importResult.queueFailed > 0 ? (
-                <Text style={styles.importBannerErr}>
-                  {importResult.queueFailed} vidéo{importResult.queueFailed === 1 ? ' n’a pas pu être envoyée' : 's n’ont pas pu être envoyées'} en validation automatique. Contactez un administrateur pour relancer la file.
-                </Text>
-              ) : null}
+              ))}
             </View>
           ) : null}
+        </View>
+      ) : null}
 
-          {/* 1. Informations */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Informations</Text>
+      {importResult ? (
+        <View style={styles.importBanner}>
+          <Text style={styles.importBannerText}>
+            {importResult.imported} vidéo{importResult.imported !== 1 ? 's' : ''} importée{importResult.imported !== 1 ? 's' : ''} dans cette playlist.
+          </Text>
+          {importResult.pending > 0 ? (
+            <Text style={styles.importBannerSub}>
+              {importResult.pending} vidéo{importResult.pending !== 1 ? 's sont' : ' est'} en cours de validation automatique prioritaire.
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
+      {/* Collapsible Metadata Card */}
+      <View style={styles.card}>
+        <TouchableOpacity
+          style={styles.collapseHeader}
+          onPress={() => setShowMetaForm(v => !v)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.sectionTitleNoMargin}>Informations &amp; Paramètres</Text>
+          <Text style={styles.collapseChevron}>{showMetaForm ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
+
+        {showMetaForm ? (
+          <View style={styles.collapseBody}>
             <Text style={styles.label}>Nom</Text>
             <TextInput
               style={styles.input}
@@ -798,30 +1120,16 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             />
 
             <Text style={styles.label}>Catégorie thématique</Text>
-            <TouchableOpacity
-              style={styles.selectBtn}
-              onPress={() => setShowCategoryModal(true)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.selectBtnText}>
-                {selectedCatObj.emoji} {selectedCatObj.label}
-              </Text>
+            <TouchableOpacity style={styles.selectBtn} onPress={() => setShowCategoryModal(true)}>
+              <Text style={styles.selectBtnText}>{selectedCatObj.emoji} {selectedCatObj.label}</Text>
               <Text style={styles.selectChevron}>▾</Text>
             </TouchableOpacity>
-            <View style={{ height: 12 }} />
 
             <Text style={styles.label}>Langue principale</Text>
-            <TouchableOpacity
-              style={styles.selectBtn}
-              onPress={() => setShowLanguageModal(true)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.selectBtnText}>
-                {selectedLangBadge.flag} {selectedLangBadge.label}
-              </Text>
+            <TouchableOpacity style={styles.selectBtn} onPress={() => setShowLanguageModal(true)}>
+              <Text style={styles.selectBtnText}>{selectedLangBadge.flag} {selectedLangBadge.label}</Text>
               <Text style={styles.selectChevron}>▾</Text>
             </TouchableOpacity>
-            <View style={{ height: 12 }} />
 
             <Text style={styles.label}>Visibilité</Text>
             <View style={styles.chipRow}>
@@ -832,7 +1140,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                     key={opt.value}
                     style={[styles.chip, active && styles.chipActive]}
                     onPress={() => setVisibility(opt.value)}
-                    activeOpacity={0.8}
                   >
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
                   </TouchableOpacity>
@@ -849,7 +1156,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                     key={g.value}
                     style={[styles.chip, active && styles.chipActive]}
                     onPress={() => toggleAge(g.value)}
-                    activeOpacity={0.8}
                   >
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>{g.label}</Text>
                   </TouchableOpacity>
@@ -861,344 +1167,361 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               style={[styles.primaryBtn, saving && styles.disabledBtn]}
               onPress={() => { void handleSaveMeta() }}
               disabled={saving}
-              activeOpacity={0.85}
             >
               {saving
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={styles.primaryBtnText}>{saved ? '✓ Sauvegardé' : 'Sauvegarder'}</Text>}
             </TouchableOpacity>
           </View>
+        ) : null}
+      </View>
 
-          {/* 2. Vidéos de la playlist */}
-          <View style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitleNoMargin}>Vidéos ({sortedVideos.length})</Text>
-              {pendingValidationVideos.length > 0 ? (
-                <TouchableOpacity
-                  style={[styles.requeueAllBtn, (approvingPlaylist || Boolean(approvingVideoId)) && styles.disabledBtn]}
-                  onPress={() => { void handleApprovePlaylist() }}
-                  disabled={approvingPlaylist || Boolean(approvingVideoId)}
-                >
-                  <Text style={styles.requeueAllBtnText}>
-                    {approvingPlaylist ? 'Envoi…' : `Relancer (${pendingValidationVideos.length})`}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-
-            {sortedVideos.length === 0 ? (
-              <Text style={styles.emptySectionText}>
-                Aucune vidéo — recherchez ci-dessous pour en ajouter.
-              </Text>
-            ) : (
-              <View style={styles.videoList}>
-                {sortedVideos.map((pv, idx) => (
-                  <View key={pv.video.id} style={styles.videoRow}>
-                    <Text style={styles.videoPos}>{pv.position}</Text>
-                    <View style={styles.videoInfo}>
-                      {editingVideoId === pv.video.id ? (
-                        <View style={styles.inlineEditRow}>
-                          <TextInput
-                            style={styles.inlineEditInput}
-                            value={editedVideoTitle}
-                            onChangeText={setEditedVideoTitle}
-                            maxLength={200}
-                            autoFocus
-                          />
-                          <TouchableOpacity onPress={() => { void handleSaveVideoTitle(pv.video.id) }}>
-                            <Text style={styles.inlineOk}>OK</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => setEditingVideoId(null)}>
-                            <Text style={styles.inlineCancel}>Annuler</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : (
-                        <Text style={styles.videoTitle} numberOfLines={2}>{pv.video.title}</Text>
-                      )}
-                      {pv.video.durationSec ? (
-                        <Text style={styles.videoMeta}>{formatDuration(pv.video.durationSec)}</Text>
-                      ) : null}
-                      {pv.video.validationStatus && pv.video.validationStatus !== 'APPROVED' ? (
-                        <Text style={styles.videoStatusPending}>
-                          {pv.video.validationStatus === 'PENDING'
-                            ? 'Validation automatique en cours'
-                            : pv.video.validationStatus === 'NEEDS_REVIEW'
-                              ? 'En attente de modération'
-                              : 'Vidéo refusée'}
-                        </Text>
-                      ) : null}
-                      {pv.video.validationStatus === 'PENDING' ? (
-                        <View style={styles.pendingActionsRow}>
-                          <TouchableOpacity
-                            onPress={() => {
-                              setEditingVideoId(pv.video.id)
-                              setEditedVideoTitle(pv.video.title)
-                            }}
-                          >
-                            <Text style={styles.pendingEditText}>Modifier</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            disabled={Boolean(approvingVideoId) || approvingPlaylist}
-                            onPress={() => { void handleApproveVideo(pv.video.id) }}
-                          >
-                            <Text style={styles.pendingRetryText}>
-                              {approvingVideoId === pv.video.id ? 'Relance…' : 'Relancer'}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={styles.videoControls}>
-                      <TouchableOpacity
-                        style={[styles.iconCtrlBtn, idx === 0 && styles.ctrlDisabled]}
-                        onPress={() => { void moveVideo(pv.video.id, -1) }}
-                        disabled={idx === 0}
-                      >
-                        <Text style={styles.iconCtrlText}>▲</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.iconCtrlBtn, idx === sortedVideos.length - 1 && styles.ctrlDisabled]}
-                        onPress={() => { void moveVideo(pv.video.id, 1) }}
-                        disabled={idx === sortedVideos.length - 1}
-                      >
-                        <Text style={styles.iconCtrlText}>▼</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.iconCtrlBtnDanger, removingVideoId === pv.video.id && styles.ctrlDisabled]}
-                        onPress={() => { void handleRemoveVideo(pv.video.id) }}
-                        disabled={removingVideoId === pv.video.id}
-                      >
-                        <Text style={styles.iconCtrlDangerText}>✕</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-
-          {/* 3. Ajouter des vidéos */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Ajouter des vidéos</Text>
-            <View style={styles.searchRow}>
-              <TextInput
-                style={styles.searchInput}
-                value={searchQ}
-                onChangeText={setSearchQ}
-                placeholder="Rechercher une vidéo..."
-                placeholderTextColor="#9ca3af"
-                returnKeyType="search"
-                onSubmitEditing={() => { void handleSearchVideos() }}
-              />
-              <TextInput
-                style={styles.searchLangInput}
-                value={searchLang}
-                onChangeText={setSearchLang}
-                placeholder="Langue"
-                placeholderTextColor="#9ca3af"
-                autoCapitalize="none"
-              />
-              <TouchableOpacity
-                style={[styles.searchOkBtn, searching && styles.disabledBtn]}
-                onPress={() => { void handleSearchVideos() }}
-                disabled={searching}
-              >
-                <Text style={styles.searchOkText}>{searching ? '…' : 'OK'}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {searchResults.length === 0 && !searching ? (
-              <Text style={styles.emptySectionText}>
-                {searchQ ? 'Aucun résultat.' : 'Lancez une recherche pour trouver des vidéos approuvées.'}
-              </Text>
-            ) : (
-              <View style={styles.videoList}>
-                {searchResults.map(v => {
-                  const alreadyAdded = playlistVideoIds.has(v.id)
-                  return (
-                    <View key={v.id} style={styles.videoRow}>
-                      <View style={styles.videoInfo}>
-                        <Text style={styles.videoTitle} numberOfLines={2}>{v.title}</Text>
-                        <Text style={styles.videoMeta}>
-                          {v.language?.toUpperCase()}
-                          {v.durationSec ? ` · ${formatDuration(v.durationSec)}` : ''}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        style={[
-                          styles.addSearchBtn,
-                          alreadyAdded && styles.addSearchBtnAdded,
-                          addingVideoId === v.id && styles.disabledBtn,
-                        ]}
-                        onPress={() => { if (!alreadyAdded) void handleAddVideo(v.id) }}
-                        disabled={alreadyAdded || addingVideoId === v.id}
-                      >
-                        <Text style={[styles.addSearchBtnText, alreadyAdded && styles.addSearchBtnTextAdded]}>
-                          {alreadyAdded ? '✓ Ajoutée' : addingVideoId === v.id ? '…' : '+ Ajouter'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  )
-                })}
-              </View>
-            )}
-          </View>
-
-          {/* 4. Publication programmée */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Publication programmée</Text>
-            <Text style={styles.helperTextTop}>
-              La playlist passera automatiquement en lien public à la date choisie.
-            </Text>
-
-            {playlist?.scheduledPublishAt && scheduleResult === undefined ? (
-              <View style={styles.scheduleStatusRow}>
-                <Text style={styles.scheduleStatusText}>
-                  Programmée pour le {formatScheduleInputValue(playlist.scheduledPublishAt)}
-                </Text>
-                <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
-                  <Text style={styles.clearScheduleText}>Annuler</Text>
-                </TouchableOpacity>
-              </View>
-            ) : scheduleResult !== undefined && scheduleResult !== null ? (
-              <View style={styles.scheduleStatusRow}>
-                <Text style={styles.scheduleStatusSuccess}>
-                  ✓ Programmée pour le {formatScheduleInputValue(scheduleResult)}
-                </Text>
-                <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
-                  <Text style={styles.clearScheduleText}>Annuler</Text>
-                </TouchableOpacity>
-              </View>
-            ) : scheduleResult === null ? (
-              <Text style={styles.helperTextTop}>Aucune publication programmée.</Text>
-            ) : null}
-
-            <Text style={styles.label}>Date et heure (AAAA-MM-JJ HH:MM)</Text>
-            <TextInput
-              style={styles.input}
-              value={scheduleValue}
-              onChangeText={setScheduleValue}
-              placeholder="2026-12-31 18:00"
-              placeholderTextColor="#9ca3af"
-              autoCapitalize="none"
-            />
-            <View style={styles.presetRow}>
-              <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getNextHourInput())}>
-                <Text style={styles.presetChipText}>Dans 1h</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getTomorrowEveningInput())}>
-                <Text style={styles.presetChipText}>Demain 18h</Text>
-              </TouchableOpacity>
-            </View>
+      {/* Videos Header + Filter */}
+      <View style={styles.cardHeaderOnly}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitleNoMargin}>Vidéos ({totalVideos})</Text>
+          {pendingValidationVideos.length > 0 ? (
             <TouchableOpacity
-              style={[styles.secondaryBtn, (scheduling || !scheduleValue.trim()) && styles.disabledBtn]}
-              onPress={() => { void handleSchedule() }}
-              disabled={scheduling || !scheduleValue.trim()}
+              style={[styles.requeueAllBtn, (approvingPlaylist || Boolean(approvingVideoId)) && styles.disabledBtn]}
+              onPress={() => { void handleApprovePlaylist() }}
+              disabled={approvingPlaylist || Boolean(approvingVideoId)}
             >
-              <Text style={styles.secondaryBtnText}>{scheduling ? '…' : 'Programmer'}</Text>
+              <Text style={styles.requeueAllBtnText}>
+                {approvingPlaylist ? 'Envoi…' : `Relancer (${pendingValidationVideos.length})`}
+              </Text>
             </TouchableOpacity>
-            {scheduleError ? <Text style={styles.inlineErrText}>{scheduleError}</Text> : null}
-          </View>
+          ) : null}
+        </View>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.searchInput}
+            value={playlistFilterQ}
+            onChangeText={setPlaylistFilterQ}
+            placeholder="Filtrer dans cette playlist..."
+            placeholderTextColor="#9ca3af"
+            returnKeyType="search"
+            onSubmitEditing={() => setAppliedFilterQ(playlistFilterQ)}
+          />
+          <TouchableOpacity style={styles.searchOkBtn} onPress={() => setAppliedFilterQ(playlistFilterQ)}>
+            <Text style={styles.searchOkText}>Filtrer</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  )
 
-          {/* 5. Partage (quand non privé) */}
-          {visibility !== 'PRIVATE' ? (
-            <View style={styles.card}>
-              <Text style={styles.sectionTitle}>Partage</Text>
+  const listFooter = (
+    <View style={styles.footerSections}>
+      {loadingMore ? (
+        <View style={styles.footerLoader}>
+          <ActivityIndicator size="small" color="#4f46e5" />
+          <Text style={styles.footerLoaderText}>Chargement de la suite…</Text>
+        </View>
+      ) : currentPage < totalPages ? (
+        <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
+          <Text style={styles.loadMoreText}>Charger plus de vidéos ({videos.length}/{totalVideos})</Text>
+        </TouchableOpacity>
+      ) : null}
 
-              {visibility === 'SHARED_USERS' ? (
-                <View>
-                  <Text style={styles.helperTextTop}>Inviter un utilisateur par email</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={shareEmail}
-                    onChangeText={setShareEmail}
-                    placeholder="email@exemple.com"
-                    placeholderTextColor="#9ca3af"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                  />
-                  <View style={styles.chipRow}>
-                    <TouchableOpacity
-                      style={[styles.chip, shareRole === 'VIEWER' && styles.chipActive]}
-                      onPress={() => setShareRole('VIEWER')}
-                    >
-                      <Text style={[styles.chipText, shareRole === 'VIEWER' && styles.chipTextActive]}>Lecteur</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.chip, shareRole === 'EDITOR' && styles.chipActive]}
-                      onPress={() => setShareRole('EDITOR')}
-                    >
-                      <Text style={[styles.chipText, shareRole === 'EDITOR' && styles.chipTextActive]}>Éditeur</Text>
-                    </TouchableOpacity>
+      {/* Import externe dans une playlist existante */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Importer depuis une URL externe</Text>
+        <Text style={styles.helperTextTop}>
+          YouTube, Vimeo ou Dailymotion — import asynchrone par lots avec détection des doublons.
+        </Text>
+        <TextInput
+          style={styles.input}
+          value={editImportUrl}
+          onChangeText={setEditImportUrl}
+          placeholder="https://www.youtube.com/playlist?list=..."
+          placeholderTextColor="#9ca3af"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <TouchableOpacity
+          style={[styles.secondaryBtn, (startingEditImport || !editImportUrl.trim()) && styles.disabledBtn]}
+          onPress={() => { void handleStartEditImport() }}
+          disabled={startingEditImport || !editImportUrl.trim()}
+        >
+          <Text style={styles.secondaryBtnText}>
+            {startingEditImport ? 'Démarrage…' : 'Lancer l’import en arrière-plan'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Ajouter des vidéos */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Ajouter des vidéos</Text>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.searchInput}
+            value={searchQ}
+            onChangeText={setSearchQ}
+            placeholder="Rechercher une vidéo..."
+            placeholderTextColor="#9ca3af"
+            returnKeyType="search"
+            onSubmitEditing={() => { void handleSearchVideos() }}
+          />
+          <TextInput
+            style={styles.searchLangInput}
+            value={searchLang}
+            onChangeText={setSearchLang}
+            placeholder="Langue"
+            placeholderTextColor="#9ca3af"
+            autoCapitalize="none"
+          />
+          <TouchableOpacity
+            style={[styles.searchOkBtn, searching && styles.disabledBtn]}
+            onPress={() => { void handleSearchVideos() }}
+            disabled={searching}
+          >
+            <Text style={styles.searchOkText}>{searching ? '…' : 'OK'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {searchResults.length === 0 && !searching ? (
+          <Text style={styles.emptySectionText}>
+            {searchQ ? 'Aucun résultat.' : 'Lancez une recherche pour trouver des vidéos approuvées.'}
+          </Text>
+        ) : (
+          <View style={styles.videoList}>
+            {searchResults.map(v => {
+              const alreadyAdded = playlistVideoIds.has(v.id)
+              return (
+                <View key={v.id} style={styles.videoRow}>
+                  <View style={styles.videoInfo}>
+                    <Text style={styles.videoTitle} numberOfLines={2}>{v.title}</Text>
+                    <Text style={styles.videoMeta}>
+                      {v.language?.toUpperCase()}
+                      {v.durationSec ? ` · ${formatDuration(v.durationSec)}` : ''}
+                    </Text>
                   </View>
                   <TouchableOpacity
-                    style={[styles.secondaryBtn, (sharing || !shareEmail.trim()) && styles.disabledBtn]}
-                    onPress={() => { void handleShareUser() }}
-                    disabled={sharing || !shareEmail.trim()}
+                    style={[
+                      styles.addSearchBtn,
+                      alreadyAdded && styles.addSearchBtnAdded,
+                      addingVideoId === v.id && styles.disabledBtn,
+                    ]}
+                    onPress={() => { if (!alreadyAdded) void handleAddVideo(v.id) }}
+                    disabled={alreadyAdded || addingVideoId === v.id}
                   >
-                    <Text style={styles.secondaryBtnText}>{sharing ? '…' : 'Inviter'}</Text>
-                  </TouchableOpacity>
-                  {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
-                  {shareResult ? (
-                    <Text style={styles.inlineOkText}>
-                      Accès accordé ({shareResult.role === 'EDITOR' ? 'éditeur' : 'lecteur'}).
+                    <Text style={[styles.addSearchBtnText, alreadyAdded && styles.addSearchBtnTextAdded]}>
+                      {alreadyAdded ? '✓ Ajoutée' : addingVideoId === v.id ? '…' : '+ Ajouter'}
                     </Text>
-                  ) : null}
+                  </TouchableOpacity>
                 </View>
-              ) : null}
+              )
+            })}
+          </View>
+        )}
+      </View>
 
-              {visibility === 'SHARED_LINK' ? (
-                <View>
-                  <Text style={styles.helperTextTop}>Lien de partage public</Text>
-                  {shareLink ? (
-                    <View style={styles.shareLinkWrap}>
-                      <TextInput
-                        style={[styles.input, styles.monoInput]}
-                        value={shareLink}
-                        editable={false}
-                        selectTextOnFocus
-                      />
-                      <TouchableOpacity style={styles.secondaryBtn} onPress={() => { void handleShareNativeLink() }}>
-                        <Text style={styles.secondaryBtnText}>Partager le lien</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      style={[styles.secondaryBtn, generatingLink && styles.disabledBtn]}
-                      onPress={() => { void handleGenerateLink() }}
-                      disabled={generatingLink}
-                    >
-                      <Text style={styles.secondaryBtnText}>{generatingLink ? '…' : 'Générer un lien'}</Text>
-                    </TouchableOpacity>
-                  )}
-                  {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
-                </View>
+      {/* Publication programmée */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Publication programmée</Text>
+        <Text style={styles.helperTextTop}>
+          La playlist passera automatiquement en lien public à la date choisie.
+        </Text>
+
+        {playlist?.scheduledPublishAt && scheduleResult === undefined ? (
+          <View style={styles.scheduleStatusRow}>
+            <Text style={styles.scheduleStatusText}>
+              Programmée pour le {formatScheduleInputValue(playlist.scheduledPublishAt)}
+            </Text>
+            <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
+              <Text style={styles.clearScheduleText}>Annuler</Text>
+            </TouchableOpacity>
+          </View>
+        ) : scheduleResult !== undefined && scheduleResult !== null ? (
+          <View style={styles.scheduleStatusRow}>
+            <Text style={styles.scheduleStatusSuccess}>
+              ✓ Programmée pour le {formatScheduleInputValue(scheduleResult)}
+            </Text>
+            <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
+              <Text style={styles.clearScheduleText}>Annuler</Text>
+            </TouchableOpacity>
+          </View>
+        ) : scheduleResult === null ? (
+          <Text style={styles.helperTextTop}>Aucune publication programmée.</Text>
+        ) : null}
+
+        <Text style={styles.label}>Date et heure (AAAA-MM-JJ HH:MM)</Text>
+        <TextInput
+          style={styles.input}
+          value={scheduleValue}
+          onChangeText={setScheduleValue}
+          placeholder="2026-12-31 18:00"
+          placeholderTextColor="#9ca3af"
+          autoCapitalize="none"
+        />
+        <View style={styles.presetRow}>
+          <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getNextHourInput())}>
+            <Text style={styles.presetChipText}>Dans 1h</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getTomorrowEveningInput())}>
+            <Text style={styles.presetChipText}>Demain 18h</Text>
+          </TouchableOpacity>
+        </View>
+        <TouchableOpacity
+          style={[styles.secondaryBtn, (scheduling || !scheduleValue.trim()) && styles.disabledBtn]}
+          onPress={() => { void handleSchedule() }}
+          disabled={scheduling || !scheduleValue.trim()}
+        >
+          <Text style={styles.secondaryBtnText}>{scheduling ? '…' : 'Programmer'}</Text>
+        </TouchableOpacity>
+        {scheduleError ? <Text style={styles.inlineErrText}>{scheduleError}</Text> : null}
+      </View>
+
+      {/* Partage */}
+      {visibility !== 'PRIVATE' ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Partage</Text>
+
+          {visibility === 'SHARED_USERS' ? (
+            <View>
+              <Text style={styles.helperTextTop}>Inviter un utilisateur par email</Text>
+              <TextInput
+                style={styles.input}
+                value={shareEmail}
+                onChangeText={setShareEmail}
+                placeholder="email@exemple.com"
+                placeholderTextColor="#9ca3af"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <View style={styles.chipRow}>
+                <TouchableOpacity
+                  style={[styles.chip, shareRole === 'VIEWER' && styles.chipActive]}
+                  onPress={() => setShareRole('VIEWER')}
+                >
+                  <Text style={[styles.chipText, shareRole === 'VIEWER' && styles.chipTextActive]}>Lecteur</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chip, shareRole === 'EDITOR' && styles.chipActive]}
+                  onPress={() => setShareRole('EDITOR')}
+                >
+                  <Text style={[styles.chipText, shareRole === 'EDITOR' && styles.chipTextActive]}>Éditeur</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, (sharing || !shareEmail.trim()) && styles.disabledBtn]}
+                onPress={() => { void handleShareUser() }}
+                disabled={sharing || !shareEmail.trim()}
+              >
+                <Text style={styles.secondaryBtnText}>{sharing ? '…' : 'Inviter'}</Text>
+              </TouchableOpacity>
+              {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
+              {shareResult ? (
+                <Text style={styles.inlineOkText}>
+                  Accès accordé ({shareResult.role === 'EDITOR' ? 'éditeur' : 'lecteur'}).
+                </Text>
               ) : null}
             </View>
           ) : null}
 
-          {/* 6. Zone de danger */}
-          <View style={styles.dangerCard}>
-            <Text style={styles.dangerTitle}>⚠️ Zone de danger</Text>
-            <Text style={styles.dangerDesc}>
-              Supprimer cette playlist la retirera définitivement de votre compte et du mode enfant.
-            </Text>
-            <TouchableOpacity
-              style={[styles.deleteBtn, deleting && styles.disabledBtn]}
-              onPress={confirmDelete}
-              disabled={deleting}
-              activeOpacity={0.85}
-            >
-              {deleting
-                ? <ActivityIndicator color="#ffffff" />
-                : <Text style={styles.deleteBtnText}>🗑️ Supprimer définitivement cette playlist</Text>}
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
+          {visibility === 'SHARED_LINK' ? (
+            <View>
+              <Text style={styles.helperTextTop}>Lien de partage public</Text>
+              {shareLink ? (
+                <View style={styles.shareLinkWrap}>
+                  <TextInput
+                    style={[styles.input, styles.monoInput]}
+                    value={shareLink}
+                    editable={false}
+                    selectTextOnFocus
+                  />
+                  <TouchableOpacity style={styles.secondaryBtn} onPress={() => { void handleShareNativeLink() }}>
+                    <Text style={styles.secondaryBtnText}>Partager le lien</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, generatingLink && styles.disabledBtn]}
+                  onPress={() => { void handleGenerateLink() }}
+                  disabled={generatingLink}
+                >
+                  <Text style={styles.secondaryBtnText}>{generatingLink ? '…' : 'Générer un lien'}</Text>
+                </TouchableOpacity>
+              )}
+              {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Zone de danger */}
+      <View style={styles.dangerCard}>
+        <Text style={styles.dangerTitle}>⚠️ Zone de danger</Text>
+        <Text style={styles.dangerDesc}>
+          Supprimer cette playlist la retirera définitivement de votre compte et du mode enfant.
+        </Text>
+        <TouchableOpacity
+          style={[styles.deleteBtn, deleting && styles.disabledBtn]}
+          onPress={confirmDelete}
+          disabled={deleting}
+          activeOpacity={0.85}
+        >
+          {deleting
+            ? <ActivityIndicator color="#ffffff" />
+            : <Text style={styles.deleteBtnText}>🗑️ Supprimer définitivement cette playlist</Text>}
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.kav}>
+        <FlatList
+          data={videos}
+          keyExtractor={pv => pv.video.id}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={listHeader}
+          ListFooterComponent={listFooter}
+          ListEmptyComponent={
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptySectionText}>
+                {appliedFilterQ
+                  ? 'Aucune vidéo ne correspond à ce filtre.'
+                  : 'Aucune vidéo — recherchez ci-dessous pour en ajouter.'}
+              </Text>
+            </View>
+          }
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          renderItem={({ item: pv, index }) => (
+            <View style={styles.videoRowContainer}>
+              <PlaylistVideoRow
+                pv={pv}
+                index={index}
+                totalCount={videos.length}
+                isEditingTitle={editingVideoId === pv.video.id}
+                editedTitle={editedVideoTitle}
+                removing={removingVideoId === pv.video.id}
+                approving={approvingVideoId === pv.video.id}
+                approvingAny={Boolean(approvingVideoId) || approvingPlaylist}
+                onChangeEditedTitle={setEditedVideoTitle}
+                onStartEditTitle={(vid, t) => {
+                  setEditingVideoId(vid)
+                  setEditedVideoTitle(t)
+                }}
+                onCancelEditTitle={() => setEditingVideoId(null)}
+                onSaveTitle={vid => { void handleSaveVideoTitle(vid) }}
+                onApproveVideo={vid => { void handleApproveVideo(vid) }}
+                onMoveVideo={(vid, dir) => { void moveVideo(vid, dir) }}
+                onRemoveVideo={vid => { void handleRemoveVideo(vid) }}
+              />
+            </View>
+          )}
+        />
       </KeyboardAvoidingView>
 
-      {/* Category selector modal (Edit mode) */}
       <Modal visible={showCategoryModal} transparent animationType="slide" onRequestClose={() => setShowCategoryModal(false)}>
         <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setShowCategoryModal(false)} />
         <View style={styles.modalSheet}>
@@ -1227,7 +1550,6 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         </View>
       </Modal>
 
-      {/* Language selector modal (Edit mode) */}
       <Modal visible={showLanguageModal} transparent animationType="slide" onRequestClose={() => setShowLanguageModal(false)}>
         <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setShowLanguageModal(false)} />
         <View style={styles.modalSheet}>
@@ -1263,8 +1585,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#f8fafc' },
   kav: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' },
-  scroll: { padding: 16, paddingBottom: 36, gap: 16 },
-  pageHeader: { gap: 4 },
+  scroll: { padding: 16, paddingBottom: 36 },
+  headerSections: { gap: 14, marginBottom: 4 },
+  footerSections: { gap: 14, marginTop: 14 },
+  pageHeader: { gap: 4, marginBottom: 12 },
   pageTitle: { fontSize: 22, fontWeight: '800', color: '#0f172a' },
   pageSubtitle: { fontSize: 13, color: '#64748b', lineHeight: 18 },
   editHeaderCard: {
@@ -1315,6 +1639,103 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
+  cardHeaderOnly: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: '#e2e8f0',
+  },
+  emptyCard: {
+    backgroundColor: '#ffffff',
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderColor: '#e2e8f0',
+  },
+  videoRowContainer: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  collapseHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  collapseChevron: { fontSize: 12, color: '#64748b', fontWeight: '700' },
+  collapseBody: { marginTop: 14 },
+  importProgressCard: {
+    backgroundColor: '#eef2ff',
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    borderRadius: 16,
+    padding: 14,
+    gap: 8,
+  },
+  importProgressHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  importProgressTitle: { fontSize: 14, fontWeight: '800', color: '#312e81' },
+  importPercentText: { fontSize: 14, fontWeight: '800', color: '#4338ca' },
+  progressTrack: {
+    height: 8,
+    backgroundColor: '#e0e7ff',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#4f46e5',
+    borderRadius: 4,
+  },
+  importStatsText: { fontSize: 12, color: '#3730a3', fontWeight: '600' },
+  importActionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  importCtrlBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+  },
+  importCtrlBtnText: { fontSize: 12, fontWeight: '700', color: '#3730a3' },
+  importCtrlBtnPrimary: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#4f46e5',
+  },
+  importCtrlBtnPrimaryText: { fontSize: 12, fontWeight: '700', color: '#ffffff' },
+  importCtrlBtnDanger: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  importCtrlBtnDangerText: { fontSize: 12, fontWeight: '700', color: '#dc2626' },
+  importErrorsBox: {
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    gap: 4,
+  },
+  importErrorRow: { fontSize: 11, color: '#b91c1c' },
+  footerLoader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12 },
+  footerLoaderText: { fontSize: 12, color: '#64748b' },
+  loadMoreBtn: {
+    backgroundColor: '#eef2ff',
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  loadMoreText: { fontSize: 13, fontWeight: '700', color: '#4338ca' },
   sectionTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 14 },
   sectionTitleNoMargin: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
   sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8 },
@@ -1323,7 +1744,6 @@ const styles = StyleSheet.create({
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 },
   labelHintRight: { fontSize: 11, fontWeight: '600', color: '#4f46e5' },
   optionalTag: { fontWeight: '400', color: '#94a3b8' },
-  helperText: { fontSize: 12, color: '#64748b', marginTop: -8, marginBottom: 14 },
   helperTextTop: { fontSize: 12, color: '#64748b', marginBottom: 10 },
   input: {
     height: 44,
@@ -1349,10 +1769,7 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
     backgroundColor: '#ffffff',
   },
-  categoryCardActive: {
-    borderColor: '#4f46e5',
-    backgroundColor: '#eef2ff',
-  },
+  categoryCardActive: { borderColor: '#4f46e5', backgroundColor: '#eef2ff' },
   categoryEmoji: { fontSize: 22, marginTop: 1 },
   categoryInfo: { flex: 1 },
   categoryLabel: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
@@ -1397,10 +1814,7 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
     backgroundColor: '#ffffff',
   },
-  visibilityCardActive: {
-    borderColor: '#4f46e5',
-    backgroundColor: '#eef2ff',
-  },
+  visibilityCardActive: { borderColor: '#4f46e5', backgroundColor: '#eef2ff' },
   radioOuter: {
     width: 18,
     height: 18,
@@ -1427,10 +1841,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
   },
-  importCheckBoxCardActive: {
-    borderColor: '#4f46e5',
-    backgroundColor: '#eef2ff',
-  },
+  importCheckBoxCardActive: { borderColor: '#4f46e5', backgroundColor: '#eef2ff' },
   checkboxBox: {
     width: 20,
     height: 20,
@@ -1493,7 +1904,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
   },
-  videoPos: { width: 22, textAlign: 'center', fontSize: 12, fontWeight: '700', color: '#64748b' },
+  videoPos: { width: 28, textAlign: 'center', fontSize: 11, fontWeight: '700', color: '#64748b' },
+  videoThumb: { width: 52, height: 36, borderRadius: 6, backgroundColor: '#e2e8f0' },
+  videoThumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  videoThumbEmoji: { fontSize: 14 },
   videoInfo: { flex: 1 },
   videoTitle: { fontSize: 13, fontWeight: '600', color: '#0f172a' },
   videoMeta: { fontSize: 11, color: '#94a3b8', marginTop: 2 },
@@ -1602,9 +2016,10 @@ const styles = StyleSheet.create({
     padding: 18,
     borderWidth: 1,
     borderColor: '#fecaca',
+    gap: 10,
   },
-  dangerTitle: { fontSize: 14, fontWeight: '800', color: '#991b1b', marginBottom: 4 },
-  dangerDesc: { fontSize: 12, color: '#b91c1c', marginBottom: 12 },
+  dangerTitle: { fontSize: 14, fontWeight: '800', color: '#991b1b' },
+  dangerDesc: { fontSize: 12, color: '#b91c1c', lineHeight: 17 },
   deleteBtn: {
     height: 44,
     backgroundColor: '#dc2626',
@@ -1613,39 +2028,37 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deleteBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  errorBox: { backgroundColor: '#fef2f2', borderRadius: 12, padding: 12 },
+  errorText: { color: '#b91c1c', fontSize: 13 },
   disabledBtn: { opacity: 0.55 },
-  errorBox: { backgroundColor: '#fef2f2', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#fecaca' },
-  errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)' },
   modalSheet: {
     backgroundColor: '#ffffff',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 28,
+    padding: 20,
     maxHeight: '65%',
   },
   modalHandle: {
     width: 40,
     height: 4,
-    backgroundColor: '#e2e8f0',
     borderRadius: 2,
+    backgroundColor: '#cbd5e1',
     alignSelf: 'center',
-    marginTop: 10,
     marginBottom: 14,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
-  modalList: { maxHeight: 360 },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
+  modalList: { marginBottom: 12 },
   modalOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 10,
   },
   modalOptionActive: { backgroundColor: '#eef2ff' },
-  modalOptionText: { fontSize: 15, color: '#1e293b', fontWeight: '500' },
-  modalOptionTextActive: { color: '#4338ca', fontWeight: '700' },
-  modalCheck: { fontSize: 15, fontWeight: '800', color: '#4338ca' },
+  modalOptionText: { fontSize: 14, fontWeight: '600', color: '#334155' },
+  modalOptionTextActive: { color: '#312e81', fontWeight: '700' },
+  modalCheck: { fontSize: 15, fontWeight: '800', color: '#4f46e5' },
 })

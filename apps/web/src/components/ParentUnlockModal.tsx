@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import Link from 'next/link'
+import { useLocale } from 'next-intl'
 
 interface Props {
   onSubmit: (password: string) => Promise<void>
@@ -8,6 +10,7 @@ interface Props {
 }
 
 export function ParentUnlockModal({ onSubmit, onClose }: Props) {
+  const locale = useLocale()
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -83,12 +86,12 @@ export function ParentUnlockModal({ onSubmit, onClose }: Props) {
           </button>
         </form>
         <div className="mt-4 flex flex-col gap-2 text-center">
-          <a
-            href="/fr/auth/login"
+          <Link
+            href={`/${locale}/auth/login`}
             className="text-xs text-[#1c90d8] hover:underline font-semibold"
           >
             Se reconnecter avec ses identifiants
-          </a>
+          </Link>
           <button
             type="button"
             disabled={loading}

@@ -72,7 +72,36 @@ describe('ModerationService', () => {
       expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.approve' }))
     })
 
-    it('does not fail the review when email delivery is unavailable', async () => {
+    it('does not send email on approval (temporarily disabled) while keeping in-app notification', async () => {
+      prisma.video.findUnique.mockResolvedValue({
+        ...pendingVideo,
+        submittedById: 'submitter-1',
+      })
+      prisma.video.updateMany.mockResolvedValue({ count: 1 })
+      prisma.user.findUnique.mockResolvedValue({
+        email: 'parent@example.test',
+        locale: 'fr',
+      })
+
+      const result = await service.reviewVideo(ACTOR.id, ACTOR.role, 'v1', {
+        action: ReviewAction.APPROVE,
+      })
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(email.sendVideoReviewEmail).not.toHaveBeenCalled()
+      expect(prisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'submitter-1',
+            type: 'VIDEO_APPROVED',
+          }),
+        }),
+      )
+      expect(result.validationStatus).toBe('APPROVED')
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.approve' }))
+    })
+
+    it('does not fail the review when rejection email delivery is unavailable', async () => {
       prisma.video.findUnique.mockResolvedValue({
         ...pendingVideo,
         submittedById: 'submitter-1',
@@ -86,7 +115,8 @@ describe('ModerationService', () => {
       const loggerError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
       const result = await service.reviewVideo(ACTOR.id, ACTOR.role, 'v1', {
-        action: ReviewAction.APPROVE,
+        action: ReviewAction.REJECT,
+        reason: 'Contenu inapproprié',
       })
       await new Promise(resolve => setImmediate(resolve))
 
@@ -95,8 +125,8 @@ describe('ModerationService', () => {
         expect.anything(),
       )
       loggerError.mockRestore()
-      expect(result.validationStatus).toBe('APPROVED')
-      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.approve' }))
+      expect(result.validationStatus).toBe('REJECTED')
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.reject' }))
     })
 
     it('rejette une vidéo avec une raison obligatoire', async () => {

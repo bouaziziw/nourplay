@@ -1,5 +1,5 @@
-// Empêche le rejet des certificats auto-signés par les antivirus ou proxies locaux
-if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === undefined) {
+// Empêche le rejet des certificats auto-signés uniquement en développement local
+if (process.env.NODE_ENV !== 'production' && process.env.NODE_TLS_REJECT_UNAUTHORIZED === undefined) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 }
 

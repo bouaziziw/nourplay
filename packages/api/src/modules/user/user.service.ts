@@ -5,14 +5,21 @@ import {
   BadRequestException,
   ForbiddenException,
   ConflictException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Optional,
   OnModuleInit,
 } from '@nestjs/common'
 import * as argon2 from 'argon2'
+import type { Redis } from 'ioredis'
 import type { Prisma } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
+import { REDIS_CLIENT } from '../../common/bull/bull.module'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
+import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -34,6 +41,11 @@ const BASE_PIN_SELECT = {
 const PIN_SELECT = {
   ...BASE_PIN_SELECT,
   isViewingBlocked: true,
+  searchDisabled: true,
+  bedtimeStart: true,
+  bedtimeEnd: true,
+  breakIntervalMin: true,
+  breakDurationMin: true,
 }
 
 @Injectable()
@@ -43,6 +55,8 @@ export class UserService implements OnModuleInit {
     private readonly subscriptionService: SubscriptionService,
     private readonly emailService: EmailService,
     private readonly notificationService: NotificationService,
+    @Optional() private readonly tvCastGateway?: TvCastGateway,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
   async onModuleInit() {
@@ -273,6 +287,11 @@ export class UserService implements OnModuleInit {
         pinHash,
         dailyLimitMin: dto.dailyLimitMin,
         sessionLimitMin: dto.sessionLimitMin,
+        ...(dto.searchDisabled !== undefined && { searchDisabled: dto.searchDisabled }),
+        ...(dto.bedtimeStart !== undefined && { bedtimeStart: dto.bedtimeStart }),
+        ...(dto.bedtimeEnd !== undefined && { bedtimeEnd: dto.bedtimeEnd }),
+        ...(dto.breakIntervalMin !== undefined && { breakIntervalMin: dto.breakIntervalMin }),
+        ...(dto.breakDurationMin !== undefined && { breakDurationMin: dto.breakDurationMin }),
       },
       select: PIN_SELECT,
     })
@@ -302,7 +321,7 @@ export class UserService implements OnModuleInit {
 
   async updateProfile(userId: string, profileId: string, dto: UpdateProfileDto) {
     await this.assertProfileOwner(userId, profileId)
-    return this.prisma.childProfile.update({
+    const updated = await this.prisma.childProfile.update({
       where: { id: profileId },
       data: {
         ...(dto.displayName && { displayName: dto.displayName }),
@@ -311,9 +330,22 @@ export class UserService implements OnModuleInit {
         ...(dto.sessionLimitMin !== undefined && { sessionLimitMin: dto.sessionLimitMin }),
         ...(dto.viewingSchedule !== undefined && { viewingSchedule: dto.viewingSchedule }),
         ...('avatarKey' in dto && { avatarKey: dto.avatarKey }),
+        ...(dto.searchDisabled !== undefined && { searchDisabled: dto.searchDisabled }),
+        ...(dto.bedtimeStart !== undefined && { bedtimeStart: dto.bedtimeStart }),
+        ...(dto.bedtimeEnd !== undefined && { bedtimeEnd: dto.bedtimeEnd }),
+        ...(dto.breakIntervalMin !== undefined && { breakIntervalMin: dto.breakIntervalMin }),
+        ...(dto.breakDurationMin !== undefined && { breakDurationMin: dto.breakDurationMin }),
       },
       select: PIN_SELECT,
     })
+    if (dto.dailyLimitMin !== undefined || dto.sessionLimitMin !== undefined) {
+      this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, {
+        type: 'LIMIT_UPDATED',
+        dailyLimitMin: updated.dailyLimitMin,
+        sessionLimitMin: updated.sessionLimitMin,
+      })
+    }
+    return updated
   }
 
   async deleteProfile(userId: string, profileId: string) {
@@ -326,11 +358,30 @@ export class UserService implements OnModuleInit {
 
   async setViewingBlocked(userId: string, profileId: string, blocked: boolean) {
     await this.assertProfileOwner(userId, profileId)
-    return this.prisma.childProfile.update({
+    const updated = await this.prisma.childProfile.update({
       where: { id: profileId },
       data: { isViewingBlocked: blocked },
       select: PIN_SELECT,
     })
+    this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, {
+      type: blocked ? 'BLOCK' : 'UNBLOCK',
+      reason: blocked ? 'Le visionnage a été bloqué à distance par un parent.' : undefined,
+    })
+    return updated
+  }
+
+  async remoteStopChildSession(userId: string, profileId: string, reason?: string) {
+    await this.assertProfileOwner(userId, profileId)
+    const updated = await this.prisma.childProfile.update({
+      where: { id: profileId },
+      data: { isViewingBlocked: true },
+      select: PIN_SELECT,
+    })
+    this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, {
+      type: 'STOP',
+      reason: reason || 'Session arrêtée à distance par un parent.',
+    })
+    return updated
   }
 
   async reactivateProfile(userId: string, profileId: string) {
@@ -345,11 +396,13 @@ export class UserService implements OnModuleInit {
       },
     })
 
-    return this.prisma.childProfile.update({
+    const updated = await this.prisma.childProfile.update({
       where: { id: profileId },
       data: { isViewingBlocked: false },
       select: PIN_SELECT,
     })
+    this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, { type: 'UNBLOCK' })
+    return updated
   }
 
   async addProfileWatchTime(userId: string, profileId: string, additionalMinutes: number) {
@@ -373,16 +426,22 @@ export class UserService implements OnModuleInit {
       data.dailyLimitMin = additionalMinutes
     }
 
-    return this.prisma.childProfile.update({
+    const updated = await this.prisma.childProfile.update({
       where: { id: profileId },
       data,
       select: PIN_SELECT,
     })
+    this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, {
+      type: 'LIMIT_UPDATED',
+      dailyLimitMin: updated.dailyLimitMin,
+      sessionLimitMin: updated.sessionLimitMin,
+    })
+    return updated
   }
 
   async disableProfileTimer(userId: string, profileId: string) {
     await this.assertProfileOwner(userId, profileId)
-    return this.prisma.childProfile.update({
+    const updated = await this.prisma.childProfile.update({
       where: { id: profileId },
       data: {
         dailyLimitMin: null,
@@ -391,17 +450,68 @@ export class UserService implements OnModuleInit {
       },
       select: PIN_SELECT,
     })
+    this.tvCastGateway?.emitChildRemoteCommand(userId, profileId, {
+      type: 'LIMIT_UPDATED',
+      dailyLimitMin: null,
+      sessionLimitMin: null,
+    })
+    return updated
   }
 
-  async verifyPin(userId: string, profileId: string, pin: string): Promise<boolean> {
+  async verifyPin(userId: string, profileId: string, pin: string, deviceInfo?: { deviceType?: string; deviceName?: string }): Promise<boolean> {
+    const lockKey = `pin_lock:${profileId}`
+    const failKey = `pin_fail:${profileId}`
+    if (this.redis) {
+      const locked = await this.redis.get(lockKey).catch(() => null)
+      if (locked) {
+        throw new HttpException('Trop de tentatives de code PIN. Réessayez dans 15 minutes.', HttpStatus.TOO_MANY_REQUESTS)
+      }
+    }
+
     const profile = await this.prisma.childProfile.findFirst({
       where: { id: profileId, userId, deletedAt: null },
-      select: { pinHash: true },
+      select: { pinHash: true, displayName: true },
     })
     if (!profile) throw new NotFoundException('Profil introuvable')
 
     const valid = await argon2.verify(profile.pinHash, pin)
-    if (!valid) throw new UnauthorizedException('PIN incorrect')
+    if (!valid) {
+      if (this.redis) {
+        try {
+          const failsRaw = await this.redis.get(failKey)
+          const fails = (failsRaw ? Number(failsRaw) : 0) + 1
+          await this.redis.setex(failKey, 900, String(fails))
+          if (fails >= 5) await this.redis.setex(lockKey, 900, '1')
+        } catch {}
+      }
+      throw new UnauthorizedException('PIN incorrect')
+    }
+
+    if (this.redis) {
+      await this.redis.del(failKey, lockKey).catch(() => {})
+    }
+
+    if (this.prisma.childActivityEvent?.create) {
+      void this.prisma.childActivityEvent.create({
+        data: {
+          userId,
+          profileId,
+          actionType: 'LOGIN',
+          deviceType: deviceInfo?.deviceType,
+          deviceName: deviceInfo?.deviceName,
+        },
+      }).catch(() => {})
+    }
+
+    if (this.notificationService?.notifyParentEvent) {
+      void this.notificationService.notifyParentEvent(userId, 'CHILD_LOGIN', {
+        profileId,
+        profileName: profile.displayName,
+        deviceType: deviceInfo?.deviceType,
+        deviceName: deviceInfo?.deviceName,
+      }).catch(() => {})
+    }
+
     return true
   }
 
@@ -426,7 +536,7 @@ export class UserService implements OnModuleInit {
       where: { profileId },
       include: {
         video: {
-          select: { id: true, title: true, thumbnailUrl: true, durationSec: true, embedUrl: true },
+          select: { id: true, title: true, channelName: true, thumbnailUrl: true, durationSec: true, embedUrl: true },
         },
       },
       orderBy: { watchedAt: 'desc' },
@@ -443,11 +553,20 @@ export class UserService implements OnModuleInit {
     const [profile, video] = await Promise.all([
       this.prisma.childProfile.findFirst({
         where: { id: profileId, userId, deletedAt: null },
-        select: { id: true, displayName: true, dailyLimitMin: true, userId: true, viewingSchedule: true, isViewingBlocked: true },
+        select: {
+          id: true,
+          displayName: true,
+          dailyLimitMin: true,
+          userId: true,
+          viewingSchedule: true,
+          isViewingBlocked: true,
+          bedtimeStart: true,
+          bedtimeEnd: true,
+        },
       }),
       this.prisma.video.findUnique({
         where: { id: dto.videoId },
-        select: { id: true, validationStatus: true },
+        select: { id: true, title: true, channelName: true, validationStatus: true },
       }),
     ])
 
@@ -459,6 +578,9 @@ export class UserService implements OnModuleInit {
     if (!this.isWithinSchedule(profile.viewingSchedule as Record<string, string[]> | null)) {
       throw new ForbiddenException('Visionnage non autorisé en dehors des plages horaires configurées')
     }
+    if (!this.isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd)) {
+      throw new ForbiddenException('Mode coucher actif : le visionnage est suspendu pendant l’heure du coucher')
+    }
 
     const entry = await this.prisma.watchHistory.create({
       data: {
@@ -466,8 +588,37 @@ export class UserService implements OnModuleInit {
         videoId: dto.videoId,
         durationWatchedSec: dto.durationWatchedSec,
         completed: dto.completed,
+        ...(dto.deviceType !== undefined && { deviceType: dto.deviceType }),
+        ...(dto.deviceName !== undefined && { deviceName: dto.deviceName }),
+        ...(dto.actionType !== undefined && { actionType: dto.actionType }),
+        ...(dto.metadata !== undefined && { metadata: dto.metadata as Prisma.InputJsonValue }),
       },
     })
+
+    if (this.prisma.childActivityEvent?.create) {
+      void this.prisma.childActivityEvent.create({
+        data: {
+          userId,
+          profileId,
+          videoId: dto.videoId,
+          actionType: dto.actionType ?? 'WATCH',
+          deviceType: dto.deviceType,
+          deviceName: dto.deviceName,
+          details: { durationWatchedSec: dto.durationWatchedSec, completed: dto.completed } as Prisma.InputJsonValue,
+        },
+      }).catch(() => {})
+    }
+
+    if (this.notificationService?.notifyParentEvent) {
+      void this.notificationService.notifyParentEvent(userId, 'VIDEO_WATCHED', {
+        profileId,
+        profileName: profile.displayName,
+        videoId: dto.videoId,
+        videoTitle: video.title,
+        channelName: video.channelName,
+        durationWatchedSec: dto.durationWatchedSec,
+      }).catch(() => {})
+    }
 
     if (profile.dailyLimitMin) {
       this.checkScreenTimeLimit(
@@ -488,6 +639,319 @@ export class UserService implements OnModuleInit {
     ).catch(() => {})
 
     return entry
+  }
+
+  async recordActivityEvent(
+    userId: string,
+    profileId: string,
+    dto: {
+      actionType: string
+      videoId?: string
+      deviceType?: string
+      deviceName?: string
+      details?: Record<string, unknown>
+    },
+  ) {
+    const profile = await this.prisma.childProfile.findFirst({
+      where: { id: profileId, userId, deletedAt: null },
+      select: { id: true, displayName: true },
+    })
+    if (!profile) throw new NotFoundException('Profil introuvable')
+
+    const event = this.prisma.childActivityEvent?.create
+      ? await this.prisma.childActivityEvent.create({
+          data: {
+            userId,
+            profileId,
+            videoId: dto.videoId,
+            actionType: dto.actionType,
+            deviceType: dto.deviceType,
+            deviceName: dto.deviceName,
+            details: dto.details as Prisma.InputJsonValue | undefined,
+          },
+        })
+      : { id: 'logged', actionType: dto.actionType }
+
+    if (dto.actionType === 'BLOCKED_ATTEMPT' && this.notificationService?.notifyParentEvent) {
+      void this.notificationService.notifyParentEvent(userId, 'BLOCKED_CONTENT_ATTEMPT', {
+        profileId,
+        profileName: profile.displayName,
+        videoId: dto.videoId,
+        reason: typeof dto.details?.reason === 'string' ? dto.details.reason : 'Contenu restreint',
+      }).catch(() => {})
+    } else if (dto.actionType === 'LOGIN' && this.notificationService?.notifyParentEvent) {
+      void this.notificationService.notifyParentEvent(userId, 'CHILD_LOGIN', {
+        profileId,
+        profileName: profile.displayName,
+        deviceType: dto.deviceType,
+        deviceName: dto.deviceName,
+      }).catch(() => {})
+    }
+
+    return event
+  }
+
+  async getParentHistory(
+    userId: string,
+    filters: {
+      profileId?: string
+      from?: string
+      to?: string
+      category?: string
+      q?: string
+      actionType?: string
+      page?: number
+      limit?: number
+    },
+  ) {
+    const page = Math.max(filters.page ?? 1, 1)
+    const limit = Math.min(Math.max(filters.limit ?? 30, 1), 100)
+    const skip = (page - 1) * limit
+
+    const watchedAtFilter: Prisma.DateTimeFilter = {}
+    if (filters.from) watchedAtFilter.gte = new Date(filters.from)
+    if (filters.to) watchedAtFilter.lte = new Date(filters.to)
+
+    const videoWhere: Prisma.VideoWhereInput = {}
+    if (filters.q?.trim()) {
+      const q = filters.q.trim()
+      videoWhere.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { channelName: { contains: q, mode: 'insensitive' } },
+      ]
+    }
+    if (filters.category?.trim()) {
+      videoWhere.tags = {
+        some: {
+          tag: { name: { contains: filters.category.trim(), mode: 'insensitive' } },
+        },
+      }
+    }
+
+    const where: Prisma.WatchHistoryWhereInput = {
+      profile: {
+        userId,
+        deletedAt: null,
+        ...(filters.profileId ? { id: filters.profileId } : {}),
+      },
+      ...(Object.keys(watchedAtFilter).length > 0 ? { watchedAt: watchedAtFilter } : {}),
+      ...(filters.actionType && filters.actionType !== 'ALL' ? { actionType: filters.actionType } : {}),
+      ...(Object.keys(videoWhere).length > 0 ? { video: videoWhere } : {}),
+    }
+
+    const [items, total, activityEvents] = await Promise.all([
+      this.prisma.watchHistory.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { watchedAt: 'desc' },
+        include: {
+          profile: { select: { id: true, displayName: true, ageGroup: true } },
+          video: {
+            select: {
+              id: true,
+              title: true,
+              channelName: true,
+              thumbnailUrl: true,
+              durationSec: true,
+              embedUrl: true,
+              tags: { select: { tag: { select: { id: true, name: true } } } },
+            },
+          },
+        },
+      }),
+      this.prisma.watchHistory.count({ where }),
+      this.prisma.childActivityEvent?.findMany
+        ? this.prisma.childActivityEvent.findMany({
+            where: {
+              userId,
+              ...(filters.profileId ? { profileId: filters.profileId } : {}),
+              ...(filters.actionType && filters.actionType !== 'ALL' ? { actionType: filters.actionType } : {}),
+              ...(Object.keys(watchedAtFilter).length > 0 ? { occurredAt: watchedAtFilter } : {}),
+            },
+            orderBy: { occurredAt: 'desc' },
+            take: 30,
+            include: {
+              profile: { select: { id: true, displayName: true } },
+              video: { select: { id: true, title: true, channelName: true, thumbnailUrl: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ])
+
+    return {
+      items,
+      activityEvents,
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    }
+  }
+
+  async getParentHistoryStats(userId: string, options: { profileId?: string; days?: number }) {
+    const days = Math.min(Math.max(options.days ?? 7, 1), 90)
+    const now = new Date()
+    const startDate = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000)
+    startDate.setHours(0, 0, 0, 0)
+
+    const whereBase: Prisma.WatchHistoryWhereInput = {
+      watchedAt: { gte: startDate },
+      profile: {
+        userId,
+        deletedAt: null,
+        ...(options.profileId ? { id: options.profileId } : {}),
+      },
+    }
+
+    const [rows, topGrouped, byProfile] = await Promise.all([
+      this.prisma.watchHistory.findMany({
+        where: whereBase,
+        select: { watchedAt: true, durationWatchedSec: true, profileId: true },
+      }),
+      this.prisma.watchHistory.groupBy({
+        by: ['videoId'],
+        where: whereBase,
+        _count: { id: true },
+        _sum: { durationWatchedSec: true },
+        orderBy: { _sum: { durationWatchedSec: 'desc' } },
+        take: 10,
+      }),
+      this.prisma.watchHistory.groupBy({
+        by: ['profileId'],
+        where: whereBase,
+        _count: { id: true },
+        _sum: { durationWatchedSec: true },
+      }),
+    ])
+
+    const dateKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const dayMap = new Map<string, number>()
+    for (let i = days - 1; i >= 0; i--) {
+      dayMap.set(dateKey(new Date(now.getTime() - i * 24 * 60 * 60 * 1000)), 0)
+    }
+    let totalWatchedSec = 0
+    for (const r of rows) {
+      totalWatchedSec += r.durationWatchedSec
+      const k = dateKey(new Date(r.watchedAt))
+      if (dayMap.has(k)) dayMap.set(k, (dayMap.get(k) ?? 0) + r.durationWatchedSec)
+    }
+
+    const videoIds = topGrouped.map(g => g.videoId)
+    const profileIds = byProfile.map(p => p.profileId)
+    const [videos, profiles] = await Promise.all([
+      videoIds.length > 0
+        ? this.prisma.video.findMany({
+            where: { id: { in: videoIds } },
+            select: { id: true, title: true, channelName: true, thumbnailUrl: true, durationSec: true },
+          })
+        : Promise.resolve([]),
+      profileIds.length > 0
+        ? this.prisma.childProfile.findMany({
+            where: { id: { in: profileIds } },
+            select: { id: true, displayName: true, ageGroup: true },
+          })
+        : Promise.resolve([]),
+    ])
+
+    const videoMap = new Map(videos.map(v => [v.id, v]))
+    const profileMap = new Map(profiles.map(p => [p.id, p]))
+
+    return {
+      days,
+      totalWatchedSec,
+      totalViews: rows.length,
+      watchTimeByDay: Array.from(dayMap.entries()).map(([date, watchedSec]) => ({ date, watchedSec })),
+      byProfile: byProfile.map(p => ({
+        profile: profileMap.get(p.profileId) ?? { id: p.profileId, displayName: 'Profil' },
+        views: p._count.id,
+        watchedSec: p._sum.durationWatchedSec ?? 0,
+      })),
+      topVideos: topGrouped
+        .map(g => ({
+          video: videoMap.get(g.videoId) ?? null,
+          watchCount: g._count.id,
+          totalWatchedSec: g._sum.durationWatchedSec ?? 0,
+        }))
+        .filter(item => item.video !== null),
+    }
+  }
+
+  async exportParentHistory(
+    userId: string,
+    filters: { profileId?: string; from?: string; to?: string; category?: string; q?: string; actionType?: string },
+    format: 'csv' | 'json' = 'csv',
+  ) {
+    const data = await this.getParentHistory(userId, { ...filters, page: 1, limit: 100 })
+    if (format === 'json') {
+      return JSON.stringify(data.items, null, 2)
+    }
+    const header = 'Date,Enfant,Titre,Chaîne,Action,Appareil,"Durée regardée (sec)",Terminée'
+    const lines = data.items.map(r => {
+      const date = r.watchedAt.toISOString().replace('T', ' ').slice(0, 19)
+      const child = this.csvEscape(r.profile.displayName)
+      const title = this.csvEscape(r.video.title)
+      const channel = this.csvEscape(r.video.channelName ?? '')
+      const action = this.csvEscape(r.actionType)
+      const device = this.csvEscape([r.deviceType, r.deviceName].filter(Boolean).join(' / '))
+      const completed = r.completed ? 'Oui' : 'Non'
+      return `${date},${child},${title},${channel},${action},${device},${r.durationWatchedSec},${completed}`
+    })
+    return '﻿' + header + '\n' + lines.join('\n')
+  }
+
+  // ── Gestion de classe (Enseignants) ──────────────────────────
+
+  async listClassrooms(userId: string) {
+    return this.prisma.classroom.findMany({
+      where: { teacherId: userId },
+      include: {
+        members: {
+          include: {
+            profile: { select: { id: true, displayName: true, ageGroup: true, isViewingBlocked: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+  }
+
+  async createClassroom(userId: string, dto: { name: string; description?: string; ageGroup?: string }) {
+    return this.prisma.classroom.create({
+      data: {
+        teacherId: userId,
+        name: dto.name.trim(),
+        description: dto.description?.trim(),
+        ...(dto.ageGroup ? { ageGroup: dto.ageGroup as never } : {}),
+      },
+      include: { members: true },
+    })
+  }
+
+  async addClassroomMember(userId: string, classroomId: string, profileId: string) {
+    const [classroom] = await Promise.all([
+      this.prisma.classroom.findFirst({ where: { id: classroomId, teacherId: userId } }),
+      this.assertProfileOwner(userId, profileId),
+    ])
+    if (!classroom) throw new NotFoundException('Classe introuvable')
+    return this.prisma.classroomMember.upsert({
+      where: { classroomId_profileId: { classroomId, profileId } },
+      create: { classroomId, profileId },
+      update: {},
+    })
+  }
+
+  async removeClassroomMember(userId: string, classroomId: string, profileId: string) {
+    const classroom = await this.prisma.classroom.findFirst({ where: { id: classroomId, teacherId: userId } })
+    if (!classroom) throw new NotFoundException('Classe introuvable')
+    await this.prisma.classroomMember.deleteMany({ where: { classroomId, profileId } })
+  }
+
+  async deleteClassroom(userId: string, classroomId: string) {
+    const classroom = await this.prisma.classroom.findFirst({ where: { id: classroomId, teacherId: userId } })
+    if (!classroom) throw new NotFoundException('Classe introuvable')
+    await this.prisma.classroom.delete({ where: { id: classroomId } })
   }
 
   private async checkScreenTimeLimit(
@@ -512,7 +976,14 @@ export class UserService implements OnModuleInit {
     if (prevSec < limitSec && totalSec >= limitSec) {
       const watchedMin = Math.round(totalSec / 60)
 
-      if (this.notificationService) {
+      if (this.notificationService?.notifyParentEvent) {
+        void this.notificationService.notifyParentEvent(userId, 'SCREEN_TIME_EXCEEDED', {
+          profileId,
+          profileName,
+          limitMin,
+          watchedMin,
+        })
+      } else if (this.notificationService) {
         void this.notificationService.create({
           userId,
           type: 'SCREEN_TIME_ALERT',
@@ -1019,6 +1490,18 @@ export class UserService implements OnModuleInit {
       select: { id: true, status: true, requestedAt: true, resolvedAt: true },
     })
     return { status: req?.status ?? null, requestId: req?.id ?? null, requestedAt: req?.requestedAt ?? null }
+  }
+
+  private isOutsideBedtime(bedtimeStart?: string | null, bedtimeEnd?: string | null): boolean {
+    if (!bedtimeStart || !bedtimeEnd) return true
+    const now = new Date()
+    const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    if (bedtimeStart <= bedtimeEnd) {
+      // Same-day window (e.g. 13:00 -> 15:00)
+      return current < bedtimeStart || current > bedtimeEnd
+    }
+    // Overnight window (e.g. 20:30 -> 07:00)
+    return current < bedtimeStart && current > bedtimeEnd
   }
 
   private isWithinSchedule(schedule: Record<string, string[]> | null): boolean {

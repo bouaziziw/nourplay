@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Image,
-  ActivityIndicator,
+  ActivityIndicator, Platform,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -81,8 +81,32 @@ export default function WatchScreen({ route, navigation }: Props) {
     const token = auth?.token
     const profileId = childCtx?.session?.profileId
     if (!token || !profileId) return
-    api.users.recordWatch(token, profileId, { videoId, durationWatchedSec: durationSec, completed }).catch(() => {})
+    api.users.recordWatch(token, profileId, {
+      videoId,
+      durationWatchedSec: durationSec,
+      completed,
+      deviceType: Platform.OS,
+      deviceName: Platform.isTV ? 'Android TV' : `Mobile ${Platform.OS}`,
+      actionType: 'WATCH',
+    }).catch(() => {})
   }
+
+  // Poll remote parent block / stop every 15s while child is watching
+  useEffect(() => {
+    const token = auth?.token
+    const profileId = childCtx?.session?.profileId
+    if (!token || !profileId) return
+    const timer = setInterval(() => {
+      void api.users.getProfile(token, profileId)
+        .then(p => {
+          if (p.isViewingBlocked) {
+            navigation.goBack()
+          }
+        })
+        .catch(() => {})
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [auth?.token, childCtx?.session?.profileId, navigation])
 
   const sorted = playlist
     ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position)

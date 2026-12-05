@@ -21,9 +21,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub, deletedAt: null },
-      select: { id: true, email: true, role: true },
+      select: { id: true, email: true, role: true, status: true, emailVerified: true },
     })
     if (!user) throw new UnauthorizedException()
+    if (user.status === 'PENDING' || user.status === 'SUSPENDED') {
+      throw new UnauthorizedException()
+    }
     return { ...user, sub: user.id }
   }
 }

@@ -1,0 +1,80 @@
+import React, { useState } from 'react'
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  TouchableOpacity,
+  View,
+  ViewStyle,
+} from 'react-native'
+
+interface PasswordInputProps extends Omit<TextInputProps, 'secureTextEntry'> {
+  containerStyle?: ViewStyle
+}
+
+/**
+ * Accessible password input with show/hide eye toggle for React Native & screen readers.
+ */
+export function PasswordInput({
+  containerStyle,
+  style,
+  accessibilityLabel = 'Mot de passe',
+  ...props
+}: PasswordInputProps) {
+  const [visible, setVisible] = useState(false)
+  const toggleLabel = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'
+
+  return (
+    <View style={[styles.wrap, containerStyle]}>
+      <TextInput
+        {...props}
+        secureTextEntry={!visible}
+        accessibilityLabel={accessibilityLabel}
+        style={[styles.input, style]}
+      />
+      <TouchableOpacity
+        onPress={() => setVisible(v => !v)}
+        accessibilityRole="button"
+        accessibilityLabel={toggleLabel}
+        accessibilityState={{ checked: visible }}
+        accessibilityHint="Appuyez deux fois pour afficher ou masquer le mot de passe"
+        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        style={styles.eyeBtn}
+      >
+        <Text style={styles.eyeIcon}>{visible ? '🙈' : '👁️'}</Text>
+      </TouchableOpacity>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    position: 'relative',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  input: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 10,
+    paddingLeft: 12,
+    paddingRight: 44,
+    fontSize: 15,
+    color: '#111827',
+    backgroundColor: '#f9fafb',
+  },
+  eyeBtn: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eyeIcon: {
+    fontSize: 18,
+  },
+})

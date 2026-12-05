@@ -7,12 +7,15 @@ import {
   ServiceUnavailableException,
   Inject,
   Logger,
+  Optional,
+  forwardRef,
 } from '@nestjs/common'
 import { Queue } from 'bullmq'
 import { Cron, CronExpression } from '@nestjs/schedule'
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { Prisma, VideoValidationStatus } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
+import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { allowedAgeRatings } from '../../common/age-utils'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
@@ -22,7 +25,9 @@ import { ReorderVideosDto } from './dto/reorder-videos.dto'
 import { SharePlaylistDto } from './dto/share-playlist.dto'
 import { SchedulePlaylistDto } from './dto/schedule-playlist.dto'
 import { VIDEO_VALIDATION_QUEUE } from '../../common/bull/bull.module'
-import { safeFetch, type FetchResult } from '../../common/http/safe-fetch'
+import { safeFetchWithRetry, type FetchResult } from '../../common/http/safe-fetch'
+import { NotificationService } from '../notification/notification.service'
+import type { PlaylistImportService } from './playlist-import.service'
 
 const PLAYLIST_SELECT = {
   id: true,
@@ -68,6 +73,8 @@ export interface ExternalPlaylistItem {
   description?: string
   embedUrl: string
   thumbnailUrl?: string
+  channelName?: string
+  channelId?: string
   language?: string
   publishedAt?: string
 }
@@ -113,6 +120,9 @@ export class PlaylistService {
     private readonly prisma: PrismaService,
     private readonly subscriptionService: SubscriptionService,
     @Inject(VIDEO_VALIDATION_QUEUE) private readonly validationQueue: Queue,
+    @Optional() private readonly cache?: CacheService,
+    @Optional() @Inject(forwardRef(() => 'PLAYLIST_IMPORT_SERVICE_REF')) private readonly importService?: PlaylistImportService,
+    @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
   async findAll(userId: string) {
@@ -161,6 +171,27 @@ export class PlaylistService {
       if (!dto.externalPlaylistUrl) {
         throw new BadRequestException('URL de playlist requise pour l’import')
       }
+      if (dto.asyncImport && this.importService) {
+        this.parseSupportedExternalUrl(dto.externalPlaylistUrl)
+        const playlist = await this.prisma.playlist.create({
+          data: {
+            ownerId: userId,
+            name: dto.name,
+            description: dto.description,
+            visibility: dto.visibility,
+            targetAgeGroup: dto.targetAgeGroup ?? [],
+            languages: dto.languages ?? [],
+          },
+          select: PLAYLIST_SELECT,
+        })
+        const importJob = await this.importService.startImportJob(
+          userId,
+          playlist.id,
+          dto.externalPlaylistUrl,
+          dto.batchSize ?? 25,
+        )
+        return { ...playlist, importJob }
+      }
       return this.createWithExternalPlaylist(userId, dto, dto.externalPlaylistUrl)
     }
 
@@ -181,16 +212,7 @@ export class PlaylistService {
     return this.createWithExternalPlaylist(userId, dto, externalPlaylistUrl)
   }
 
-  private async createWithExternalPlaylist(userId: string, dto: CreatePlaylistDto, externalPlaylistUrl: string) {
-    const rawItems = await this.fetchExternalPlaylist(externalPlaylistUrl)
-    if (rawItems.length === 0) {
-      throw new BadRequestException('Cette playlist ou chaîne ne contient aucune vidéo accessible')
-    }
-
-    const playlistItems = [...new Map(rawItems.map(item => [`${item.sourceSlug}:${item.externalId}`, item])).values()]
-
-    // Upsert any missing video source
-    const uniqueSlugs = [...new Set(playlistItems.map(item => item.sourceSlug))]
+  async ensureSourcesForSlugs(uniqueSlugs: Array<'youtube' | 'vimeo' | 'dailymotion'>): Promise<Map<string, string>> {
     const sourceMap = new Map<string, string>()
 
     for (const slug of uniqueSlugs) {
@@ -217,6 +239,20 @@ export class PlaylistService {
       }
       sourceMap.set(slug, source.id)
     }
+    return sourceMap
+  }
+
+  private async createWithExternalPlaylist(userId: string, dto: CreatePlaylistDto, externalPlaylistUrl: string) {
+    const rawItems = await this.fetchExternalPlaylist(externalPlaylistUrl)
+    if (rawItems.length === 0) {
+      throw new BadRequestException('Cette playlist ou chaîne ne contient aucune vidéo accessible')
+    }
+
+    const playlistItems = [...new Map(rawItems.map(item => [`${item.sourceSlug}:${item.externalId}`, item])).values()]
+
+    // Upsert any missing video source
+    const uniqueSlugs = [...new Set(playlistItems.map(item => item.sourceSlug))]
+    const sourceMap = await this.ensureSourcesForSlugs(uniqueSlugs)
 
     const result = await this.prisma.$transaction(async tx => {
       const playlist = await tx.playlist.create({
@@ -239,6 +275,8 @@ export class PlaylistService {
           title: item.title || `Vidéo ${item.externalId}`,
           description: item.description,
           thumbnailUrl: item.thumbnailUrl,
+          ...(item.channelName ? { channelName: item.channelName } : {}),
+          ...(item.channelId ? { channelId: item.channelId } : {}),
           language: item.language,
           publishedAt: item.publishedAt ? new Date(item.publishedAt) : undefined,
           submittedById: userId,
@@ -343,7 +381,7 @@ export class PlaylistService {
     }))
   }
 
-  async fetchExternalPlaylist(url: string): Promise<ExternalPlaylistItem[]> {
+  parseSupportedExternalUrl(url: string): { parsedUrl: URL; provider: 'youtube' | 'vimeo' | 'dailymotion' } {
     let parsedUrl: URL
     try {
       parsedUrl = new URL(url.trim())
@@ -358,20 +396,43 @@ export class PlaylistService {
     const hostname = parsedUrl.hostname.toLowerCase()
 
     if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be'].includes(hostname)) {
-      return this.fetchYouTubePlaylistOrVideo(parsedUrl)
+      return { parsedUrl, provider: 'youtube' }
     }
 
     if (['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(hostname)) {
-      return this.fetchVimeoPlaylistOrVideo(parsedUrl)
+      return { parsedUrl, provider: 'vimeo' }
     }
 
     if (['dailymotion.com', 'www.dailymotion.com', 'dai.ly'].includes(hostname)) {
-      return this.fetchDailymotionPlaylistOrVideo(parsedUrl)
+      return { parsedUrl, provider: 'dailymotion' }
     }
 
     throw new BadRequestException(
       'Fournisseur non pris en charge. Fournisseurs acceptés : YouTube, Vimeo, Dailymotion.',
     )
+  }
+
+  async fetchExternalPlaylist(url: string): Promise<ExternalPlaylistItem[]> {
+    const { parsedUrl, provider } = this.parseSupportedExternalUrl(url)
+    const cacheKey = `ext_playlist:${createHash('sha256').update(parsedUrl.toString()).digest('hex')}`
+    const cached = await this.cache?.get<ExternalPlaylistItem[]>(cacheKey)
+    if (cached && cached.length > 0) {
+      return cached
+    }
+
+    let items: ExternalPlaylistItem[]
+    if (provider === 'youtube') {
+      items = await this.fetchYouTubePlaylistOrVideo(parsedUrl)
+    } else if (provider === 'vimeo') {
+      items = await this.fetchVimeoPlaylistOrVideo(parsedUrl)
+    } else {
+      items = await this.fetchDailymotionPlaylistOrVideo(parsedUrl)
+    }
+
+    if (items.length > 0) {
+      await this.cache?.set(cacheKey, items, 300)
+    }
+    return items
   }
 
   private async fetchYouTubePlaylistOrVideo(parsedUrl: URL): Promise<ExternalPlaylistItem[]> {
@@ -411,7 +472,7 @@ export class PlaylistService {
 
         let response: FetchResult
         try {
-          response = await safeFetch(apiUrl)
+          response = await safeFetchWithRetry(apiUrl)
         } catch {
           throw new BadGatewayException('Impossible de joindre l’API YouTube pour récupérer la vidéo')
         }
@@ -424,6 +485,8 @@ export class PlaylistService {
             snippet?: {
               title?: string
               description?: string
+              channelTitle?: string
+              channelId?: string
               thumbnails?: Record<string, { url?: string }>
               defaultAudioLanguage?: string
               defaultLanguage?: string
@@ -444,6 +507,8 @@ export class PlaylistService {
           description: snippet.description,
           embedUrl: `https://www.youtube.com/embed/${singleVideoId}?rel=0&modestbranding=1`,
           thumbnailUrl: thumbs.maxres?.url ?? thumbs.standard?.url ?? thumbs.high?.url ?? thumbs.medium?.url ?? thumbs.default?.url,
+          channelName: snippet.channelTitle,
+          channelId: snippet.channelId,
           language: snippet.defaultAudioLanguage ?? snippet.defaultLanguage,
           publishedAt: snippet.publishedAt,
         }]
@@ -465,11 +530,14 @@ export class PlaylistService {
 
       let response: FetchResult
       try {
-        response = await safeFetch(apiUrl)
+        response = await safeFetchWithRetry(apiUrl)
       } catch {
         throw new BadGatewayException('Impossible de joindre l’API YouTube pour importer cette playlist')
       }
       if (!response.ok) {
+        if (response.status === 429 || response.status === 403) {
+          throw new ServiceUnavailableException('Quota de l’API YouTube temporairement atteint. Réessayez dans quelques instants.')
+        }
         throw new BadGatewayException(
           'Playlist YouTube inaccessible : elle est peut-être privée, supprimée ou indisponible',
         )
@@ -480,6 +548,10 @@ export class PlaylistService {
           snippet?: {
             title?: string
             description?: string
+            channelTitle?: string
+            channelId?: string
+            videoOwnerChannelTitle?: string
+            videoOwnerChannelId?: string
             defaultLanguage?: string
             defaultAudioLanguage?: string
             publishedAt?: string
@@ -507,6 +579,8 @@ export class PlaylistService {
           description: snippet.description,
           embedUrl: `https://www.youtube.com/embed/${externalId}?rel=0&modestbranding=1`,
           thumbnailUrl: thumbs.maxres?.url ?? thumbs.standard?.url ?? thumbs.high?.url ?? thumbs.medium?.url ?? thumbs.default?.url,
+          channelName: snippet.videoOwnerChannelTitle ?? snippet.channelTitle,
+          channelId: snippet.videoOwnerChannelId ?? snippet.channelId,
           language: snippet.defaultAudioLanguage ?? snippet.defaultLanguage,
           publishedAt: snippet.publishedAt,
         }]
@@ -574,7 +648,7 @@ export class PlaylistService {
 
     let response: FetchResult
     try {
-      response = await safeFetch(apiUrl)
+      response = await safeFetchWithRetry(apiUrl)
     } catch {
       throw new BadGatewayException('Impossible de joindre l’API YouTube pour récupérer la chaîne')
     }
@@ -596,7 +670,7 @@ export class PlaylistService {
       fallbackUrl.searchParams.set('key', apiKey)
       fallbackUrl.searchParams.set('forHandle', `@${handle}`)
       try {
-        const fallbackRes = await safeFetch(fallbackUrl)
+        const fallbackRes = await safeFetchWithRetry(fallbackUrl)
         if (fallbackRes.ok) {
           data = await fallbackRes.json() as typeof data
         }
@@ -645,7 +719,7 @@ export class PlaylistService {
       const oembedUrl = `https://vimeo.com/api/oembed.json?url=https://vimeo.com/${videoId}`
       let res: FetchResult
       try {
-        res = await safeFetch(oembedUrl)
+        res = await safeFetchWithRetry(oembedUrl)
       } catch {
         throw new BadGatewayException('Impossible de joindre l’API Vimeo pour récupérer la vidéo')
       }
@@ -679,7 +753,7 @@ export class PlaylistService {
   private async fetchVimeoVideoList(apiUrl: string, contextLabel: string): Promise<ExternalPlaylistItem[]> {
     let res: FetchResult
     try {
-      res = await safeFetch(apiUrl)
+      res = await safeFetchWithRetry(apiUrl)
     } catch {
       throw new BadGatewayException(`Impossible de joindre l’API Vimeo pour récupérer ${contextLabel}`)
     }
@@ -744,7 +818,7 @@ export class PlaylistService {
     const apiUrl = `https://api.dailymotion.com/video/${encodeURIComponent(videoId)}?fields=id,title,description,thumbnail_url,created_time`
     let res: FetchResult
     try {
-      res = await safeFetch(apiUrl)
+      res = await safeFetchWithRetry(apiUrl)
     } catch {
       throw new BadGatewayException('Impossible de joindre l’API Dailymotion pour récupérer la vidéo')
     }
@@ -775,7 +849,7 @@ export class PlaylistService {
   private async fetchDailymotionVideoList(apiUrl: string, contextLabel: string): Promise<ExternalPlaylistItem[]> {
     let res: FetchResult
     try {
-      res = await safeFetch(apiUrl)
+      res = await safeFetchWithRetry(apiUrl)
     } catch {
       throw new BadGatewayException(`Impossible de joindre l’API Dailymotion pour récupérer ${contextLabel}`)
     }
@@ -805,7 +879,11 @@ export class PlaylistService {
     }))
   }
 
-  async findOne(userId: string, playlistId: string, profileId?: string) {
+  private async buildVideoVisibilityWhere(
+    userId: string,
+    profileId?: string,
+    q?: string,
+  ): Promise<Prisma.VideoWhereInput> {
     let ageFilter: ReturnType<typeof allowedAgeRatings> | undefined
     const blockConditions: Prisma.VideoWhereInput[] = []
 
@@ -842,6 +920,10 @@ export class PlaylistService {
       }
     }
 
+    if (q?.trim()) {
+      blockConditions.push({ title: { contains: q.trim(), mode: 'insensitive' } })
+    }
+
     const visibleVideoStatuses: Prisma.VideoWhereInput[] = [
       { validationStatus: VideoValidationStatus.APPROVED },
       ...(!profileId
@@ -858,6 +940,26 @@ export class PlaylistService {
         : []),
     ]
 
+    return {
+      OR: visibleVideoStatuses.map(status => ({
+        ...status,
+        ...(ageFilter ? { ageRating: { in: ageFilter } } : {}),
+        ...(blockConditions.length > 0 ? { AND: blockConditions } : {}),
+      })),
+    }
+  }
+
+  async findOne(
+    userId: string,
+    playlistId: string,
+    profileId?: string,
+    options?: { page?: number; limit?: number; q?: string },
+  ) {
+    const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId, options?.q)
+    const take = options?.limit ? Math.min(Math.max(options.limit, 1), 100) : undefined
+    const page = options?.page ? Math.max(options.page, 1) : 1
+    const skip = take ? (page - 1) * take : undefined
+
     const playlist = await this.prisma.playlist.findFirst({
       where: {
         id: playlistId,
@@ -868,17 +970,12 @@ export class PlaylistService {
         ],
       },
       include: {
+        _count: { select: { playlistVideos: true } },
         playlistVideos: {
-          where: {
-            video: {
-              OR: visibleVideoStatuses.map(status => ({
-                ...status,
-                ...(ageFilter ? { ageRating: { in: ageFilter } } : {}),
-                ...(blockConditions.length > 0 ? { AND: blockConditions } : {}),
-              })),
-            },
-          },
+          where: { video: videoWhere },
           orderBy: { position: 'asc' },
+          ...(skip !== undefined ? { skip } : {}),
+          ...(take !== undefined ? { take } : {}),
           include: {
             video: {
               select: {
@@ -899,6 +996,64 @@ export class PlaylistService {
     })
     if (!playlist) throw new NotFoundException('Playlist introuvable')
     return playlist
+  }
+
+  async findVideosPaginated(
+    userId: string,
+    playlistId: string,
+    options: { page?: number; limit?: number; q?: string; profileId?: string },
+  ) {
+    const playlist = await this.prisma.playlist.findFirst({
+      where: {
+        id: playlistId,
+        deletedAt: null,
+        OR: [
+          { ownerId: userId },
+          { accesses: { some: { grantedTo: userId } } },
+        ],
+      },
+      select: { id: true },
+    })
+    if (!playlist) throw new NotFoundException('Playlist introuvable')
+
+    const page = Math.max(options.page ?? 1, 1)
+    const limit = Math.min(Math.max(options.limit ?? 30, 1), 100)
+    const skip = (page - 1) * limit
+    const videoWhere = await this.buildVideoVisibilityWhere(userId, options.profileId, options.q)
+    const where: Prisma.PlaylistVideoWhereInput = { playlistId, video: videoWhere }
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.playlistVideo.findMany({
+        where,
+        orderBy: { position: 'asc' },
+        skip,
+        take: limit,
+        include: {
+          video: {
+            select: {
+              id: true,
+              title: true,
+              thumbnailUrl: true,
+              durationSec: true,
+              embedUrl: true,
+              language: true,
+              ageRating: true,
+              validationStatus: true,
+              submitterApprovedAt: true,
+            },
+          },
+        },
+      }),
+      this.prisma.playlistVideo.count({ where }),
+    ])
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    }
   }
 
   async update(userId: string, playlistId: string, dto: UpdatePlaylistDto) {
@@ -938,9 +1093,24 @@ export class PlaylistService {
     })
     const position = dto.position ?? (maxPos._max.position ?? -1) + 1
 
-    return this.prisma.playlistVideo.create({
+    const created = await this.prisma.playlistVideo.create({
       data: { playlistId, videoId: dto.videoId, position, addedById: userId },
     })
+
+    if (this.notificationService?.notifyParentEvent) {
+      const pl = await this.prisma.playlist.findFirst({ where: { id: playlistId }, select: { name: true, ownerId: true } }).catch(() => null)
+      if (pl) {
+        void this.notificationService.notifyParentEvent(pl.ownerId, 'PLAYLIST_VIDEO_CHANGED', {
+          action: 'ADD',
+          playlistId,
+          playlistName: pl.name,
+          videoId: dto.videoId,
+          videoTitle: video.title,
+        }).catch(() => {})
+      }
+    }
+
+    return created
   }
 
   async removeVideo(userId: string, playlistId: string, videoId: string) {
@@ -952,6 +1122,18 @@ export class PlaylistService {
     await this.prisma.playlistVideo.delete({
       where: { playlistId_videoId: { playlistId, videoId } },
     })
+
+    if (this.notificationService?.notifyParentEvent) {
+      const pl = await this.prisma.playlist.findFirst({ where: { id: playlistId }, select: { name: true, ownerId: true } }).catch(() => null)
+      if (pl) {
+        void this.notificationService.notifyParentEvent(pl.ownerId, 'PLAYLIST_VIDEO_CHANGED', {
+          action: 'REMOVE',
+          playlistId,
+          playlistName: pl.name,
+          videoId,
+        }).catch(() => {})
+      }
+    }
   }
 
   async reorderVideos(userId: string, playlistId: string, dto: ReorderVideosDto) {

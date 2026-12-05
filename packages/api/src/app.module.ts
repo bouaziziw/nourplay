@@ -27,6 +27,7 @@ import { WatchPartyModule } from './modules/watch-party/watch-party.module'
 import { CronModule } from './modules/cron/cron.module'
 import { HealthModule } from './modules/health/health.module'
 import { SupportModule } from './modules/support/support.module'
+import { TvCastModule } from './modules/tv-cast/tv-cast.module'
 import { appConfig, validateConfig } from './config/app.config'
 
 @Module({
@@ -79,6 +80,7 @@ import { appConfig, validateConfig } from './config/app.config'
     CronModule,
     HealthModule,
     SupportModule,
+    TvCastModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AppThrottlerGuard },

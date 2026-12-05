@@ -2,6 +2,7 @@ import { Controller, Get, Inject } from '@nestjs/common'
 import { SkipThrottle } from '@nestjs/throttler'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../../common/prisma/prisma.service'
+import { isRedisReady } from '../../common/bull/bull.module'
 
 interface HealthResponse {
   status: 'ok' | 'degraded'
@@ -41,7 +42,11 @@ export class HealthController {
 
     try {
       if (this.redis) {
-        await this.redis.ping()
+        if (!isRedisReady(this.redis)) {
+          redisStatus = 'error'
+        } else {
+          await this.redis.ping()
+        }
       }
     } catch {
       redisStatus = 'error'

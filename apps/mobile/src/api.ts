@@ -49,7 +49,44 @@ export interface ProfileSummary {
   sessionLimitMin: number | null
   viewingSchedule: Record<string, string[]> | null
   isViewingBlocked?: boolean
+  searchDisabled?: boolean
+  bedtimeStart?: string | null
+  bedtimeEnd?: string | null
+  breakIntervalMin?: number | null
+  breakDurationMin?: number | null
   createdAt: string
+}
+
+export interface NotificationPreference {
+  eventType: string
+  inAppEnabled: boolean
+  emailEnabled: boolean
+  pushEnabled: boolean
+  frequency: 'INSTANT' | 'DAILY' | 'WEEKLY'
+}
+
+export interface TvSessionInfo {
+  id: string
+  pairingCode: string
+  deviceName: string
+  status: string
+  currentVideoId: string | null
+  queue: Array<{ videoId: string; title: string; embedUrl: string; thumbnailUrl?: string | null }>
+  playbackState?: { playing?: boolean; positionSec?: number; volume?: number; muted?: boolean } | null
+  expiresAt: string
+}
+
+export interface ParentHistoryStats {
+  days: number
+  totalWatchedSec: number
+  totalViews: number
+  watchTimeByDay: Array<{ date: string; watchedSec: number }>
+  byProfile: Array<{ profile: { id: string; displayName: string }; views: number; watchedSec: number }>
+  topVideos: Array<{
+    video: { id: string; title: string; channelName?: string | null; thumbnailUrl: string | null }
+    watchCount: number
+    totalWatchedSec: number
+  }>
 }
 
 export interface VideoSummary {
@@ -70,6 +107,32 @@ export interface PlaylistVideo {
   video: VideoSummary
 }
 
+export interface PlaylistImportErrorItem {
+  externalId: string
+  title?: string
+  reason: string
+}
+
+export interface PlaylistImportJob {
+  id: string
+  playlistId: string
+  externalUrl: string
+  sourceSlug?: string | null
+  status: 'QUEUED' | 'PROCESSING' | 'PAUSED' | 'CANCELLED' | 'COMPLETED' | 'FAILED'
+  totalVideos: number
+  processedVideos: number
+  importedVideos: number
+  skippedVideos: number
+  duplicateVideos: number
+  failedVideos: number
+  batchSize: number
+  errors?: PlaylistImportErrorItem[] | null
+  lastError?: string | null
+  createdAt: string
+  updatedAt: string
+  completedAt?: string | null
+}
+
 export interface PlaylistDetail {
   id: string
   name: string
@@ -80,6 +143,7 @@ export interface PlaylistDetail {
   shareToken?: string | null
   scheduledPublishAt: string | null
   createdAt: string
+  _count?: { playlistVideos: number }
   playlistVideos: PlaylistVideo[]
 }
 
@@ -98,6 +162,7 @@ export interface PlaylistSummary {
   pendingValidationCount?: number
   skippedVideoCount?: number
   validationQueueFailedCount?: number
+  importJob?: PlaylistImportJob
 }
 
 export interface PlaylistAccess {
@@ -267,6 +332,11 @@ export const api = {
         pin: string
         dailyLimitMin?: number
         sessionLimitMin?: number
+        searchDisabled?: boolean
+        bedtimeStart?: string
+        bedtimeEnd?: string
+        breakIntervalMin?: number
+        breakDurationMin?: number
       },
     ) =>
       request<ProfileSummary>('/users/me/profiles', {
@@ -283,6 +353,11 @@ export const api = {
         ageGroup?: string
         dailyLimitMin?: number
         sessionLimitMin?: number
+        searchDisabled?: boolean
+        bedtimeStart?: string | null
+        bedtimeEnd?: string | null
+        breakIntervalMin?: number | null
+        breakDurationMin?: number | null
       },
     ) =>
       request<ProfileSummary>(`/users/me/profiles/${profileId}`, {
@@ -342,13 +417,54 @@ export const api = {
     recordWatch: (
       token: string,
       profileId: string,
-      data: { videoId: string; durationWatchedSec: number; completed: boolean },
+      data: { videoId: string; durationWatchedSec: number; completed: boolean; deviceType?: string; deviceName?: string; actionType?: string },
     ) =>
       request<{ id: string }>(`/users/me/profiles/${profileId}/history`, {
         method: 'POST',
         body: JSON.stringify(data),
         ...bearer(token),
       }),
+
+    recordActivity: (
+      token: string,
+      profileId: string,
+      data: { actionType: string; videoId?: string; deviceType?: string; deviceName?: string; details?: Record<string, unknown> },
+    ) =>
+      request<{ id: string }>(`/users/me/profiles/${profileId}/activity`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    getParentHistoryStats: (token: string, params?: { profileId?: string; days?: number }) => {
+      const qs = new URLSearchParams()
+      if (params?.profileId) qs.set('profileId', params.profileId)
+      if (params?.days) qs.set('days', String(params.days))
+      return request<ParentHistoryStats>(`/users/me/history/stats?${qs}`, bearer(token))
+    },
+
+    remoteStopSession: (token: string, profileId: string, reason?: string) =>
+      request<ProfileSummary>(`/users/me/profiles/${profileId}/remote-stop`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+        ...bearer(token),
+      }),
+
+    getBlocks: (token: string, profileId?: string) =>
+      request<Array<{ id: string; profileId: string | null; type: string; value: string }>>(
+        `/users/me/blocks${profileId ? `?profileId=${profileId}` : ''}`,
+        bearer(token),
+      ),
+
+    createBlock: (token: string, data: { profileId?: string; type: string; value: string }) =>
+      request<{ id: string; profileId: string | null; type: string; value: string }>('/users/me/blocks', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    deleteBlock: (token: string, blockId: string) =>
+      request<void>(`/users/me/blocks/${blockId}`, { method: 'DELETE', ...bearer(token) }),
 
     notifySessionExpired: (token: string, profileId: string) =>
       request<{ notified: boolean }>(`/users/me/profiles/${profileId}/session-expired`, {
@@ -361,8 +477,58 @@ export const api = {
     list: (token: string) =>
       request<PlaylistSummary[]>('/playlists', bearer(token)),
 
-    getById: (token: string, id: string) =>
-      request<PlaylistDetail>(`/playlists/${id}`, bearer(token)),
+    getById: (token: string, id: string, params?: { page?: number; limit?: number; q?: string; profileId?: string }) => {
+      const qs = new URLSearchParams()
+      if (params?.page) qs.set('page', String(params.page))
+      if (params?.limit) qs.set('limit', String(params.limit))
+      if (params?.q) qs.set('q', params.q)
+      if (params?.profileId) qs.set('profileId', params.profileId)
+      const suffix = qs.toString() ? `?${qs}` : ''
+      return request<PlaylistDetail>(`/playlists/${id}${suffix}`, bearer(token))
+    },
+
+    getVideos: (token: string, id: string, params?: { page?: number; limit?: number; q?: string; profileId?: string }) => {
+      const qs = new URLSearchParams()
+      if (params?.page) qs.set('page', String(params.page))
+      if (params?.limit) qs.set('limit', String(params.limit))
+      if (params?.q) qs.set('q', params.q)
+      if (params?.profileId) qs.set('profileId', params.profileId)
+      return request<{ items: PlaylistVideo[]; total: number; page: number; limit: number; pages: number }>(
+        `/playlists/${id}/videos?${qs}`,
+        bearer(token),
+      )
+    },
+
+    startImport: (token: string, id: string, data: { externalPlaylistUrl: string; batchSize?: number }) =>
+      request<PlaylistImportJob>(`/playlists/${id}/import`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    listImportJobs: (token: string, id: string) =>
+      request<PlaylistImportJob[]>(`/playlists/${id}/import-jobs`, bearer(token)),
+
+    getImportJob: (token: string, jobId: string) =>
+      request<PlaylistImportJob>(`/playlists/import-jobs/${jobId}`, bearer(token)),
+
+    cancelImportJob: (token: string, jobId: string) =>
+      request<PlaylistImportJob>(`/playlists/import-jobs/${jobId}/cancel`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
+
+    pauseImportJob: (token: string, jobId: string) =>
+      request<PlaylistImportJob>(`/playlists/import-jobs/${jobId}/pause`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
+
+    resumeImportJob: (token: string, jobId: string) =>
+      request<PlaylistImportJob>(`/playlists/import-jobs/${jobId}/resume`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
 
     create: (
       token: string,
@@ -374,12 +540,14 @@ export const api = {
         languages?: string[]
         importExternalPlaylist?: boolean
         externalPlaylistUrl?: string
+        asyncImport?: boolean
+        batchSize?: number
       },
     ) =>
       request<PlaylistSummary>('/playlists', {
         method: 'POST',
         body: JSON.stringify(data),
-        timeoutMs: data.importExternalPlaylist ? 60000 : 15000,
+        timeoutMs: data.importExternalPlaylist && !data.asyncImport ? 60000 : 15000,
         ...bearer(token),
       }),
 
@@ -543,6 +711,53 @@ export const api = {
 
     remove: (token: string, profileId: string, videoId: string) =>
       request<void>(`/users/me/profiles/${profileId}/favorites/${videoId}`, {
+        method: 'DELETE',
+        ...bearer(token),
+      }),
+  },
+
+  notifications: {
+    getPreferences: (token: string) =>
+      request<NotificationPreference[]>('/notifications/preferences', bearer(token)),
+
+    updatePreferences: (token: string, preferences: NotificationPreference[]) =>
+      request<NotificationPreference[]>('/notifications/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ preferences }),
+        ...bearer(token),
+      }),
+  },
+
+  tvCast: {
+    pair: (token: string, pairingCode: string, deviceName?: string) =>
+      request<TvSessionInfo>('/tv-cast/pair', {
+        method: 'POST',
+        body: JSON.stringify({ pairingCode, deviceName }),
+        ...bearer(token),
+      }),
+
+    listSessions: (token: string) =>
+      request<TvSessionInfo[]>('/tv-cast/sessions', bearer(token)),
+
+    sendCommand: (
+      token: string,
+      sessionId: string,
+      command: {
+        type: 'PLAY_VIDEO' | 'QUEUE_ADD' | 'QUEUE_REMOVE' | 'QUEUE_NEXT' | 'QUEUE_CLEAR' | 'PLAY' | 'PAUSE' | 'SEEK' | 'SET_VOLUME' | 'MUTE' | 'STOP'
+        videoId?: string
+        positionSec?: number
+        volume?: number
+        muted?: boolean
+      },
+    ) =>
+      request<TvSessionInfo>(`/tv-cast/sessions/${sessionId}/command`, {
+        method: 'POST',
+        body: JSON.stringify(command),
+        ...bearer(token),
+      }),
+
+    unpair: (token: string, sessionId: string) =>
+      request<{ unpaired: boolean }>(`/tv-cast/sessions/${sessionId}`, {
         method: 'DELETE',
         ...bearer(token),
       }),

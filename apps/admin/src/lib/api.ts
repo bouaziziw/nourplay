@@ -224,8 +224,8 @@ export const api = {
 
     logout: () => request<void>('/auth/logout', { method: 'POST' }),
     refresh: () => request<{ accessToken: string }>('/auth/refresh', { method: 'POST' }),
-    me: (token: string) =>
-      request<{ id: string; email: string; role: string; locale: string }>('/users/me', bearer(token)),
+    me: (token: string, skipRefreshRetry = false) =>
+      request<{ id: string; email: string; role: string; locale: string }>('/users/me', bearer(token), skipRefreshRetry),
   },
 
   admin: {

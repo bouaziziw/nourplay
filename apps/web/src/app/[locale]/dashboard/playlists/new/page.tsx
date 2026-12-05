@@ -72,12 +72,16 @@ export default function NewPlaylistPage() {
         ...(importExternalPlaylist && {
           importExternalPlaylist: true,
           externalPlaylistUrl: externalPlaylistUrl.trim(),
+          asyncImport: true,
+          batchSize: 25,
         }),
       })
-      const importResult = pl.importedVideoCount === undefined
-        ? ''
-        : `?imported=${pl.importedVideoCount}&pending=${pl.pendingValidationCount ?? 0}&skipped=${pl.skippedVideoCount ?? 0}&queueFailed=${pl.validationQueueFailedCount ?? 0}`
-      router.push(`/${locale}/dashboard/playlists/${pl.id}/edit${importResult}`)
+      const importQuery = pl.importJob?.id
+        ? `?importJobId=${encodeURIComponent(pl.importJob.id)}`
+        : pl.importedVideoCount === undefined
+          ? ''
+          : `?imported=${pl.importedVideoCount}&pending=${pl.pendingValidationCount ?? 0}&skipped=${pl.skippedVideoCount ?? 0}&queueFailed=${pl.validationQueueFailedCount ?? 0}`
+      router.push(`/${locale}/dashboard/playlists/${pl.id}/edit${importQuery}`)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue.')
       setSaving(false)

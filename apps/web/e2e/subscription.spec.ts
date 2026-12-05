@@ -16,7 +16,7 @@ test.describe('Subscription page (public plans)', () => {
     await page.locator('nav').getByRole('link', { name: /Abonnement/i }).first().click()
 
     // Skeleton disappears and plan cards appear
-    await expect(page.locator('text=Gratuit')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('text=Gratuit').first()).toBeVisible({ timeout: 10_000 })
   })
 
   test('free plan card shows "Gratuit" with no subscribe button', async ({ page }) => {
@@ -34,7 +34,7 @@ test.describe('Subscription page (public plans)', () => {
     await page.locator('nav').getByRole('link', { name: /Abonnement/i }).first().click()
 
     // Wait for plans to load
-    await expect(page.locator('text=Gratuit')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('text=Gratuit').first()).toBeVisible({ timeout: 10_000 })
 
     // At least one "S'abonner" button should be visible (premium plans)
     const subscribeButtons = page.locator("button:has-text(\"S'abonner\")")
@@ -48,7 +48,7 @@ test.describe('Subscription page (public plans)', () => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.locator('nav').getByRole('link', { name: /Abonnement/i }).first().click()
 
-    await expect(page.locator('text=Gratuit')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('text=Gratuit').first()).toBeVisible({ timeout: 10_000 })
     // Features like "1 profil enfant" should be visible in the free plan
     await expect(page.locator('text=1 profil enfant')).toBeVisible()
   })

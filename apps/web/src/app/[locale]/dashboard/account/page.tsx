@@ -4,10 +4,20 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale } from 'next-intl'
 import { useAuth } from '../../../../hooks/useAuth'
-import { api, ApiError, GdprRequest } from '../../../../lib/api'
+import { api, ApiError, GdprRequest, NotificationPreference } from '../../../../lib/api'
 import { LocaleSwitcher } from '../../../../components/LocaleSwitcher'
 import { usePushNotifications } from '../../../../hooks/usePushNotifications'
 import { RemoteImage } from '../../../../components/RemoteImage'
+import { PasswordInput } from '../../../../components/PasswordInput'
+
+const NOTIF_EVENT_LABELS: Record<string, string> = {
+  VIDEO_WATCHED: 'Vidéo regardée par un enfant',
+  PLAYLIST_VIDEO_CHANGED: 'Ajout ou suppression dans une playlist',
+  BLOCKED_CONTENT_ATTEMPT: 'Tentative d’accès à un contenu bloqué',
+  SCREEN_TIME_EXCEEDED: 'Dépassement du temps d’écran',
+  CHILD_LOGIN: 'Connexion d’un profil enfant',
+  APPROVAL_REQUESTED: 'Demande d’approbation parentale',
+}
 
 function RequestStatus({ req }: { req: GdprRequest }) {
   const STATUS_LABEL: Record<string, string> = {
@@ -116,6 +126,35 @@ export default function AccountPage() {
   // Weekly digest toggle
   const [digestEnabled, setDigestEnabled] = useState<boolean | null>(null)
   const digestValue = digestEnabled ?? (user?.weeklyDigestEnabled ?? true)
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreference[]>([])
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false)
+  const [notifPrefsSaved, setNotifPrefsSaved] = useState(false)
+
+  useEffect(() => {
+    if (!token) return
+    api.notifications.getPreferences(token).then(setNotifPrefs).catch(() => {})
+  }, [token])
+
+  const updatePrefField = (
+    eventType: string,
+    patch: Partial<Pick<NotificationPreference, 'inAppEnabled' | 'emailEnabled' | 'pushEnabled' | 'frequency'>>,
+  ) => {
+    setNotifPrefs(prev => prev.map(p => (p.eventType === eventType ? { ...p, ...patch } : p)))
+  }
+
+  const handleSaveNotifPrefs = async () => {
+    if (!token || savingNotifPrefs) return
+    setSavingNotifPrefs(true)
+    setNotifPrefsSaved(false)
+    try {
+      const updated = await api.notifications.updatePreferences(token, notifPrefs)
+      setNotifPrefs(updated)
+      setNotifPrefsSaved(true)
+      setTimeout(() => setNotifPrefsSaved(false), 2500)
+    } finally {
+      setSavingNotifPrefs(false)
+    }
+  }
 
   const handleToggleDigest = async () => {
     if (!token) return
@@ -294,55 +333,45 @@ export default function AccountPage() {
 
         <form onSubmit={handleChangePassword} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Mot de passe actuel</label>
-            <input
-              type={showPasswords ? 'text' : 'password'}
+            <label htmlFor="current-pwd" className="block text-xs font-medium text-gray-700 mb-1">Mot de passe actuel</label>
+            <PasswordInput
+              id="current-pwd"
               value={currentPassword}
               onChange={e => setCurrentPassword(e.target.value)}
               placeholder="••••••••"
               required
-              className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              inputClassName="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Nouveau mot de passe</label>
-              <input
-                type={showPasswords ? 'text' : 'password'}
+              <label htmlFor="new-pwd" className="block text-xs font-medium text-gray-700 mb-1">Nouveau mot de passe</label>
+              <PasswordInput
+                id="new-pwd"
                 value={newPassword}
                 onChange={e => setNewPassword(e.target.value)}
                 placeholder="Au moins 8 caractères"
                 required
                 minLength={8}
-                className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                inputClassName="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Confirmer le nouveau mot de passe</label>
-              <input
-                type={showPasswords ? 'text' : 'password'}
+              <label htmlFor="confirm-pwd" className="block text-xs font-medium text-gray-700 mb-1">Confirmer le nouveau mot de passe</label>
+              <PasswordInput
+                id="confirm-pwd"
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
                 placeholder="Confirmez le mot de passe"
                 required
                 minLength={8}
-                className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                inputClassName="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
               />
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
-            <label className="flex items-center gap-2 text-xs text-gray-500 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showPasswords}
-                onChange={e => setShowPasswords(e.target.checked)}
-                className="rounded text-indigo-600 accent-indigo-600"
-              />
-              Afficher les mots de passe
-            </label>
-
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={savingPassword || !newPassword || !confirmPassword}
@@ -533,6 +562,69 @@ export default function AccountPage() {
             </button>
           )}
         </div>
+
+        {notifPrefs.length > 0 && (
+          <div className="border-t border-gray-100 pt-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-800">Alertes parentales configurables</p>
+                <p className="text-xs text-gray-500">Choisissez les canaux et la fréquence de regroupement par événement.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveNotifPrefs()}
+                disabled={savingNotifPrefs}
+                className="h-8 px-3 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {notifPrefsSaved ? '✓ Enregistré' : savingNotifPrefs ? '…' : 'Enregistrer'}
+              </button>
+            </div>
+            <div className="space-y-2">
+              {notifPrefs.map(pref => (
+                <div key={pref.eventType} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-gray-50 border border-gray-100 text-xs">
+                  <span className="font-medium text-gray-800 flex-1 min-w-[200px]">
+                    {NOTIF_EVENT_LABELS[pref.eventType] ?? pref.eventType}
+                  </span>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pref.inAppEnabled}
+                        onChange={e => updatePrefField(pref.eventType, { inAppEnabled: e.target.checked })}
+                      />
+                      In-app
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pref.pushEnabled}
+                        onChange={e => updatePrefField(pref.eventType, { pushEnabled: e.target.checked })}
+                      />
+                      Push
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pref.emailEnabled}
+                        onChange={e => updatePrefField(pref.eventType, { emailEnabled: e.target.checked })}
+                      />
+                      E-mail
+                    </label>
+                    <select
+                      value={pref.frequency}
+                      onChange={e => updatePrefField(pref.eventType, { frequency: e.target.value as NotificationPreference['frequency'] })}
+                      className="h-7 px-2 border border-gray-300 rounded-lg bg-white text-xs"
+                    >
+                      <option value="INSTANT">Instantané</option>
+                      <option value="DAILY">Résumé quotidien</option>
+                      <option value="WEEKLY">Résumé hebdo</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* GDPR rights */}

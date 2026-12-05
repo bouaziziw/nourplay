@@ -69,6 +69,11 @@ export default function EditProfilePage() {
     ageGroup: 'AGE_4_6',
     dailyLimitMin: '',
     sessionLimitMin: '',
+    searchDisabled: false,
+    bedtimeStart: '',
+    bedtimeEnd: '',
+    breakIntervalMin: '',
+    breakDurationMin: '',
     schedule: {} as Record<string, string>,
   })
   const [history, setHistory] = useState<Array<{
@@ -126,6 +131,11 @@ export default function EditProfilePage() {
           ageGroup: p.ageGroup,
           dailyLimitMin: p.dailyLimitMin ? String(p.dailyLimitMin) : '',
           sessionLimitMin: p.sessionLimitMin ? String(p.sessionLimitMin) : '',
+          searchDisabled: Boolean(p.searchDisabled),
+          bedtimeStart: p.bedtimeStart ?? '',
+          bedtimeEnd: p.bedtimeEnd ?? '',
+          breakIntervalMin: p.breakIntervalMin ? String(p.breakIntervalMin) : '',
+          breakDurationMin: p.breakDurationMin ? String(p.breakDurationMin) : '',
           schedule: Object.fromEntries(DAYS.map(d => [d.key, (sched[d.key] ?? []).join(', ')])),
         })
       })
@@ -304,6 +314,11 @@ export default function EditProfilePage() {
         ageGroup: form.ageGroup,
         dailyLimitMin: timerEnabled && form.dailyLimitMin ? Number(form.dailyLimitMin) : null,
         sessionLimitMin: timerEnabled && form.sessionLimitMin ? Number(form.sessionLimitMin) : null,
+        searchDisabled: form.searchDisabled,
+        bedtimeStart: form.bedtimeStart.trim() || null,
+        bedtimeEnd: form.bedtimeEnd.trim() || null,
+        breakIntervalMin: form.breakIntervalMin.trim() ? Number(form.breakIntervalMin) : null,
+        breakDurationMin: form.breakDurationMin.trim() ? Number(form.breakDurationMin) : null,
         viewingSchedule: Object.keys(schedule).length ? schedule : null,
       })
       setProfile(updated)
@@ -928,6 +943,72 @@ export default function EditProfilePage() {
                 </p>
               </div>
             )}
+          </div>
+
+          {/* Protection avancée : Mode sans recherche, Mode coucher & Pauses obligatoires */}
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
+            <h2 className="font-semibold text-gray-900">Contrôles parentaux avancés</h2>
+
+            <label className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div>
+                <p className="text-sm font-medium text-gray-800">Mode sans recherche</p>
+                <p className="text-xs text-gray-500">Empêche l&apos;enfant de rechercher des vidéos ; seules les playlists approuvées restent accessibles.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={form.searchDisabled}
+                onChange={e => setForm(f => ({ ...f, searchDisabled: e.target.checked }))}
+                className="h-4 w-4 accent-indigo-600"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Mode coucher — début (HH:MM)</label>
+                <input
+                  type="time"
+                  value={form.bedtimeStart}
+                  onChange={e => setForm(f => ({ ...f, bedtimeStart: e.target.value }))}
+                  className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Mode coucher — fin (HH:MM)</label>
+                <input
+                  type="time"
+                  value={form.bedtimeEnd}
+                  onChange={e => setForm(f => ({ ...f, bedtimeEnd: e.target.value }))}
+                  className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Pause obligatoire toutes les (min)</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={180}
+                  value={form.breakIntervalMin}
+                  onChange={e => setForm(f => ({ ...f, breakIntervalMin: e.target.value }))}
+                  placeholder="Ex : 30"
+                  className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Durée de la pause (min)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={form.breakDurationMin}
+                  onChange={e => setForm(f => ({ ...f, breakDurationMin: e.target.value }))}
+                  placeholder="Ex : 5"
+                  className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Per-category time limits */}

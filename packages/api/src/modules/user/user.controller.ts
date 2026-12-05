@@ -171,6 +171,18 @@ export class UserController {
     return this.userService.disableProfileTimer(user.sub, profileId)
   }
 
+  @Post('me/profiles/:profileId/remote-stop')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Arrêter immédiatement à distance la session de visionnage d’un enfant' })
+  @ApiParam({ name: 'profileId', type: 'string', format: 'uuid' })
+  remoteStopChildSession(
+    @CurrentUser() user: JwtPayload,
+    @Param('profileId', ParseUUIDPipe) profileId: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.userService.remoteStopChildSession(user.sub, profileId, body?.reason)
+  }
+
   @Post('me/profiles/:profileId/pin/verify')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Vérifier le PIN d\'un profil enfant' })
@@ -191,6 +203,138 @@ export class UserController {
     @Body() dto: ChangePinDto,
   ) {
     return this.userService.changePin(user.sub, profileId, dto.currentPin, dto.newPin)
+  }
+
+  @Get('me/history')
+  @ApiOperation({ summary: 'Historique détaillé multi-enfants pour les parents (filtres, recherche, pagination)' })
+  getParentHistory(
+    @CurrentUser() user: JwtPayload,
+    @Query('profileId') profileId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+    @Query('actionType') actionType?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.userService.getParentHistory(user.sub, {
+      profileId,
+      from,
+      to,
+      category,
+      q,
+      actionType,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 30,
+    })
+  }
+
+  @Get('me/history/stats')
+  @ApiOperation({ summary: 'Statistiques temps d’écran et vidéos les plus vues' })
+  getParentHistoryStats(
+    @CurrentUser() user: JwtPayload,
+    @Query('profileId') profileId?: string,
+    @Query('days') days?: string,
+  ) {
+    return this.userService.getParentHistoryStats(user.sub, {
+      profileId,
+      days: days ? Number(days) : 7,
+    })
+  }
+
+  @Get('me/history/export')
+  @ApiOperation({ summary: 'Exporter l’historique détaillé (CSV ou JSON)' })
+  async exportParentHistory(
+    @CurrentUser() user: JwtPayload,
+    @Res() res: Response,
+    @Query('profileId') profileId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+    @Query('actionType') actionType?: string,
+    @Query('format') format: 'csv' | 'json' = 'csv',
+  ) {
+    const content = await this.userService.exportParentHistory(
+      user.sub,
+      { profileId, from, to, category, q, actionType },
+      format,
+    )
+    const date = new Date().toISOString().slice(0, 10)
+    if (format === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="historique-parent-${date}.json"`)
+    } else {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="historique-parent-${date}.csv"`)
+    }
+    res.send(content)
+  }
+
+  @Post('me/profiles/:profileId/activity')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Enregistrer une action enfant (pause, recherche, ajout, tentative bloquée)' })
+  recordActivity(
+    @CurrentUser() user: JwtPayload,
+    @Param('profileId', ParseUUIDPipe) profileId: string,
+    @Body() body: {
+      actionType: string
+      videoId?: string
+      deviceType?: string
+      deviceName?: string
+      details?: Record<string, unknown>
+    },
+  ) {
+    return this.userService.recordActivityEvent(user.sub, profileId, body)
+  }
+
+  // ── Gestion de classe (Enseignants) ──────────────────────────
+
+  @Get('me/classrooms')
+  @ApiOperation({ summary: 'Lister les classes de l’enseignant' })
+  listClassrooms(@CurrentUser() user: JwtPayload) {
+    return this.userService.listClassrooms(user.sub)
+  }
+
+  @Post('me/classrooms')
+  @ApiOperation({ summary: 'Créer une classe d’élèves' })
+  createClassroom(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: { name: string; description?: string; ageGroup?: string },
+  ) {
+    return this.userService.createClassroom(user.sub, body)
+  }
+
+  @Post('me/classrooms/:classroomId/members')
+  @ApiOperation({ summary: 'Ajouter un profil enfant à une classe' })
+  addClassroomMember(
+    @CurrentUser() user: JwtPayload,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Body() body: { profileId: string },
+  ) {
+    return this.userService.addClassroomMember(user.sub, classroomId, body.profileId)
+  }
+
+  @Delete('me/classrooms/:classroomId/members/:profileId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Retirer un profil enfant d’une classe' })
+  removeClassroomMember(
+    @CurrentUser() user: JwtPayload,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Param('profileId', ParseUUIDPipe) profileId: string,
+  ) {
+    return this.userService.removeClassroomMember(user.sub, classroomId, profileId)
+  }
+
+  @Delete('me/classrooms/:classroomId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Supprimer une classe' })
+  deleteClassroom(
+    @CurrentUser() user: JwtPayload,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+  ) {
+    return this.userService.deleteClassroom(user.sub, classroomId)
   }
 
   @Get('me/profiles/:profileId/history/export')

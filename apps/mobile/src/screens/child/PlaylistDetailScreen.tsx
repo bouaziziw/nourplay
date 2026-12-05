@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState, useMemo } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Image, ImageBackground,
+  ActivityIndicator, Image, Platform,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -23,19 +23,32 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   const auth = useContext(AuthContext)
 
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
+  const [totalVideos, setTotalVideos] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pages, setPages] = useState(1)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [playlistDescription, setPlaylistDescription] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [displayedCount, setDisplayedCount] = useState(10)
 
   const theme = useMemo(() => getPlaylistTheme(playlistName, playlistDescription), [playlistName, playlistDescription])
 
-  const visibleVideos = videos.slice(0, displayedCount)
-  const hasMore = displayedCount < videos.length
+  const visibleVideos = videos
+  const hasMore = page < pages
 
   const handleLoadMore = () => {
-    if (hasMore) {
-      setDisplayedCount(prev => Math.min(prev + 8, videos.length))
-    }
+    if (!hasMore || loadingMore || !auth?.token) return
+    setLoadingMore(true)
+    api.playlists.getVideos(auth.token, playlistId, { page: page + 1, limit: 24 })
+      .then(vPage => {
+        setVideos(prev => [...prev, ...vPage.items.filter(item => !prev.some(p => p.video.id === item.video.id))])
+        setPage(vPage.page)
+        setPages(vPage.pages)
+        for (const pv of vPage.items) {
+          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false))
   }
 
   const handlePlayAll = () => {
@@ -50,10 +63,19 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
 
   useEffect(() => {
     if (!auth?.token) return
-    api.playlists.getById(auth.token, playlistId)
-      .then(pl => {
+    Promise.all([
+      api.playlists.getById(auth.token, playlistId, { page: 1, limit: 1 }),
+      api.playlists.getVideos(auth.token, playlistId, { page: 1, limit: 24 }),
+    ])
+      .then(([pl, vPage]) => {
         setPlaylistDescription(pl.description)
-        setVideos([...pl.playlistVideos].sort((a, b) => a.position - b.position))
+        setVideos(vPage.items)
+        setTotalVideos(vPage.total)
+        setPage(vPage.page)
+        setPages(vPage.pages)
+        for (const pv of vPage.items) {
+          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false))
@@ -92,7 +114,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
         <View style={styles.heroBanner}>
           <View style={styles.heroContent}>
             <Text style={styles.heroTitle} numberOfLines={2}>{playlistName}</Text>
-            <Text style={styles.heroCount}>🎬 {videos.length} vidéo{videos.length !== 1 ? 's' : ''}</Text>
+            <Text style={styles.heroCount}>🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}</Text>
 
           {videos.length > 0 && (
             <TouchableOpacity
@@ -121,7 +143,11 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
           columnWrapperStyle={styles.row}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={hasMore ? (
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          ListFooterComponent={loadingMore || hasMore ? (
             <View style={styles.footerLoader}>
               <ActivityIndicator size="small" color="#38bdf8" />
             </View>
@@ -134,7 +160,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
             >
               <View style={styles.thumbWrapper}>
                 {pv.video.thumbnailUrl ? (
-                  <Image source={{ uri: pv.video.thumbnailUrl }} style={styles.thumb} resizeMode="cover" />
+                  <Image source={{ uri: pv.video.thumbnailUrl, cache: 'force-cache' }} style={styles.thumb} resizeMode="cover" />
                 ) : (
                   <View style={[styles.thumb, styles.thumbPlaceholder]}>
                     <Text style={{ fontSize: 28 }}>🎥</Text>

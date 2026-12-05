@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Linking,
@@ -8,6 +8,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { RootStackParamList } from '../navigation/AppNavigator'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
+import { PasswordInput } from '../components/PasswordInput'
 import { getAuthErrorMessage, getPasswordStrength, isStrongPassword, isValidEmail } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Register'>
@@ -26,7 +27,14 @@ export default function RegisterScreen({ navigation }: Props) {
   const [emailSent, setEmailSent] = useState(true)
   const [resending, setResending] = useState(false)
   const [resent, setResent] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [resendError, setResendError] = useState('')
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = setTimeout(() => setResendCooldown(c => c - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendCooldown])
 
   const strength = getPasswordStrength(password)
 
@@ -62,6 +70,7 @@ export default function RegisterScreen({ navigation }: Props) {
     try {
       await api.auth.resendVerification({ email: email.trim().toLowerCase() })
       setResent(true)
+      setResendCooldown(60)
     } catch (e) {
       setResendError(getAuthErrorMessage(e, "Erreur lors de l'envoi de l'email."))
     } finally {
@@ -99,15 +108,17 @@ export default function RegisterScreen({ navigation }: Props) {
 
                 <TouchableOpacity
                   onPress={handleResend}
-                  disabled={resending || resent}
+                  disabled={resending || resendCooldown > 0}
                   style={styles.resendBtn}
                 >
-                  <Text style={[styles.resendText, (resending || resent) && styles.disabledText]}>
-                    {resent
-                      ? 'Email de vérification renvoyé !'
-                      : resending
-                        ? 'Envoi en cours…'
-                        : "Vous n'avez pas reçu l'email ? Renvoyer"}
+                  <Text style={[styles.resendText, (resending || resendCooldown > 0) && styles.disabledText]}>
+                    {resending
+                      ? 'Envoi en cours…'
+                      : resendCooldown > 0
+                        ? `Email renvoyé ! Renvoyer dans ${resendCooldown}s`
+                        : resent
+                          ? 'Renvoyer l’e-mail d’activation'
+                          : "Vous n'avez pas reçu l'email ? Renvoyer l'e-mail d'activation"}
                   </Text>
                 </TouchableOpacity>
 
@@ -160,11 +171,10 @@ export default function RegisterScreen({ navigation }: Props) {
                 />
 
                 <Text style={styles.label}>Mot de passe</Text>
-                <TextInput
-                  style={[styles.input, password.length > 0 && { marginBottom: 8 }]}
+                <PasswordInput
+                  containerStyle={password.length > 0 ? { marginBottom: 8 } : undefined}
                   value={password}
                   onChangeText={setPassword}
-                  secureTextEntry
                   textContentType="newPassword"
                   placeholder="Min. 12 caractères"
                   placeholderTextColor="#9ca3af"

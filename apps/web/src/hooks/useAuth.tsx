@@ -50,9 +50,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }))
   const refreshInFlight = useRef<Promise<void> | null>(null)
 
-  const loadUser = useCallback(async (token: string) => {
+  const loadUser = useCallback(async (token: string, skipRefreshRetry = false) => {
     try {
-      const user = await api.users.me(token)
+      const user = await api.users.me(token, skipRefreshRetry)
       setState(current => ({
         user,
         token,
@@ -70,16 +70,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refresh = (async () => {
       try {
         const session = await api.auth.refresh()
-        if (session) {
-          await loadUser(session.accessToken)
+        if (session?.accessToken) {
+          await loadUser(session.accessToken, true)
         } else {
           setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
         }
       } catch {
         setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+      } finally {
+        refreshInFlight.current = null
       }
-
-      refreshInFlight.current = null
     })()
 
     refreshInFlight.current = refresh

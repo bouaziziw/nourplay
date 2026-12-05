@@ -90,6 +90,8 @@ for (const origin of [apiOrigin, adminOrigin].filter(Boolean)) {
 const nextConfig = {
   transpilePackages: ['@nourplay/ui', '@nourplay/i18n'],
   output: process.platform === 'win32' ? undefined : 'standalone',
+  compress: true,
+  poweredByHeader: false,
   reactStrictMode: true,
   skipTrailingSlashRedirect: true,
   async rewrites() {
@@ -104,6 +106,7 @@ const nextConfig = {
     }
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       { protocol: 'https', hostname: 'img.youtube.com' },
       { protocol: 'https', hostname: 'i.vimeocdn.com' },

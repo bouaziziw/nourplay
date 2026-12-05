@@ -55,7 +55,7 @@ services:
     container_name: nourplay-redis-ui
     restart: unless-stopped
     ports:
-      - '8081:8081'
+      - '8082:8081'
     environment:
       REDIS_HOSTS: 'local:redis:6379:0:secret'
     depends_on:

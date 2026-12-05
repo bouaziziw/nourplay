@@ -314,6 +314,20 @@ describe('AuthService', () => {
       expect(prisma.refreshToken.update).toHaveBeenCalled()
       expect(prisma.refreshToken.update.mock.calls[0][0].where.id).toBe('rt-1')
     })
+
+    it('révoque le token et lève UnauthorizedException si le compte est PENDING ou SUSPENDED', async () => {
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-pending', userId: 'u-1', revokedAt: null,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', email: 'a@b.com', role: 'PARENT', status: 'PENDING', emailVerified: false, deletedAt: null },
+      })
+      prisma.refreshToken.update.mockResolvedValue({})
+
+      await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
+      expect(prisma.refreshToken.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'rt-pending' } }),
+      )
+    })
   })
 
   describe('forgotPassword', () => {

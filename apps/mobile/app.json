@@ -4,6 +4,7 @@
     "slug": "nourplay",
     "scheme": "nourplay",
     "version": "1.0.1",
+    "jsEngine": "hermes",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

@@ -19,7 +19,7 @@ test.describe('Video library (authenticated)', () => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.locator('nav').getByRole('link', { name: 'Vidéothèque', exact: true }).first().click()
     await expect(page.locator('h1:has-text("Vidéothèque")')).toBeVisible()
-    await expect(page.locator('a:has-text("Soumettre")')).toBeVisible()
+    await expect(page.locator('button:has-text("Soumettre"), a:has-text("Soumettre")').first()).toBeVisible()
   })
 
   test('search form has title input, language select, age-rating select', async ({ page }) => {
@@ -52,19 +52,21 @@ test.describe('Video library (authenticated)', () => {
   test('initial page load shows results grid or empty state', async ({ page }) => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.locator('nav').getByRole('link', { name: 'Vidéothèque', exact: true }).first().click()
+    await page.waitForURL(/\/dashboard\/videos/, { timeout: 10_000 })
     // Either a results grid, or an empty-state paragraph
     await expect(
-      page.locator('.grid, p:has-text("Lancez"), p:has-text("Aucun résultat")')
+      page.locator('.grid, p:has-text("Lancez"), p:has-text("Aucun résultat")').first()
     ).toBeVisible({ timeout: 10_000 })
   })
 
   test('filtering by age rating and clicking search does not crash', async ({ page }) => {
     await loginAs(page, process.env.TEST_EMAIL!, process.env.TEST_PASSWORD!)
     await page.locator('nav').getByRole('link', { name: 'Vidéothèque', exact: true }).first().click()
+    await page.waitForURL(/\/dashboard\/videos/, { timeout: 10_000 })
     await page.locator('main select').nth(1).selectOption('AGE_4_PLUS')
     await page.click('button[type=submit]:has-text("Rechercher")')
     await expect(
-      page.locator('.grid, p:has-text("Lancez"), p:has-text("Aucun résultat")')
+      page.locator('.grid, p:has-text("Lancez"), p:has-text("Aucun résultat")').first()
     ).toBeVisible({ timeout: 10_000 })
   })
 

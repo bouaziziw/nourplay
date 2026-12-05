@@ -40,6 +40,7 @@ export type RootStackParamList = {
   ParentPlaylistEdit: {
     playlistId?: string
     playlistName?: string
+    importJobId?: string
     importResult?: {
       imported: number
       pending: number
