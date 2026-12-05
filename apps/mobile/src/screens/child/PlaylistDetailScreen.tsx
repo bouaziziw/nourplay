@@ -23,10 +23,11 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   const auth = useContext(AuthContext)
 
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
+  const [playlistDescription, setPlaylistDescription] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [displayedCount, setDisplayedCount] = useState(10)
 
-  const theme = useMemo(() => getPlaylistTheme(playlistName), [playlistName])
+  const theme = useMemo(() => getPlaylistTheme(playlistName, playlistDescription), [playlistName, playlistDescription])
 
   const visibleVideos = videos.slice(0, displayedCount)
   const hasMore = displayedCount < videos.length
@@ -50,7 +51,10 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   useEffect(() => {
     if (!auth?.token) return
     api.playlists.getById(auth.token, playlistId)
-      .then(pl => setVideos([...pl.playlistVideos].sort((a, b) => a.position - b.position)))
+      .then(pl => {
+        setPlaylistDescription(pl.description)
+        setVideos([...pl.playlistVideos].sort((a, b) => a.position - b.position))
+      })
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [auth?.token, playlistId])

@@ -55,6 +55,10 @@ export default function NewPlaylistPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!token) return
+    if (!form.name.trim()) {
+      setError('Le nom de la playlist est obligatoire.')
+      return
+    }
     setSaving(true)
     setError('')
     try {

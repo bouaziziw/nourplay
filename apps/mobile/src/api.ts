@@ -11,14 +11,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs = 15000, ...fetchInit } = init
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 15000)
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      signal: init.signal ?? controller.signal,
-      headers: { 'Content-Type': 'application/json', ...init.headers },
+      ...fetchInit,
+      signal: fetchInit.signal ?? controller.signal,
+      headers: { 'Content-Type': 'application/json', ...fetchInit.headers },
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as { message?: string | string[] }
@@ -59,6 +60,8 @@ export interface VideoSummary {
   durationSec: number | null
   language: string | null
   ageRating: string
+  validationStatus?: string
+  submitterApprovedAt?: string | null
 }
 
 export interface PlaylistVideo {
@@ -74,6 +77,8 @@ export interface PlaylistDetail {
   visibility: string
   targetAgeGroup: string[]
   languages: string[]
+  shareToken?: string | null
+  scheduledPublishAt: string | null
   createdAt: string
   playlistVideos: PlaylistVideo[]
 }
@@ -83,8 +88,23 @@ export interface PlaylistSummary {
   name: string
   description: string | null
   visibility: string
+  targetAgeGroup?: string[]
+  languages?: string[]
+  shareToken?: string | null
+  scheduledPublishAt?: string | null
   _count: { playlistVideos: number }
   playlistVideos?: { video: { id: string; title: string; thumbnailUrl: string | null } }[]
+  importedVideoCount?: number
+  pendingValidationCount?: number
+  skippedVideoCount?: number
+  validationQueueFailedCount?: number
+}
+
+export interface PlaylistAccess {
+  id: string
+  grantedTo: string
+  role: 'VIEWER' | 'EDITOR'
+  createdAt: string
 }
 
 export interface VideoSearchResult {
@@ -352,11 +372,14 @@ export const api = {
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'
         targetAgeGroup?: string[]
         languages?: string[]
+        importExternalPlaylist?: boolean
+        externalPlaylistUrl?: string
       },
     ) =>
       request<PlaylistSummary>('/playlists', {
         method: 'POST',
         body: JSON.stringify(data),
+        timeoutMs: data.importExternalPlaylist ? 60000 : 15000,
         ...bearer(token),
       }),
 
@@ -401,6 +424,39 @@ export const api = {
         method: 'DELETE',
         ...bearer(token),
       }),
+
+    reorderVideos: (token: string, id: string, videoIds: string[]) =>
+      request<void>(`/playlists/${id}/videos/reorder`, {
+        method: 'PATCH',
+        body: JSON.stringify({ videoIds }),
+        ...bearer(token),
+      }),
+
+    share: (token: string, id: string, data: { email: string; role?: 'VIEWER' | 'EDITOR' }) =>
+      request<PlaylistAccess>(`/playlists/${id}/share`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        ...bearer(token),
+      }),
+
+    revokeShare: (token: string, id: string, userId: string) =>
+      request<void>(`/playlists/${id}/share/${userId}`, {
+        method: 'DELETE',
+        ...bearer(token),
+      }),
+
+    generateShareLink: (token: string, id: string) =>
+      request<{ shareToken: string }>(`/playlists/${id}/share-link`, {
+        method: 'POST',
+        ...bearer(token),
+      }),
+
+    schedule: (token: string, id: string, scheduledPublishAt: string | null) =>
+      request<{ id: string; scheduledPublishAt: string | null }>(`/playlists/${id}/schedule`, {
+        method: 'PATCH',
+        body: JSON.stringify({ scheduledPublishAt }),
+        ...bearer(token),
+      }),
   },
 
   videos: {
@@ -430,6 +486,19 @@ export const api = {
     approveSubmission: (token: string, id: string) =>
       request<{ id: string; validationStatus: string }>(`/videos/${id}/submitter-approval`, {
         method: 'PATCH',
+        ...bearer(token),
+      }),
+
+    approvePlaylistSubmissions: (token: string, playlistId: string) =>
+      request<{ queued: number }>(`/videos/playlists/${playlistId}/submissions/approve`, {
+        method: 'PATCH',
+        ...bearer(token),
+      }),
+
+    updateSubmission: (token: string, id: string, data: { title: string }) =>
+      request<{ id: string; title: string }>(`/videos/submissions/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
         ...bearer(token),
       }),
   },

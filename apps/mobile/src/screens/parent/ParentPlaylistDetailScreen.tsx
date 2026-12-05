@@ -9,6 +9,11 @@ import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistDetail } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
+import {
+  getCategoryBadge,
+  getLanguageBadge,
+  unpackPlaylistDescription,
+} from '../../utils/playlistCategory'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ParentPlaylistDetail'>
 
@@ -91,9 +96,15 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
     )
   }
 
-  const videos = detail?.playlistVideos ?? []
+  const videos = detail
+    ? [...detail.playlistVideos].sort((a, b) => a.position - b.position)
+    : []
   const visibleVideos = videos.slice(0, displayedCount)
   const hasMore = displayedCount < videos.length
+
+  const { category, cleanDescription } = unpackPlaylistDescription(detail?.description, detail?.name ?? playlistName)
+  const categoryBadge = getCategoryBadge(category)
+  const primaryLang = detail?.languages?.[0] ? getLanguageBadge(detail.languages[0]) : null
 
   const handleLoadMore = () => {
     if (hasMore) {
@@ -106,8 +117,18 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
       <View style={styles.meta}>
         <View style={styles.metaTextWrap}>
           <Text style={styles.title} numberOfLines={1}>{detail?.name ?? playlistName}</Text>
-          {detail?.description ? (
-            <Text style={styles.subtitle} numberOfLines={2}>{detail.description}</Text>
+          <View style={styles.badgesRow}>
+            <View style={styles.catBadge}>
+              <Text style={styles.catBadgeText}>{categoryBadge.emoji} {categoryBadge.label}</Text>
+            </View>
+            {primaryLang ? (
+              <View style={styles.langBadge}>
+                <Text style={styles.langBadgeText}>{primaryLang.flag} {primaryLang.label}</Text>
+              </View>
+            ) : null}
+          </View>
+          {cleanDescription ? (
+            <Text style={styles.subtitle} numberOfLines={2}>{cleanDescription}</Text>
           ) : null}
           <Text style={styles.count}>{videos.length} vidéo{videos.length !== 1 ? 's' : ''}</Text>
         </View>
@@ -195,7 +216,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffffff' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   meta: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', gap: 10 },
-  metaTextWrap: { gap: 2 },
+  metaTextWrap: { gap: 4 },
+  badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  catBadge: { backgroundColor: '#eef2ff', borderWidth: 1, borderColor: '#e0e7ff', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  catBadgeText: { fontSize: 11, fontWeight: '700', color: '#4338ca' },
+  langBadge: { backgroundColor: '#f1f5f9', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  langBadgeText: { fontSize: 11, fontWeight: '600', color: '#334155' },
   title: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
   subtitle: { fontSize: 13, color: '#6b7280' },
   count: { fontSize: 12, color: '#9ca3af', marginTop: 2 },

@@ -97,9 +97,11 @@ export default function ChildPlaylistsPage() {
     ? `Sélection du Jour : ${featuredPlaylist.name}`
     : "Sélection du Jour : Les Histoires Éducatives";
 
-  const featuredDesc = featuredPlaylist?.description
+  const cleanFeaturedDesc = featuredPlaylist?.description
     ? unpackPlaylistDescription(featuredPlaylist.description, featuredPlaylist.name).cleanDescription
-    : "Contenu vérifié et validé sans risque pour les enfants. Durée adaptée et sans publicité.";
+    : "";
+  const featuredDesc = cleanFeaturedDesc
+    || "Contenu vérifié et validé sans risque pour les enfants. Durée adaptée et sans publicité.";
 
   if (loading) {
     return (

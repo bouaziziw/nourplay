@@ -148,6 +148,13 @@ export default function EditPlaylistPage() {
           // Convert ISO string to datetime-local format (yyyy-MM-ddTHH:mm)
           setScheduleValue(pl.scheduledPublishAt.slice(0, 16))
         }
+        if (pl.shareToken) {
+          const link = `${window.location.origin}/${locale}/shared/${pl.shareToken}`
+          setShareLink(link)
+          void QRCode.toDataURL(link, { width: 256, margin: 2, color: { dark: '#1e1b4b', light: '#ffffff' } })
+            .then(setQrDataUrl)
+            .catch(() => {})
+        }
       })
       .catch(() => router.replace(`/${locale}/dashboard`))
       .finally(() => setLoading(false))
@@ -209,6 +216,14 @@ export default function EditPlaylistPage() {
         targetAgeGroup: meta.targetAgeGroup,
         languages: meta.language ? [meta.language] : ['fr'],
       })
+      setPlaylist(pl => pl ? {
+        ...pl,
+        name: meta.name.trim(),
+        description: packedDesc || null,
+        visibility: meta.visibility,
+        targetAgeGroup: meta.targetAgeGroup,
+        languages: meta.language ? [meta.language] : ['fr'],
+      } : null)
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err: unknown) {

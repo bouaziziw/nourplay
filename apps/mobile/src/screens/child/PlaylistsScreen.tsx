@@ -13,6 +13,7 @@ import { sendLocalScreenTimeNotification } from '../../hooks/usePushNotification
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
 import { getAuthErrorMessage } from '../../utils/authError'
+import { unpackPlaylistDescription } from '../../utils/playlistCategory'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChildPlaylists'>
 
@@ -109,9 +110,11 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
     ? `Sélection du Jour : ${featuredPlaylist.name}`
     : "Sélection du Jour : Les Histoires Éducatives"
 
-  const featuredDesc = featuredPlaylist?.description
-    ? featuredPlaylist.description
-    : "Contenu vérifié et validé sans risque pour les enfants. Durée adaptée et sans publicité."
+  const cleanFeaturedDesc = featuredPlaylist?.description
+    ? unpackPlaylistDescription(featuredPlaylist.description, featuredPlaylist.name).cleanDescription
+    : ''
+  const featuredDesc = cleanFeaturedDesc
+    || "Contenu vérifié et validé sans risque pour les enfants. Durée adaptée et sans publicité."
 
   const handlePlayFeatured = () => {
     if (featuredFirstVideo && featuredPlaylist) {

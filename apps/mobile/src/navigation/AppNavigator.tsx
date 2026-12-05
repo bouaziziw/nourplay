@@ -37,7 +37,16 @@ export type RootStackParamList = {
   Watch: { videoId: string; playlistId?: string; fallbackVideo?: { id: string; title: string; embedUrl: string; thumbnailUrl: string | null; durationSec: number | null; language: string | null; ageRating: string } }
   ParentTabs: undefined
   ParentPlaylistDetail: { playlistId: string; playlistName: string }
-  ParentPlaylistEdit: { playlistId?: string; playlistName?: string } | undefined
+  ParentPlaylistEdit: {
+    playlistId?: string
+    playlistName?: string
+    importResult?: {
+      imported: number
+      pending: number
+      skipped: number
+      queueFailed: number
+    }
+  } | undefined
   ParentProfileEdit: { profileId?: string; displayName?: string } | undefined
 }
 

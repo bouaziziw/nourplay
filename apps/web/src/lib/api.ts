@@ -125,6 +125,7 @@ export interface PlaylistDetail {
   visibility: string
   targetAgeGroup: string[]
   languages: string[]
+  shareToken?: string | null
   scheduledPublishAt: string | null
   createdAt: string
   playlistVideos: PlaylistVideo[]

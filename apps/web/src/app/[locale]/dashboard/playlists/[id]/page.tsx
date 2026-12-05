@@ -79,7 +79,7 @@ export default function ParentPlaylistPage() {
       .finally(() => setLoading(false))
   }, [token, id])
 
-  const videos = playlist ? playlist.playlistVideos.sort((a, b) => a.position - b.position) : []
+  const videos = playlist ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position) : []
   const hasMore = visibleCount < videos.length
   const visibleVideos = videos.slice(0, visibleCount)
 
