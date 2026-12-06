@@ -165,7 +165,8 @@ export class AuthController {
   @ApiOperation({ summary: 'Rotation du refresh token' })
   @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Aucun refresh token présent' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const token = req.cookies?.[REFRESH_COOKIE] || req.body?.refreshToken || (req.headers['x-refresh-token'] as string)
+    const rawToken = req.cookies?.[REFRESH_COOKIE] || req.body?.refreshToken || req.headers['x-refresh-token']
+    const token = typeof rawToken === 'string' ? rawToken.trim() : ''
     if (!token) {
       res.status(HttpStatus.NO_CONTENT)
       return

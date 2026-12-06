@@ -409,6 +409,12 @@ describe('Auth — integration (Supertest)', () => {
       await supertest(app.getHttpServer())
         .post('/api/v1/auth/refresh')
         .expect(204)
+    })
+
+    it('204: refreshToken non-chaîne ignoré proprement sans erreur 500', async () => {
+      await supertest(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: { invalid: true } })
         .expect(204)
     })
   })

@@ -50,16 +50,18 @@ function formatRedisError(err: unknown): string {
 const connection = new Redis(REDIS_URL, connectionOptions)
 const prisma = new PrismaClient()
 
+let hasLoggedRedisError = false
+let hasLoggedWorkerError = false
+
 connection.on('connect', () => {
+  hasLoggedRedisError = false
   console.log('[validator] Redis connection established')
 })
 
-let lastRedisError = 0
 connection.on('error', (err) => {
-  const now = Date.now()
-  if (now - lastRedisError > 10000) {
-    lastRedisError = now
-    console.warn('[validator] Redis connection error:', formatRedisError(err))
+  if (!hasLoggedRedisError) {
+    hasLoggedRedisError = true
+    console.warn('[validator] Redis unavailable (retrying in background):', formatRedisError(err))
   }
 })
 
@@ -225,6 +227,7 @@ const worker = new Worker(
 )
 
 worker.on('ready', () => {
+  hasLoggedWorkerError = false
   console.log(`[validator] Worker ready and listening on queue "${QUEUE_NAME}"`)
 })
 
@@ -240,12 +243,10 @@ worker.on('failed', (job, err) => {
   console.error(`[validator] Job ${job?.id} failed:`, err.message)
 })
 
-let lastWorkerError = 0
 worker.on('error', (err) => {
-  const now = Date.now()
-  if (now - lastWorkerError > 10000) {
-    lastWorkerError = now
-    console.warn('[validator] Worker error:', formatRedisError(err))
+  if (!hasLoggedWorkerError) {
+    hasLoggedWorkerError = true
+    console.warn('[validator] Worker waiting for Redis:', formatRedisError(err))
   }
 })
 

@@ -42,12 +42,17 @@ export function isRedisReady(redis?: { status?: string } | null): boolean {
           lazyConnect: true,
           retryStrategy: (times) => Math.min(times * 1000, 15000),
         })
-        let lastLogged = 0
+        let hasLoggedError = false
+        client.on('ready', () => {
+          if (hasLoggedError) {
+            hasLoggedError = false
+            logger.log('Redis connection established')
+          }
+        })
         client.on('error', (err) => {
-          const now = Date.now()
-          if (now - lastLogged > 15000) {
-            lastLogged = now
-            logger.warn(`Redis connection error: ${formatRedisError(err)}`)
+          if (!hasLoggedError) {
+            hasLoggedError = true
+            logger.warn(`Redis connection unavailable (retrying in background): ${formatRedisError(err)}`)
           }
         })
         return client

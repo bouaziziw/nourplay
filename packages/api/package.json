@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
-    "build": "nest build",
+    "build": "node scripts/vercel-migrate.js && nest build",
     "start": "node dist/main",
     "lint": "eslint \"{src,test}/**/*.ts\" --fix",
     "test": "vitest run",

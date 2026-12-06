@@ -54,12 +54,11 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
       return
     }
     try {
-      let lastWarned = 0
+      let hasLoggedWarning = false
       const logWorkerWarning = (err: unknown) => {
-        const now = Date.now()
-        if (now - lastWarned > 15000) {
-          lastWarned = now
-          this.logger.warn(`PlaylistImport worker warning: ${formatRedisError(err)}`)
+        if (!hasLoggedWarning) {
+          hasLoggedWarning = true
+          this.logger.warn(`PlaylistImport worker waiting for Redis: ${formatRedisError(err)}`)
         }
       }
 
@@ -70,6 +69,12 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
           : this.redis
       if (workerConn !== this.redis) {
         this.workerConnection = workerConn
+        workerConn.on('ready', () => {
+          if (hasLoggedWarning) {
+            hasLoggedWarning = false
+            this.logger.log('PlaylistImport worker connected to Redis')
+          }
+        })
         workerConn.on('error', logWorkerWarning)
       }
 
