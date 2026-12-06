@@ -1,9 +1,10 @@
 import React, { useContext } from 'react'
-import { ActivityIndicator, TouchableOpacity, Text, View } from 'react-native'
+import { ActivityIndicator, Text, View } from 'react-native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
 import { usePushNotifications } from '../hooks/usePushNotifications'
+import { TvFocusable } from '../components/TvFocusable'
 import { isTVDevice, TV_THEME } from '../utils/tv'
 
 // Auth screens
@@ -92,7 +93,7 @@ export default function AppNavigator() {
           ? 'Login'
           : auth.parentModeUnlocked
             ? 'ParentTabs'
-            : childCtx.session || isTV
+            : childCtx.session
               ? 'ChildPlaylists'
               : 'ProfileSelector'
       }
@@ -165,14 +166,15 @@ function LockParentModeAction() {
   const auth = useContext(AuthContext)
   const childSession = useContext(ChildSessionContext)
   return (
-    <TouchableOpacity
+    <TvFocusable
       onPress={() => {
         auth?.lockParentMode()
         void childSession?.clear()
       }}
-      style={{ paddingHorizontal: 10, paddingVertical: 6 }}
+      focusColor={TV_THEME.focusAccent}
+      style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
     >
       <Text style={{ color: '#1c90d8', fontWeight: '700', fontSize: 13 }}>Verrouiller</Text>
-    </TouchableOpacity>
+    </TvFocusable>
   )
 }

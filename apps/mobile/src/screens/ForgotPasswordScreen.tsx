@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -8,6 +8,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { RootStackParamList } from '../navigation/AppNavigator'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
+import { TvFocusable } from '../components/TvFocusable'
+import { TV_THEME } from '../utils/tv'
 import { extractTokenFromInput, getAuthErrorMessage, isStrongPassword, isValidEmail } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ForgotPassword'>
@@ -88,9 +90,9 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                 <Text style={styles.descCenter}>
                   Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.
                 </Text>
-                <TouchableOpacity style={styles.btn} onPress={() => navigation.navigate('Login')}>
+                <TvFocusable style={styles.btn} focusColor={TV_THEME.gold} onPress={() => navigation.navigate('Login')}>
                   <Text style={styles.btnText}>Se connecter</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             ) : showResetForm ? (
               <>
@@ -139,22 +141,24 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   onSubmitEditing={handleResetPassword}
                 />
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.btn, (loading || !tokenInput.trim() || !newPassword || !confirmPassword) && styles.btnDisabled]}
+                  focusColor={TV_THEME.gold}
                   onPress={handleResetPassword}
                   disabled={loading || !tokenInput.trim() || !newPassword || !confirmPassword}
                 >
                   {loading
                     ? <ActivityIndicator color="#fff" />
                     : <Text style={styles.btnText}>Changer le mot de passe</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.linkBtn}
+                  focusColor={TV_THEME.focusAccent}
                   onPress={() => { setShowResetForm(false); setError('') }}
                 >
                   <Text style={styles.linkText}>Renvoyer un email de réinitialisation</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </>
             ) : sent ? (
               <View style={styles.centerBox}>
@@ -166,16 +170,17 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   Si un compte existe pour <Text style={styles.bold}>{email.trim()}</Text>, vous recevrez un lien de réinitialisation sous quelques minutes. Vérifiez vos spams si nécessaire.
                 </Text>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.secondaryBtn}
+                  focusColor={TV_THEME.focusAccent}
                   onPress={() => { setShowResetForm(true); setError('') }}
                 >
                   <Text style={styles.secondaryBtnText}>J&apos;ai reçu le lien / code</Text>
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity style={styles.btn} onPress={() => navigation.navigate('Login')}>
+                <TvFocusable style={styles.btn} focusColor={TV_THEME.gold} onPress={() => navigation.navigate('Login')}>
                   <Text style={styles.btnText}>Retour à la connexion</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             ) : (
               <>
@@ -204,26 +209,28 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   onSubmitEditing={handleSend}
                 />
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.btn, (loading || !email.trim()) && styles.btnDisabled]}
+                  focusColor={TV_THEME.gold}
                   onPress={handleSend}
                   disabled={loading || !email.trim()}
                 >
                   {loading
                     ? <ActivityIndicator color="#fff" />
                     : <Text style={styles.btnText}>Envoyer le lien</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.linkBtn}
+                  focusColor={TV_THEME.focusAccent}
                   onPress={() => { setShowResetForm(true); setError('') }}
                 >
                   <Text style={styles.linkText}>J&apos;ai déjà un lien ou un code</Text>
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity style={styles.linkBtn} onPress={() => navigation.navigate('Login')}>
+                <TvFocusable style={styles.linkBtn} focusColor={TV_THEME.focusAccent} onPress={() => navigation.navigate('Login')}>
                   <Text style={styles.backText}>Retour à la connexion</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </>
             )}
           </View>

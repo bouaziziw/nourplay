@@ -111,13 +111,14 @@ export function TvInfoModal({
                   onClose()
                   onOpenPlaylist()
                 }}
+                focusColor={TV_THEME.focusAccent}
                 style={styles.secondaryBtn}
               >
                 <Text style={styles.secondaryBtnText}>📂 Voir les épisodes</Text>
               </TvFocusable>
             ) : null}
 
-            <TvFocusable onPress={onClose} style={styles.closeBtn}>
+            <TvFocusable onPress={onClose} focusColor={TV_THEME.focusAccent} style={styles.closeBtn}>
               <Text style={styles.closeBtnText}>Fermer</Text>
             </TvFocusable>
           </View>

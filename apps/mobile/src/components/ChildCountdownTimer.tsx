@@ -53,18 +53,28 @@ export function ChildCountdownTimer({
   useEffect(() => {
     if (!hasLimit) return
 
-    const update = () => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let cancelled = false
+
+    const scheduleNext = () => {
+      if (cancelled) return
       const remaining = calculateRemaining()
       setRemainingSec(remaining)
       if (remaining !== null && remaining <= 0 && !expiredRef.current) {
         expiredRef.current = true
         onExpire?.()
+        return
       }
+      // Update every 15s when plenty of time remains (> 5m), every 1s in final 5 minutes
+      const intervalMs = remaining !== null && remaining > 300 ? 15000 : 1000
+      timer = setTimeout(scheduleNext, intervalMs)
     }
 
-    update()
-    const timer = setInterval(update, 1000)
-    return () => clearInterval(timer)
+    scheduleNext()
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
   }, [hasLimit, calculateRemaining, onExpire])
 
   if (!hasLimit || remainingSec === null) return null

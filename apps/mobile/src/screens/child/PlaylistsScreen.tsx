@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Alert, ScrollView, Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useFocusEffect } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext, isWithinSchedule } from '../../hooks/useChildSession'
@@ -13,7 +14,6 @@ import {
   InProgressItem,
   PlaylistSummary,
   VideoFavorite,
-  VideoSearchResult,
   VideoSummary,
   WatchHistoryItem,
 } from '../../api'
@@ -22,19 +22,14 @@ import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
 import { TvFocusable } from '../../components/TvFocusable'
 import { OptimizedImage } from '../../components/OptimizedImage'
-import { TvHomeView } from '../../components/tv/TvHomeView'
+import { TvHomeView, type ChildApprovedVideo } from '../../components/tv/TvHomeView'
 import { useIsTV } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 import { unpackPlaylistDescription } from '../../utils/playlistCategory'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChildPlaylists'>
 
-const MOCK_FALLBACK_CARDS = [
-  { id: 'alphabet', name: "Apprendre l'Alphabet", color: '#0ea5e9' },
-  { id: 'contes', name: "Contes & Sagesse", color: '#0284c7' },
-  { id: 'sciences', name: "Découverte des Sciences", color: '#0369a1' },
-  { id: 'chansons', name: "Chansons Douces", color: '#075985' },
-]
+const CARD_PALETTE = ['#0ea5e9', '#0284c7', '#0369a1', '#075985']
 
 export default function ChildPlaylistsScreen({ navigation }: Props) {
   const auth = useContext(AuthContext)
@@ -44,7 +39,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([])
   const [inProgress, setInProgress] = useState<InProgressItem[]>([])
-  const [recentVideos, setRecentVideos] = useState<VideoSearchResult[]>([])
+  const [approvedVideos, setApprovedVideos] = useState<ChildApprovedVideo[]>([])
   const [favorites, setFavorites] = useState<VideoFavorite[]>([])
   const [history, setHistory] = useState<WatchHistoryItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -52,52 +47,158 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
   const [showFavorites, setShowFavorites] = useState(false)
   const [favoritesLoading, setFavoritesLoading] = useState(false)
   const violationHandledRef = useRef(false)
+  const initialLoadedRef = useRef(false)
 
   const openFavorites = useCallback(() => {
     setShowFavorites(true)
     if (!auth?.token || !session?.profileId) return
     setFavoritesLoading(true)
     api.favorites.list(auth.token, session.profileId)
-      .then(setFavorites)
+      .then((favs) => {
+        setFavorites(favs.filter((f) => !f.video.validationStatus || f.video.validationStatus === 'APPROVED'))
+      })
       .catch(() => setFavorites([]))
       .finally(() => setFavoritesLoading(false))
   }, [auth?.token, session?.profileId])
 
-  const loadPlaylists = useCallback(() => {
+  const loadPlaylists = useCallback(async () => {
     if (!auth?.token) return
     const token = auth.token
-    const profileId = session?.profileId
+    let profileId = session?.profileId
     setLoadError('')
 
-    if (isTV) {
-      Promise.all([
-        api.playlists.list(token),
-        profileId ? api.users.getInProgress(token, profileId).catch(() => [] as InProgressItem[]) : Promise.resolve([] as InProgressItem[]),
-        api.videos.search(token, { page: 1, limit: 24 }).then((r) => r.items).catch(() => [] as VideoSearchResult[]),
-        profileId ? api.favorites.list(token, profileId).catch(() => [] as VideoFavorite[]) : Promise.resolve([] as VideoFavorite[]),
-        profileId ? api.users.getWatchHistory(token, profileId, 24).catch(() => [] as WatchHistoryItem[]) : Promise.resolve([] as WatchHistoryItem[]),
-      ])
-        .then(([pl, ip, vids, favs, hist]) => {
-          setPlaylists(pl)
-          setInProgress(ip)
-          setRecentVideos(vids)
-          setFavorites(favs)
-          setHistory(hist)
+    try {
+      // Ensure TV always operates under an active, eligible child profile session
+      if (isTV && !profileId && childCtx) {
+        const profs = await api.users.profiles(token).catch(() => [])
+        const eligible = profs.find((p) => !p.isViewingBlocked && isWithinSchedule(p.viewingSchedule))
+        if (!eligible) {
+          setLoading(false)
+          navigation.replace('ProfileSelector')
+          return
+        }
+        await childCtx.set({
+          profileId: eligible.id,
+          displayName: eligible.displayName,
+          ageGroup: eligible.ageGroup,
+          dailyLimitMin: eligible.dailyLimitMin,
+          sessionLimitMin: eligible.sessionLimitMin,
+          viewingSchedule: eligible.viewingSchedule,
         })
-        .catch((err) => setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.')))
-        .finally(() => setLoading(false))
-      return
+        profileId = eligible.id
+      }
+
+      const pl = await api.playlists.list(token, profileId)
+      setPlaylists(pl)
+      setLoading(false)
+      initialLoadedRef.current = true
+
+      if (!isTV) return
+
+      // Progressive non-blocking hydration on TV:
+      // Only videos inside parent playlists with APPROVED status (never global catalog)
+      const playlistsWithVideos = pl.filter((p) => (p._count?.playlistVideos ?? 0) > 0).slice(0, 8)
+      const [playlistPages, ip, favs, hist] = await Promise.all([
+        Promise.allSettled(
+          playlistsWithVideos.map((p) =>
+            api.playlists
+              .getVideos(token, p.id, { page: 1, limit: 16, profileId })
+              .then((res) => ({ playlistId: p.id, playlistName: p.name, items: res.items })),
+          ),
+        ),
+        profileId
+          ? api.users.getInProgress(token, profileId).catch(() => [] as InProgressItem[])
+          : Promise.resolve([] as InProgressItem[]),
+        profileId
+          ? api.favorites.list(token, profileId).catch(() => [] as VideoFavorite[])
+          : Promise.resolve([] as VideoFavorite[]),
+        profileId
+          ? api.users.getWatchHistory(token, profileId, 24).catch(() => [] as WatchHistoryItem[])
+          : Promise.resolve([] as WatchHistoryItem[]),
+      ])
+
+      const seen = new Set<string>()
+      const approvedList: ChildApprovedVideo[] = []
+      const approvedByPlaylist = new Map<string, { count: number; preview: NonNullable<PlaylistSummary['playlistVideos']> }>()
+
+      for (const res of playlistPages) {
+        if (res.status !== 'fulfilled') continue
+        const { playlistId, playlistName, items } = res.value
+        const approvedItems = items.filter(
+          (pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED',
+        )
+        approvedByPlaylist.set(playlistId, {
+          count: approvedItems.length,
+          preview: approvedItems.slice(0, 4).map((pv) => ({
+            video: {
+              id: pv.video.id,
+              title: pv.video.title,
+              thumbnailUrl: pv.video.thumbnailUrl,
+              durationSec: pv.video.durationSec,
+            },
+          })),
+        })
+        for (const pv of approvedItems) {
+          if (seen.has(pv.video.id)) continue
+          seen.add(pv.video.id)
+          approvedList.push({
+            ...pv.video,
+            playlistId,
+            playlistName,
+          })
+        }
+      }
+
+      // Sync playlist previews with strictly approved videos and exclude unapproved/empty playlists
+      if (approvedByPlaylist.size > 0) {
+        setPlaylists((prev) =>
+          prev
+            .map((p) => {
+              const info = approvedByPlaylist.get(p.id)
+              if (!info) return p
+              return {
+                ...p,
+                _count: {
+                  ...p._count,
+                  playlistVideos: info.count < 16 ? info.count : p._count.playlistVideos,
+                },
+                playlistVideos: info.preview,
+              }
+            })
+            .filter((p) => {
+              const info = approvedByPlaylist.get(p.id)
+              return info ? info.count > 0 : (p._count?.playlistVideos ?? 0) > 0
+            }),
+        )
+      }
+
+      setApprovedVideos(approvedList)
+
+      // Child mode: only show resume/favorites/history for videos present in parent's approved playlists
+      const allowAllApproved = pl.length === 0 ? false : playlistsWithVideos.length === 0
+      const isAllowedChildVideo = (videoId: string, validationStatus?: string) => {
+        if (validationStatus && validationStatus !== 'APPROVED') return false
+        if (seen.size > 0) return seen.has(videoId)
+        return allowAllApproved
+      }
+
+      setInProgress(ip.filter((item) => isAllowedChildVideo(item.video.id)))
+      setFavorites(favs.filter((item) => isAllowedChildVideo(item.video.id, item.video.validationStatus)))
+      setHistory(hist.filter((item) => isAllowedChildVideo(item.video.id)))
+    } catch (err) {
+      setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.'))
+      setLoading(false)
     }
+  }, [auth?.token, isTV, session?.profileId, childCtx, navigation])
 
-    api.playlists.list(token)
-      .then(setPlaylists)
-      .catch((err) => setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.')))
-      .finally(() => setLoading(false))
-  }, [auth?.token, isTV, session?.profileId])
-
-  useEffect(() => {
-    loadPlaylists()
-  }, [loadPlaylists])
+  useFocusEffect(
+    useCallback(() => {
+      if (!initialLoadedRef.current) {
+        setLoading(true)
+      }
+      void loadPlaylists()
+    }, [loadPlaylists]),
+  )
 
   useEffect(() => {
     if (!session) {
@@ -144,14 +245,15 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
 
   const featuredTitle = featuredPlaylist
     ? `Sélection du Jour : ${featuredPlaylist.name}`
-    : 'Sélection du Jour : Les Histoires Éducatives'
+    : 'Aucune playlist disponible'
 
   const cleanFeaturedDesc = featuredPlaylist?.description
     ? unpackPlaylistDescription(featuredPlaylist.description, featuredPlaylist.name).cleanDescription
     : ''
-  const featuredDesc =
-    cleanFeaturedDesc ||
-    'Contenu vérifié et validé sans risque pour les enfants. Durée adaptée et sans publicité.'
+  const featuredDesc = featuredPlaylist
+    ? cleanFeaturedDesc ||
+      'Contenu vérifié et validé par le parent. Durée adaptée et sans publicité.'
+    : 'Demandez à un parent d’ajouter et de valider des vidéos depuis son espace.'
 
   const handlePlayFeatured = useCallback(() => {
     if (featuredFirstVideo && featuredPlaylist) {
@@ -167,7 +269,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
     } else {
       Alert.alert(
         'Aucune playlist',
-        'Aucune vidéo disponible pour le moment. Un parent peut créer une playlist depuis son espace.',
+        'Aucune vidéo validée disponible pour le moment. Un parent peut créer une playlist depuis son espace.',
       )
     }
   }, [featuredFirstVideo, featuredPlaylist, navigation])
@@ -249,7 +351,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
       <TvHomeView
         playlists={playlists}
         inProgress={inProgress}
-        recentVideos={recentVideos}
+        approvedVideos={approvedVideos}
         favorites={favorites}
         history={history}
         loading={loading}
@@ -257,7 +359,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
         session={session ?? null}
         onRetry={() => {
           setLoading(true)
-          loadPlaylists()
+          void loadPlaylists()
         }}
         onOpenPlaylist={handleOpenPlaylist}
         onPlayVideo={handlePlayVideo}
@@ -303,21 +405,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                 sessionLimitMin={session.sessionLimitMin}
                 dailyLimitMin={session.dailyLimitMin}
                 activatedAt={session.activatedAt}
-                onExpire={() => {
-                  void sendLocalScreenTimeNotification(session.displayName)
-                  if (auth?.token && session.profileId) {
-                    void api.users.notifySessionExpired(auth.token, session.profileId).catch(() => {})
-                  }
-                  Alert.alert('Temps écoulé ⏰', `La session de ${session.displayName} est terminée pour aujourd'hui.`, [
-                    {
-                      text: 'OK',
-                      onPress: () => {
-                        void childCtx?.clear()
-                        navigation.navigate('ProfileSelector')
-                      },
-                    },
-                  ])
-                }}
+                onExpire={handleTimerExpire}
               />
             ) : null}
 
@@ -340,15 +428,17 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
               {featuredDesc}
             </Text>
 
-            <View style={styles.heroActions}>
-              <TouchableOpacity
-                style={styles.heroPlayBtn}
-                activeOpacity={0.85}
-                onPress={handlePlayFeatured}
-              >
-                <Text style={styles.heroPlayBtnText}>▶ Lire la vidéo</Text>
-              </TouchableOpacity>
-            </View>
+            {featuredPlaylist ? (
+              <View style={styles.heroActions}>
+                <TouchableOpacity
+                  style={styles.heroPlayBtn}
+                  activeOpacity={0.85}
+                  onPress={handlePlayFeatured}
+                >
+                  <Text style={styles.heroPlayBtnText}>▶ Lire la vidéo</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.sectionHeader}>
@@ -363,7 +453,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
           ) : loadError ? (
             <View style={styles.center}>
               <Text style={styles.errorText}>{loadError}</Text>
-              <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadPlaylists() }}>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); void loadPlaylists() }}>
                 <Text style={styles.retryBtnText}>Réessayer</Text>
               </TouchableOpacity>
             </View>
@@ -377,7 +467,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
               columnWrapperStyle={styles.row}
               renderItem={({ item: pl, index }) => {
                 const firstThumb = pl.playlistVideos?.[0]?.video?.thumbnailUrl
-                const cardBg = MOCK_FALLBACK_CARDS[index % MOCK_FALLBACK_CARDS.length].color
+                const cardBg = CARD_PALETTE[index % CARD_PALETTE.length]
 
                 return (
                   <TouchableOpacity
@@ -401,26 +491,13 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
               }}
             />
           ) : (
-            <FlatList
-              data={MOCK_FALLBACK_CARDS}
-              keyExtractor={(card) => card.id}
-              numColumns={2}
-              scrollEnabled={false}
-              contentContainerStyle={styles.list}
-              columnWrapperStyle={styles.row}
-              renderItem={({ item: card }) => (
-                <View style={styles.card}>
-                  <View style={[styles.cardThumb, { backgroundColor: card.color }]}>
-                    <View style={styles.cardPlayBadge}>
-                      <Text style={styles.cardPlayIcon}>▶</Text>
-                    </View>
-                  </View>
-                  <View style={styles.cardBody}>
-                    <Text style={styles.cardTitle} numberOfLines={2}>{card.name}</Text>
-                  </View>
-                </View>
-              )}
-            />
+            <View style={styles.center}>
+              <Text style={styles.emptyEmoji}>🎬</Text>
+              <Text style={styles.emptyTitle}>Aucune playlist approuvée</Text>
+              <Text style={styles.emptySub}>
+                Demande à un parent d&apos;ajouter et de valider des vidéos depuis son espace.
+              </Text>
+            </View>
           )}
         </ScrollView>
 
@@ -431,7 +508,6 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // Mobile Styles
   mobileContainer: { flex: 1, backgroundColor: '#ffffff' },
   safe: { flex: 1, backgroundColor: '#ffffff' },
   header: {
@@ -524,6 +600,9 @@ const styles = StyleSheet.create({
   errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600', textAlign: 'center', marginBottom: 12 },
   retryBtn: { backgroundColor: '#1c90d8', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10, minHeight: 42, justifyContent: 'center' },
   retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  emptyEmoji: { fontSize: 40, marginBottom: 10 },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 4, textAlign: 'center' },
+  emptySub: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 19 },
   favBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   favSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 28, maxHeight: '70%' },
   favHandle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 12 },

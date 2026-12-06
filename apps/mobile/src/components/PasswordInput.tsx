@@ -4,10 +4,11 @@ import {
   Text,
   TextInput,
   TextInputProps,
-  TouchableOpacity,
   View,
   ViewStyle,
 } from 'react-native'
+import { TvFocusable } from './TvFocusable'
+import { TV_THEME } from '../utils/tv'
 
 interface PasswordInputProps extends Omit<TextInputProps, 'secureTextEntry'> {
   containerStyle?: ViewStyle
@@ -33,17 +34,18 @@ export function PasswordInput({
         accessibilityLabel={accessibilityLabel}
         style={[styles.input, style]}
       />
-      <TouchableOpacity
+      <TvFocusable
         onPress={() => setVisible(v => !v)}
         accessibilityRole="button"
         accessibilityLabel={toggleLabel}
         accessibilityState={{ checked: visible }}
         accessibilityHint="Appuyez deux fois pour afficher ou masquer le mot de passe"
         hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        focusColor={TV_THEME.focusAccent}
         style={styles.eyeBtn}
       >
         <Text style={styles.eyeIcon}>{visible ? '🙈' : '👁️'}</Text>
-      </TouchableOpacity>
+      </TvFocusable>
     </View>
   )
 }

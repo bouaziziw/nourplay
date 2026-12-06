@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react'
+import React, { Component, useEffect, useMemo, useRef, useCallback, useState } from 'react'
 import { View, Text, StyleSheet, AppState, ActivityIndicator } from 'react-native'
 import { WebView } from 'react-native-webview'
 import type {
@@ -10,12 +10,18 @@ import type {
 import { VideoView, useVideoPlayer } from 'expo-video'
 import { useEventListener } from 'expo'
 import { TvFocusable } from './TvFocusable'
-import { useIsTV } from '../utils/tv'
+import { TV_THEME, useIsTV } from '../utils/tv'
+import {
+  buildSafeEmbedUrl,
+  detectContentType,
+  formatNativePlayerError,
+  validateVideoPlaybackUrl,
+} from '../utils/videoPlayback'
 
 const APP_ORIGIN = process.env.EXPO_PUBLIC_APP_URL ?? 'https://nour-play.app'
 
 interface Props {
-  embedUrl: string
+  embedUrl?: string | null
   title: string
   onWatched?: (durationSec: number, completed: boolean) => void
   autoMarkCompleteAfterSec?: number
@@ -24,77 +30,10 @@ interface Props {
   onToggleFullscreen?: () => void
 }
 
-function isDirectMediaUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw)
-    const pathname = u.pathname.toLowerCase()
-    return (
-      pathname.endsWith('.mp4') ||
-      pathname.endsWith('.m3u8') ||
-      pathname.endsWith('.mpd') ||
-      pathname.endsWith('.webm') ||
-      pathname.endsWith('.mov') ||
-      pathname.endsWith('.mkv')
-    )
-  } catch {
-    return false
-  }
-}
-
-function detectContentType(raw: string): 'hls' | 'dash' | 'progressive' {
-  const lower = raw.toLowerCase()
-  if (lower.includes('.m3u8')) return 'hls'
-  if (lower.includes('.mpd')) return 'dash'
-  return 'progressive'
-}
-
-function buildSafeEmbedUrl(raw: string): string {
-  try {
-    const u = new URL(raw)
-
-    if (u.hostname.includes('youtube.com') || u.hostname.includes('youtu.be')) {
-      let videoId = ''
-      if (u.pathname.startsWith('/embed/')) {
-        videoId = u.pathname.replace('/embed/', '').split('/')[0]
-      } else if (u.searchParams.has('v')) {
-        videoId = u.searchParams.get('v')!
-      } else if (u.hostname === 'youtu.be') {
-        videoId = u.pathname.slice(1)
-      }
-      if (!videoId) return raw
-      const params = new URLSearchParams({
-        rel: '0',
-        modestbranding: '1',
-        enablejsapi: '1',
-        playsinline: '1',
-        autoplay: '1',
-        fs: '0',
-        origin: APP_ORIGIN,
-      })
-      return `https://www.youtube.com/embed/${videoId}?${params}`
-    }
-
-    if (u.hostname.includes('vimeo.com')) {
-      const videoId = u.pathname.split('/').filter(Boolean).pop()
-      if (!videoId) return raw
-      return `https://player.vimeo.com/video/${videoId}?dnt=1&byline=0&title=0&portrait=0&autoplay=1`
-    }
-
-    if (u.hostname.includes('dailymotion.com')) {
-      const videoId = u.pathname.split('/').pop()
-      if (!videoId) return raw
-      return `https://www.dailymotion.com/embed/video/${videoId}?sharing-enable=false&ui-logo=false&autoplay=1`
-    }
-
-    return raw
-  } catch {
-    return raw
-  }
-}
-
 const ALLOWED_EMBED_HOSTS = [
   'youtube.com',
   'www.youtube.com',
+  'm.youtube.com',
   'youtube-nocookie.com',
   'www.youtube-nocookie.com',
   'youtu.be',
@@ -102,6 +41,7 @@ const ALLOWED_EMBED_HOSTS = [
   'vimeo.com',
   'dailymotion.com',
   'www.dailymotion.com',
+  'geo.dailymotion.com',
   'accounts.google.com',
 ]
 
@@ -111,7 +51,6 @@ function isAllowedEmbedNavigation(req: ShouldStartLoadRequest): boolean {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
-    // Allow subframes/media hosts inside the embed player
     if (!req.isTopFrame) return true
     return ALLOWED_EMBED_HOSTS.some(
       (host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`),
@@ -153,6 +92,65 @@ const REMOTE_KEY_LISTENER_JS = `
   true;
 `
 
+interface BoundaryProps {
+  resetKey: string
+  isTV: boolean
+  isFullscreen: boolean
+  children: React.ReactNode
+}
+
+interface BoundaryState {
+  hasError: boolean
+  message: string
+}
+
+class PlayerErrorBoundary extends Component<BoundaryProps, BoundaryState> {
+  state: BoundaryState = { hasError: false, message: '' }
+
+  static getDerivedStateFromError(error: Error): BoundaryState {
+    return {
+      hasError: true,
+      message: error?.message || 'Une erreur inattendue est survenue dans le lecteur vidéo.',
+    }
+  }
+
+  componentDidUpdate(prevProps: BoundaryProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' })
+    }
+  }
+
+  handleRetry = () => {
+    this.setState({ hasError: false, message: '' })
+  }
+
+  render() {
+    if (this.state.hasError) {
+      const { isTV, isFullscreen } = this.props
+      return (
+        <View style={[styles.container, isTV && styles.containerTV, isFullscreen && styles.containerFullscreen]}>
+          <View style={[styles.wrapper, isFullscreen && styles.wrapperFullscreen]}>
+            <View style={styles.overlayState}>
+              <Text style={styles.errorIcon}>⚠️</Text>
+              <Text style={styles.errorTitle}>Lecture impossible</Text>
+              <Text style={styles.errorDesc}>{this.state.message}</Text>
+              <TvFocusable
+                style={[styles.retryBtn, isTV && styles.tvBtn]}
+                focusColor={TV_THEME.gold}
+                onPress={this.handleRetry}
+                hasTVPreferredFocus
+              >
+                <Text style={styles.retryBtnText}>↻ Réessayer</Text>
+              </TvFocusable>
+            </View>
+          </View>
+        </View>
+      )
+    }
+    return this.props.children
+  }
+}
+
 interface NativeMedia3Props {
   mediaUrl: string
   isTV: boolean
@@ -186,24 +184,32 @@ function NativeMedia3Player({
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
 
-  const sourceConfig = {
-    uri: mediaUrl,
-    contentType: detectContentType(mediaUrl),
-  }
+  const sourceConfig = useMemo(
+    () => ({
+      uri: mediaUrl,
+      contentType: detectContentType(mediaUrl),
+    }),
+    [mediaUrl],
+  )
 
   const player = useVideoPlayer(sourceConfig, (p) => {
-    p.loop = false
-    p.timeUpdateEventInterval = 0.5
-    p.keepScreenOnWhilePlaying = true
-    p.bufferOptions = {
-      minBufferForPlayback: 2,
-      maxBufferBytes: 32 * 1024 * 1024,
-      preferredForwardBufferDuration: 15,
+    try {
+      p.loop = false
+      p.timeUpdateEventInterval = 0.5
+      p.keepScreenOnWhilePlaying = true
+      p.bufferOptions = {
+        minBufferForPlayback: 2,
+        maxBufferBytes: 24 * 1024 * 1024,
+        preferredForwardBufferDuration: 12,
+      }
+      if (isTV) {
+        p.maxResolution = { width: 1920, height: 1080 }
+      }
+      p.play()
+    } catch (err) {
+      setIsLoading(false)
+      setErrorMessage(formatNativePlayerError(err instanceof Error ? err.message : undefined))
     }
-    if (isTV) {
-      p.maxResolution = { width: 1920, height: 1080 }
-    }
-    p.play()
   })
 
   const fireWatched = useCallback(
@@ -230,7 +236,7 @@ function NativeMedia3Player({
       if (player.duration > 0) setDuration(player.duration)
     } else if (status === 'error') {
       setIsLoading(false)
-      setErrorMessage(error?.message || 'Impossible de lire cette vidéo sur votre appareil.')
+      setErrorMessage(formatNativePlayerError(error?.message))
     }
   })
 
@@ -277,32 +283,49 @@ function NativeMedia3Player({
   }, [mediaUrl, autoMarkCompleteAfterSec, fireWatched, player])
 
   const handleTogglePlay = () => {
-    if (isPlaying) {
-      player.pause()
-    } else {
-      player.play()
+    try {
+      if (isPlaying) {
+        player.pause()
+      } else {
+        player.play()
+      }
+    } catch {
+      setErrorMessage('Le lecteur n’est plus disponible. Appuyez sur Réessayer.')
     }
   }
 
   const handleSeek = (deltaSec: number) => {
-    const nextPos = Math.max(0, Math.min(duration || Number.MAX_SAFE_INTEGER, currentTime + deltaSec))
-    player.currentTime = nextPos
-    setCurrentTime(nextPos)
+    try {
+      const nextPos = Math.max(0, Math.min(duration || Number.MAX_SAFE_INTEGER, currentTime + deltaSec))
+      player.currentTime = nextPos
+      setCurrentTime(nextPos)
+    } catch {
+      // Ignore seek on unready player
+    }
   }
 
   const handleToggleMute = () => {
-    const next = !isMuted
-    player.muted = next
-    setIsMuted(next)
+    try {
+      const next = !isMuted
+      player.muted = next
+      setIsMuted(next)
+    } catch {
+      // Ignore
+    }
   }
 
   const handleRetry = () => {
     setErrorMessage(null)
     setIsLoading(true)
-    void player.replaceAsync(sourceConfig).then(() => player.play()).catch(() => {
+    try {
+      void player.replaceAsync(sourceConfig).then(() => player.play()).catch((err) => {
+        setIsLoading(false)
+        setErrorMessage(formatNativePlayerError(err instanceof Error ? err.message : undefined))
+      })
+    } catch {
       setIsLoading(false)
       setErrorMessage('Échec du rechargement de la vidéo.')
-    })
+    }
   }
 
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0
@@ -315,11 +338,12 @@ function NativeMedia3Player({
           style={styles.webview}
           contentFit="contain"
           nativeControls={false}
-          surfaceType="surfaceView"
+          fullscreenOptions={{ enable: false }}
+          surfaceType="textureView"
         />
 
         {isLoading && !errorMessage ? (
-          <View style={styles.overlayState}>
+          <View style={styles.overlayState} pointerEvents="none">
             <ActivityIndicator size="large" color="#38bdf8" />
             <Text style={styles.overlayText}>Chargement de la vidéo…</Text>
           </View>
@@ -332,6 +356,7 @@ function NativeMedia3Player({
             <Text style={styles.errorDesc}>{errorMessage}</Text>
             <TvFocusable
               style={[styles.retryBtn, isTV && styles.tvBtn]}
+              focusColor={TV_THEME.gold}
               onPress={handleRetry}
               hasTVPreferredFocus
             >
@@ -397,36 +422,57 @@ function PlayerControlsBar({
       <View style={styles.controlsRow}>
         <TvFocusable
           style={[styles.btn, isPlaying ? styles.btnPause : styles.btnPlay, isTV && styles.tvBtn]}
+          focusColor={TV_THEME.gold}
           onPress={onTogglePlay}
           hasTVPreferredFocus
         >
-          <Text style={styles.btnIcon}>{isPlaying ? '⏸' : '▶'}</Text>
+          <Text style={[styles.btnIcon, isPlaying && styles.btnTextPause]}>{isPlaying ? '⏸' : '▶'}</Text>
           <Text style={[styles.btnText, isPlaying && styles.btnTextPause]}>
             {isPlaying ? 'Pause' : 'Lecture'}
           </Text>
         </TvFocusable>
 
-        <TvFocusable style={[styles.btnSecondary, isTV && styles.tvBtn]} onPress={onRewind10}>
+        <TvFocusable
+          style={[styles.btnSecondary, isTV && styles.tvBtn]}
+          focusColor={TV_THEME.focusAccent}
+          onPress={onRewind10}
+        >
           <Text style={styles.btnSecondaryText}>◀◀ -10s</Text>
         </TvFocusable>
 
-        <TvFocusable style={[styles.btnSecondary, isTV && styles.tvBtn]} onPress={onForward10}>
+        <TvFocusable
+          style={[styles.btnSecondary, isTV && styles.tvBtn]}
+          focusColor={TV_THEME.focusAccent}
+          onPress={onForward10}
+        >
           <Text style={styles.btnSecondaryText}>+10s ▶▶</Text>
         </TvFocusable>
 
         {onNext ? (
-          <TvFocusable style={[styles.btnNext, isTV && styles.tvBtn]} onPress={onNext}>
+          <TvFocusable
+            style={[styles.btnNext, isTV && styles.tvBtn]}
+            focusColor={TV_THEME.gold}
+            onPress={onNext}
+          >
             <Text style={styles.btnNextText}>Suivant ⏭️</Text>
           </TvFocusable>
         ) : null}
 
-        <TvFocusable style={[styles.btnSecondary, isTV && styles.tvBtn]} onPress={onToggleFullscreen}>
+        <TvFocusable
+          style={[styles.btnSecondary, isTV && styles.tvBtn]}
+          focusColor={TV_THEME.focusAccent}
+          onPress={onToggleFullscreen}
+        >
           <Text style={styles.btnSecondaryText}>
             {isFullscreen ? '🗗 Réduire' : '⛶ Plein écran'}
           </Text>
         </TvFocusable>
 
-        <TvFocusable style={[styles.btnIconOnly, isTV && styles.tvBtn]} onPress={onToggleMute}>
+        <TvFocusable
+          style={[styles.btnIconOnly, isTV && styles.tvBtn]}
+          focusColor={TV_THEME.focusAccent}
+          onPress={onToggleMute}
+        >
           <Text style={styles.btnIconText}>{isMuted ? '🔇' : '🔊'}</Text>
         </TvFocusable>
       </View>
@@ -455,31 +501,47 @@ export function VideoPlayer({
     }
   }, [onToggleFullscreen])
 
-  if (isDirectMediaUrl(embedUrl)) {
+  const validation = useMemo(() => validateVideoPlaybackUrl(embedUrl), [embedUrl])
+
+  if (!validation.valid) {
     return (
-      <NativeMedia3Player
-        mediaUrl={embedUrl}
-        isTV={isTV}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={toggleFullscreen}
-        onNext={onNext}
-        onWatched={onWatched}
-        autoMarkCompleteAfterSec={autoMarkCompleteAfterSec}
-      />
+      <View style={[styles.container, isTV && styles.containerTV, isFullscreen && styles.containerFullscreen]}>
+        <View style={[styles.wrapper, isFullscreen && styles.wrapperFullscreen]}>
+          <View style={styles.overlayState}>
+            <Text style={styles.errorIcon}>⚠️</Text>
+            <Text style={styles.errorTitle}>Lecture impossible</Text>
+            <Text style={styles.errorDesc}>{validation.errorMessage}</Text>
+          </View>
+        </View>
+      </View>
     )
   }
 
   return (
-    <HardenedWebViewPlayer
-      embedUrl={embedUrl}
-      title={title}
-      isTV={isTV}
-      isFullscreen={isFullscreen}
-      onToggleFullscreen={toggleFullscreen}
-      onNext={onNext}
-      onWatched={onWatched}
-      autoMarkCompleteAfterSec={autoMarkCompleteAfterSec}
-    />
+    <PlayerErrorBoundary resetKey={validation.url} isTV={isTV} isFullscreen={isFullscreen}>
+      {validation.isDirect ? (
+        <NativeMedia3Player
+          mediaUrl={validation.url}
+          isTV={isTV}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          onNext={onNext}
+          onWatched={onWatched}
+          autoMarkCompleteAfterSec={autoMarkCompleteAfterSec}
+        />
+      ) : (
+        <HardenedWebViewPlayer
+          embedUrl={validation.url}
+          title={title}
+          isTV={isTV}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          onNext={onNext}
+          onWatched={onWatched}
+          autoMarkCompleteAfterSec={autoMarkCompleteAfterSec}
+        />
+      )}
+    </PlayerErrorBoundary>
   )
 }
 
@@ -496,9 +558,14 @@ interface HardenedWebViewProps {
 
 /**
  * Hardened WebView embed player for YouTube/Vimeo/Dailymotion.
- * Prevents Android TV surface crashes (no native WebChromeClient fullscreen overlay,
- * hardware layer, strict navigation allowlist, onRenderProcessGone recovery, and cleanup on unmount).
+ * Prevents Android TV surface crashes, avoids extra hardware FBO VRAM exhaustion,
+ * guards navigation, recovers from render process death, and cleans up safely on unmount.
  */
+interface WebViewHandle {
+  injectJavaScript: (script: string) => void
+  stopLoading: () => void
+}
+
 function HardenedWebViewPlayer({
   embedUrl,
   isTV,
@@ -508,7 +575,8 @@ function HardenedWebViewPlayer({
   onWatched,
   autoMarkCompleteAfterSec,
 }: HardenedWebViewProps) {
-  const webViewRef = useRef<any>(null)
+  const webViewRef = useRef<WebViewHandle | null>(null)
+  const isMountedRef = useRef(true)
   const startTimeRef = useRef(Date.now())
   const firedRef = useRef(false)
   const completedRef = useRef(false)
@@ -521,10 +589,31 @@ function HardenedWebViewPlayer({
   const [isReady, setIsReady] = useState(false)
 
   useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
     setIsReady(false)
-    const timeout = setTimeout(() => setIsReady(true), 250)
+    const timeout = setTimeout(() => {
+      if (isMountedRef.current) setIsReady(true)
+    }, 180)
     return () => clearTimeout(timeout)
   }, [embedUrl, reloadNonce])
+
+  // Watchdog timeout if embed stalls indefinitely
+  useEffect(() => {
+    if (!isLoading || errorMessage) return
+    const watchdog = setTimeout(() => {
+      if (isMountedRef.current) {
+        setIsLoading(false)
+        setErrorMessage('Le chargement de la vidéo prend trop de temps. Vérifiez votre connexion et réessayez.')
+      }
+    }, 20000)
+    return () => clearTimeout(watchdog)
+  }, [isLoading, errorMessage, reloadNonce])
 
   const fireWatched = useCallback(
     (completed: boolean) => {
@@ -537,32 +626,33 @@ function HardenedWebViewPlayer({
   )
 
   const cleanupWebViewMedia = useCallback(() => {
-    console.log('[VideoPlayer] Cleaning up WebView...')
+    const view = webViewRef.current
+    if (!view) return
     try {
-      if (webViewRef.current) {
-        webViewRef.current.injectJavaScript(`
-          (function() {
-            try {
-              var videos = document.querySelectorAll('video');
-              for (var i = 0; i < videos.length; i++) {
-                videos[i].pause();
-                videos[i].removeAttribute('src');
-                videos[i].load();
-              }
-            } catch (e) {}
-          })();
-          true;
-        `)
-        webViewRef.current.stopLoading()
-        webViewRef.current = null
-      }
-    } catch (e) {
-      console.error('[VideoPlayer] Cleanup error:', e)
+      view.injectJavaScript(`
+        (function() {
+          try {
+            var videos = document.querySelectorAll('video');
+            for (var i = 0; i < videos.length; i++) {
+              videos[i].pause();
+              videos[i].removeAttribute('src');
+              videos[i].load();
+            }
+          } catch (e) {}
+        })();
+        true;
+      `)
+    } catch {
+      // Native view may already be detached
+    }
+    try {
+      view.stopLoading()
+    } catch {
+      // Native view may already be detached
     }
   }, [])
 
   useEffect(() => {
-    console.log('[VideoPlayer] WebView mounting/remounting for:', embedUrl)
     startTimeRef.current = Date.now()
     firedRef.current = false
     completedRef.current = false
@@ -588,7 +678,6 @@ function HardenedWebViewPlayer({
     })
 
     return () => {
-      console.log('[VideoPlayer] WebView cleaning up effect...')
       clearTimeout(timer)
       appSub.remove()
       cleanupWebViewMedia()
@@ -596,8 +685,16 @@ function HardenedWebViewPlayer({
     }
   }, [embedUrl, autoMarkCompleteAfterSec, fireWatched, cleanupWebViewMedia])
 
-  const safeUrl = buildSafeEmbedUrl(embedUrl)
+  const safeUrl = useMemo(() => buildSafeEmbedUrl(embedUrl) || embedUrl, [embedUrl])
   const isYouTube = safeUrl.includes('youtube.com/embed/') || safeUrl.includes('youtube-nocookie.com/embed/')
+
+  const injectSafe = (code: string) => {
+    try {
+      webViewRef.current?.injectJavaScript(code)
+    } catch {
+      // Ignore if WebView unmounted or crashed
+    }
+  }
 
   const togglePlay = () => {
     const next = !isPlaying
@@ -605,11 +702,11 @@ function HardenedWebViewPlayer({
     const code = next
       ? `(function(){ var v = document.querySelector('video'); if (v) v.play().catch(function(){}); else window.postMessage('{"event":"command","func":"playVideo"}', '*'); })(); true;`
       : `(function(){ var v = document.querySelector('video'); if (v) v.pause(); else window.postMessage('{"event":"command","func":"pauseVideo"}', '*'); })(); true;`
-    webViewRef.current?.injectJavaScript(code)
+    injectSafe(code)
   }
 
   const rewind10 = () => {
-    webViewRef.current?.injectJavaScript(`
+    injectSafe(`
       (function(){
         var v = document.querySelector('video');
         if (v) v.currentTime = Math.max(0, v.currentTime - 10);
@@ -619,7 +716,7 @@ function HardenedWebViewPlayer({
   }
 
   const forward10 = () => {
-    webViewRef.current?.injectJavaScript(`
+    injectSafe(`
       (function(){
         var v = document.querySelector('video');
         if (v) v.currentTime += 10;
@@ -631,7 +728,7 @@ function HardenedWebViewPlayer({
   const toggleMute = () => {
     const next = !isMuted
     setIsMuted(next)
-    webViewRef.current?.injectJavaScript(`
+    injectSafe(`
       (function(){
         var v = document.querySelector('video');
         if (v) v.muted = ${next};
@@ -674,13 +771,13 @@ function HardenedWebViewPlayer({
         {!errorMessage && isReady ? (
           <WebView
             key={`${safeUrl}:${reloadNonce}`}
-            ref={webViewRef}
+            ref={webViewRef as never}
             source={{
               uri: safeUrl,
               headers: isYouTube ? { Referer: `${APP_ORIGIN}/` } : undefined,
             }}
             style={styles.webview}
-            androidLayerType="hardware"
+            androidLayerType="none"
             allowsFullscreenVideo={!isTV}
             allowsInlineMediaPlayback
             mediaPlaybackRequiresUserAction={false}
@@ -715,6 +812,7 @@ function HardenedWebViewPlayer({
             <Text style={styles.errorDesc}>{errorMessage}</Text>
             <TvFocusable
               style={[styles.retryBtn, isTV && styles.tvBtn]}
+              focusColor={TV_THEME.gold}
               onPress={handleRetry}
               hasTVPreferredFocus
             >
@@ -772,7 +870,7 @@ const styles = StyleSheet.create({
   },
   overlayState: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(9, 13, 22, 0.92)',
+    backgroundColor: 'rgba(9, 13, 22, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -780,31 +878,32 @@ const styles = StyleSheet.create({
   },
   overlayText: {
     color: '#cbd5e1',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
-  errorIcon: { fontSize: 32 },
+  errorIcon: { fontSize: 34 },
   errorTitle: {
     color: '#f8fafc',
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
   },
   errorDesc: {
-    color: '#94a3b8',
-    fontSize: 13,
+    color: '#cbd5e1',
+    fontSize: 14,
     textAlign: 'center',
-    maxWidth: 420,
+    maxWidth: 460,
+    lineHeight: 20,
   },
   retryBtn: {
-    marginTop: 6,
+    marginTop: 8,
     backgroundColor: '#0284c7',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
     borderRadius: 10,
   },
   retryBtnText: {
     color: '#ffffff',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
   progressContainer: {
@@ -846,20 +945,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
   },
   tvBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    minHeight: 42,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    minHeight: 46,
   },
   btnPlay: {
     backgroundColor: '#1c90d8',
@@ -868,13 +967,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#f59e0b',
   },
   btnIcon: {
-    fontSize: 14,
+    fontSize: 15,
     color: '#fff',
     fontWeight: '900',
   },
   btnText: {
     color: '#fff',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
   },
   btnTextPause: {
@@ -882,37 +981,37 @@ const styles = StyleSheet.create({
   },
   btnSecondary: {
     backgroundColor: '#1e293b',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#334155',
   },
   btnSecondaryText: {
     color: '#e2e8f0',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   btnNext: {
     backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
   },
   btnNextText: {
     color: '#fff',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
   },
   btnIconOnly: {
     backgroundColor: '#1e293b',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#334155',
   },
   btnIconText: {
-    fontSize: 14,
+    fontSize: 15,
   },
 })

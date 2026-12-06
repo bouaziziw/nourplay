@@ -1093,7 +1093,12 @@ export class UserService implements OnModuleInit {
   async getInProgressVideos(userId: string, profileId: string, limit = 10) {
     await this.assertProfileOwner(userId, profileId)
     return this.prisma.videoProgress.findMany({
-      where: { profileId, completed: false, positionSec: { gte: 10 } },
+      where: {
+        profileId,
+        completed: false,
+        positionSec: { gte: 10 },
+        video: { validationStatus: 'APPROVED' },
+      },
       orderBy: { updatedAt: 'desc' },
       take: limit,
       include: {
@@ -1338,10 +1343,18 @@ export class UserService implements OnModuleInit {
   async getFavorites(userId: string, profileId: string) {
     await this.assertProfileOwner(userId, profileId)
     return this.prisma.videoFavorite.findMany({
-      where: { profileId },
+      where: { profileId, video: { validationStatus: 'APPROVED' } },
       include: {
         video: {
-          select: { id: true, title: true, thumbnailUrl: true, durationSec: true, ageRating: true, language: true },
+          select: {
+            id: true,
+            title: true,
+            thumbnailUrl: true,
+            durationSec: true,
+            ageRating: true,
+            language: true,
+            validationStatus: true,
+          },
         },
       },
       orderBy: { createdAt: 'desc' },

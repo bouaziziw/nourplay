@@ -1,12 +1,14 @@
 import React, { useCallback, useContext, useMemo, useState } from 'react'
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, TextInput, ScrollView,
+  View, Text, StyleSheet, FlatList, ActivityIndicator, TextInput, ScrollView,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TV_THEME } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
   getCategoryBadge,
@@ -72,15 +74,16 @@ export default function ParentPlaylistsScreen() {
           <Text style={styles.title}>Playlists</Text>
           <Text style={styles.count}>{playlists.length} playlist{playlists.length !== 1 ? 's' : ''}</Text>
         </View>
-        <TouchableOpacity
+        <TvFocusable
           accessibilityRole="button"
           accessibilityLabel="Nouvelle playlist"
           onPress={() => navigation.navigate('ParentPlaylistEdit')}
+          focusColor={TV_THEME.focusAccent}
           style={styles.createBtn}
           activeOpacity={0.85}
         >
           <Text style={styles.createBtnText}>+ Nouvelle</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
 
       {playlists.length > 0 && !loadError ? (
@@ -94,32 +97,34 @@ export default function ParentPlaylistsScreen() {
               placeholderTextColor="#9ca3af"
             />
             {searchQuery ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
+              <TvFocusable onPress={() => setSearchQuery('')} focusColor={TV_THEME.focusAccent} style={styles.clearSearchBtn}>
                 <Text style={styles.clearSearchText}>✕</Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ) : null}
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catFilterRow}>
-            <TouchableOpacity
+            <TvFocusable
+              focusColor={TV_THEME.focusAccent}
               style={[styles.catFilterChip, selectedCategory === 'ALL' && styles.catFilterChipActive]}
               onPress={() => setSelectedCategory('ALL')}
             >
               <Text style={[styles.catFilterText, selectedCategory === 'ALL' && styles.catFilterTextActive]}>
                 ⭐ Toutes
               </Text>
-            </TouchableOpacity>
+            </TvFocusable>
             {PLAYLIST_CATEGORIES.map(cat => {
               const active = selectedCategory === cat.id
               return (
-                <TouchableOpacity
+                <TvFocusable
                   key={cat.id}
+                  focusColor={TV_THEME.focusAccent}
                   style={[styles.catFilterChip, active && styles.catFilterChipActive]}
                   onPress={() => setSelectedCategory(cat.id)}
                 >
                   <Text style={[styles.catFilterText, active && styles.catFilterTextActive]}>
                     {cat.emoji} {cat.label}
                   </Text>
-                </TouchableOpacity>
+                </TvFocusable>
               )
             })}
           </ScrollView>
@@ -129,31 +134,33 @@ export default function ParentPlaylistsScreen() {
       {loadError ? (
         <View style={styles.empty}>
           <Text style={styles.errorText}>{loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadPlaylists() }}>
+          <TvFocusable style={styles.retryBtn} focusColor={TV_THEME.gold} onPress={() => { setLoading(true); loadPlaylists() }}>
             <Text style={styles.retryBtnText}>Réessayer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : playlists.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Aucune playlist.</Text>
           <Text style={styles.emptyHint}>Créez une playlist pour organiser les vidéos de vos enfants.</Text>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.emptyCreateBtn}
+            focusColor={TV_THEME.gold}
             onPress={() => navigation.navigate('ParentPlaylistEdit')}
             activeOpacity={0.85}
           >
             <Text style={styles.emptyCreateBtnText}>+ Créer une playlist</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : filteredPlaylists.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Aucune playlist ne correspond à ces critères</Text>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.retryBtn}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => { setSearchQuery(''); setSelectedCategory('ALL') }}
           >
             <Text style={styles.retryBtnText}>Effacer les filtres</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : (
         <FlatList
@@ -172,8 +179,9 @@ export default function ParentPlaylistsScreen() {
 
             return (
               <View style={styles.card}>
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.cardMain}
+                  focusColor={TV_THEME.focusAccent}
                   activeOpacity={0.7}
                   onPress={() => navigation.navigate('ParentPlaylistDetail', { playlistId: pl.id, playlistName: pl.name })}
                 >
@@ -192,16 +200,17 @@ export default function ParentPlaylistsScreen() {
                     </Text>
                   </View>
                   <Text style={styles.chevron}>›</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </TvFocusable>
+                <TvFocusable
                   accessibilityRole="button"
                   accessibilityLabel={`Modifier ${pl.name}`}
                   onPress={() => navigation.navigate('ParentPlaylistEdit', { playlistId: pl.id, playlistName: pl.name })}
+                  focusColor={TV_THEME.focusAccent}
                   style={styles.editIconBtn}
                   activeOpacity={0.75}
                 >
                   <Text style={styles.editIconText}>✏️</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             )
           }}

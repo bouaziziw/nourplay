@@ -6,11 +6,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
+import { ChildSessionContext } from '../../hooks/useChildSession'
 import { api, PlaylistVideo } from '../../api'
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { TvFocusable } from '../../components/TvFocusable'
 import { OptimizedImage, prefetchImages } from '../../components/OptimizedImage'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
+import { computeTvGridCardWidth } from '../../utils/tvLayout'
 import { unpackPlaylistDescription } from '../../utils/playlistCategory'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 
@@ -26,7 +28,8 @@ interface VideoCardProps {
   pv: PlaylistVideo
   index: number
   isTV: boolean
-  columns: number
+  tvCardWidth: number
+  tvTitleSize: number
   onPressVideo: (videoId: string) => void
   onFocusCard: (index: number) => void
 }
@@ -35,7 +38,8 @@ const VideoCardItem = memo(function VideoCardItem({
   pv,
   index,
   isTV,
-  columns,
+  tvCardWidth,
+  tvTitleSize,
   onPressVideo,
   onFocusCard,
 }: VideoCardProps) {
@@ -44,23 +48,28 @@ const VideoCardItem = memo(function VideoCardItem({
       style={[
         styles.card,
         isTV && styles.tvCard,
-        isTV && { width: `${Math.floor(96 / columns)}%`, marginHorizontal: '1%' },
+        isTV && { width: tvCardWidth },
       ]}
-      focusScale={1.06}
+      focusScale={1.05}
+      focusColor={TV_THEME.focusBorder}
       onFocus={() => onFocusCard(index)}
       onPress={() => onPressVideo(pv.video.id)}
     >
       <View style={styles.thumbWrapper}>
         {pv.video.thumbnailUrl ? (
-          <OptimizedImage uri={pv.video.thumbnailUrl} style={styles.thumb} recyclingKey={pv.video.id} />
+          <OptimizedImage
+            uri={pv.video.thumbnailUrl}
+            style={styles.thumb}
+            recyclingKey={pv.video.id}
+          />
         ) : (
           <View style={[styles.thumb, styles.thumbPlaceholder]}>
-            <Text style={{ fontSize: 28 }}>🎥</Text>
+            <Text style={{ fontSize: 30 }}>🎥</Text>
           </View>
         )}
 
-        <View style={styles.playOverlay}>
-          <View style={styles.playBtn}>
+        <View style={styles.playOverlay} pointerEvents="none">
+          <View style={[styles.playBtn, isTV && styles.tvPlayBtn]}>
             <Text style={styles.playBtnIcon}>▶</Text>
           </View>
         </View>
@@ -76,8 +85,8 @@ const VideoCardItem = memo(function VideoCardItem({
         ) : null}
       </View>
 
-      <View style={styles.info}>
-        <Text style={[styles.videoTitle, isTV && styles.tvVideoTitle]} numberOfLines={2}>
+      <View style={[styles.info, isTV && styles.tvInfo]}>
+        <Text style={[styles.videoTitle, isTV && [styles.tvVideoTitle, { fontSize: tvTitleSize }]]} numberOfLines={2}>
           {pv.video.title}
         </Text>
       </View>
@@ -88,6 +97,8 @@ const VideoCardItem = memo(function VideoCardItem({
 export default function ChildPlaylistDetailScreen({ route, navigation }: Props) {
   const { playlistId, playlistName } = route.params
   const auth = useContext(AuthContext)
+  const childCtx = useContext(ChildSessionContext)
+  const profileId = childCtx?.session?.profileId
   const isTV = useIsTV()
   const tvMetrics = useTvLayoutMetrics()
   const listRef = useRef<FlatList<PlaylistVideo> | null>(null)
@@ -99,6 +110,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   const [loadingMore, setLoadingMore] = useState(false)
   const [playlistDescription, setPlaylistDescription] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   const theme = useMemo(
     () => getPlaylistTheme(playlistName, playlistDescription),
@@ -110,23 +122,56 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   )
 
   const columns = isTV ? tvMetrics.gridColumns : 2
+  const tvCardWidth = useMemo(
+    () => (isTV ? computeTvGridCardWidth(tvMetrics, { withSidebar: false }) : 0),
+    [isTV, tvMetrics],
+  )
   const hasMore = page < pages
+
+  const filterApproved = useCallback((items: PlaylistVideo[]) => {
+    return items.filter((pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED')
+  }, [])
+
+  const loadInitial = useCallback(() => {
+    if (!auth?.token) return
+    setLoadError('')
+    Promise.all([
+      api.playlists.getById(auth.token, playlistId, { page: 1, limit: 1, profileId }),
+      api.playlists.getVideos(auth.token, playlistId, { page: 1, limit: 24, profileId }),
+    ])
+      .then(([pl, vPage]) => {
+        setPlaylistDescription(pl.description)
+        const approved = filterApproved(vPage.items)
+        setVideos(approved)
+        setTotalVideos(vPage.total)
+        setPage(vPage.page)
+        setPages(vPage.pages)
+        if (isTV) {
+          prefetchImages(approved.map((pv) => pv.video.thumbnailUrl), 10)
+        }
+      })
+      .catch(() => {
+        setLoadError('Impossible de charger les vidéos de cette playlist.')
+      })
+      .finally(() => setLoading(false))
+  }, [auth?.token, playlistId, profileId, isTV, filterApproved])
 
   const handleLoadMore = useCallback(() => {
     if (!hasMore || loadingMore || !auth?.token) return
     setLoadingMore(true)
-    api.playlists.getVideos(auth.token, playlistId, { page: page + 1, limit: 24 })
+    api.playlists.getVideos(auth.token, playlistId, { page: page + 1, limit: 24, profileId })
       .then((vPage) => {
+        const approved = filterApproved(vPage.items)
         setVideos((prev) => [
           ...prev,
-          ...vPage.items.filter((item) => !prev.some((p) => p.video.id === item.video.id)),
+          ...approved.filter((item) => !prev.some((p) => p.video.id === item.video.id)),
         ])
         setPage(vPage.page)
         setPages(vPage.pages)
       })
       .catch(() => {})
       .finally(() => setLoadingMore(false))
-  }, [hasMore, loadingMore, auth?.token, playlistId, page])
+  }, [hasMore, loadingMore, auth?.token, playlistId, page, profileId, filterApproved])
 
   const handlePlayAll = useCallback(() => {
     if (videos.length > 0) {
@@ -145,7 +190,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
     (index: number) => {
       const rowIndex = Math.floor(index / columns)
       try {
-        listRef.current?.scrollToIndex({ index: rowIndex * columns, animated: true, viewPosition: 0.25 })
+        listRef.current?.scrollToIndex({ index: rowIndex, animated: true, viewPosition: 0.25 })
       } catch {
         // Ignore if index not measured yet
       }
@@ -158,31 +203,23 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   }, [navigation])
 
   useEffect(() => {
-    let active = true
-    if (!auth?.token) return
-    Promise.all([
-      api.playlists.getById(auth.token, playlistId, { page: 1, limit: 1 }),
-      api.playlists.getVideos(auth.token, playlistId, { page: 1, limit: 24 }),
-    ])
-      .then(([pl, vPage]) => {
-        if (!active) return
-        setPlaylistDescription(pl.description)
-        setVideos(vPage.items)
-        setTotalVideos(vPage.total)
-        setPage(vPage.page)
-        setPages(vPage.pages)
-        if (isTV) {
-          prefetchImages(vPage.items.slice(0, 12).map((pv) => pv.video.thumbnailUrl))
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [auth?.token, playlistId, isTV])
+    loadInitial()
+  }, [loadInitial])
+
+  const renderVideoItem = useCallback(
+    ({ item: pv, index }: { item: PlaylistVideo; index: number }) => (
+      <VideoCardItem
+        pv={pv}
+        index={index}
+        isTV={isTV}
+        tvCardWidth={tvCardWidth}
+        tvTitleSize={tvMetrics.cardTitleSize}
+        onPressVideo={handlePressVideo}
+        onFocusCard={handleFocusCard}
+      />
+    ),
+    [isTV, tvCardWidth, tvMetrics.cardTitleSize, handlePressVideo, handleFocusCard],
+  )
 
   if (loading) {
     return (
@@ -197,6 +234,61 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
 
   const heroBackdrop = videos[0]?.video.thumbnailUrl
 
+  const heroBannerBlock = (
+    <View
+      style={[
+        styles.heroBanner,
+        isTV && [
+          styles.tvHeroBanner,
+          { minHeight: Math.round(Math.min(Math.max(tvMetrics.height * 0.3, 190), 340)) },
+        ],
+      ]}
+    >
+      {isTV && heroBackdrop ? (
+        <>
+          <OptimizedImage uri={heroBackdrop} priority="high" style={StyleSheet.absoluteFill} />
+          <View style={styles.tvHeroScrim} pointerEvents="none" />
+          <View style={styles.tvHeroScrimLeft} pointerEvents="none" />
+        </>
+      ) : null}
+      <View style={[styles.heroContent, { zIndex: 2 }]}>
+        <View style={styles.heroTopBadges}>
+          <View style={[styles.channelPill, isTV && styles.tvChannelPill]}>
+            <Text style={styles.channelEmoji}>{theme.emoji}</Text>
+            <Text style={[styles.channelLabel, isTV && { color: '#bae6fd', fontSize: 13 }]}>{theme.channelLabel}</Text>
+          </View>
+          <View style={styles.heroCountBadge}>
+            <Text style={styles.heroCount}>
+              🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={[styles.heroTitle, isTV && { fontSize: tvMetrics.heroTitleSize * 0.92 }]} numberOfLines={2}>
+          {playlistName}
+        </Text>
+        {isTV && cleanDescription ? (
+          <Text style={[styles.tvHeroDesc, { fontSize: tvMetrics.heroBodySize }]} numberOfLines={2}>
+            {cleanDescription}
+          </Text>
+        ) : null}
+
+        {videos.length > 0 ? (
+          <TvFocusable
+            onPress={handlePlayAll}
+            style={[styles.playAllButton, isTV && styles.tvPlayAllButton]}
+            focusColor={TV_THEME.gold}
+            focusScale={1.06}
+            hasTVPreferredFocus
+          >
+            <Text style={styles.playAllIcon}>▶</Text>
+            <Text style={[styles.playAllText, isTV && styles.tvPlayAllText]}>Tout regarder</Text>
+          </TvFocusable>
+        ) : null}
+      </View>
+    </View>
+  )
+
   return (
     <View style={[styles.container, isTV && styles.tvContainer]}>
       <SafeAreaView style={[styles.safe, isTV && styles.tvSafe]} edges={['top', 'bottom']}>
@@ -205,17 +297,22 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
             styles.topBar,
             isTV && [
               styles.tvTopBar,
-              { paddingHorizontal: tvMetrics.overscanX, paddingTop: Math.round(tvMetrics.overscanY * 0.6) },
+              {
+                paddingHorizontal: tvMetrics.overscanX,
+                paddingTop: Math.round(tvMetrics.overscanY * 0.65),
+                paddingBottom: 12,
+              },
             ],
           ]}
         >
           <TvFocusable
             onPress={() => navigation.goBack()}
             style={[styles.backButton, isTV && styles.tvBackButton]}
+            focusColor={TV_THEME.focusAccent}
             hasTVPreferredFocus={videos.length === 0}
           >
             <Text style={[styles.backArrow, isTV && { color: TV_THEME.accent }]}>‹</Text>
-            <Text style={[styles.backText, isTV && { color: TV_THEME.textPrimary, fontSize: 15 }]}>Retour</Text>
+            <Text style={[styles.backText, isTV && { color: TV_THEME.textPrimary, fontSize: 16 }]}>Retour</Text>
           </TvFocusable>
 
           <View style={[styles.channelPill, isTV && styles.tvChannelPill]}>
@@ -224,50 +321,29 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
           </View>
         </View>
 
-        <View
-          style={[
-            styles.heroBanner,
-            isTV && [styles.tvHeroBanner, { marginHorizontal: tvMetrics.overscanX }],
-          ]}
-        >
-          {isTV && heroBackdrop ? (
-            <>
-              <OptimizedImage uri={heroBackdrop} priority="high" style={StyleSheet.absoluteFill} />
-              <View style={styles.tvHeroScrim} pointerEvents="none" />
-            </>
-          ) : null}
-          <View style={[styles.heroContent, { zIndex: 2 }]}>
-            <Text style={[styles.heroTitle, isTV && { fontSize: tvMetrics.heroTitleSize * 0.9 }]} numberOfLines={2}>
-              {playlistName}
-            </Text>
-            {isTV && cleanDescription ? (
-              <Text style={styles.tvHeroDesc} numberOfLines={2}>
-                {cleanDescription}
-              </Text>
-            ) : null}
-            <Text style={styles.heroCount}>
-              🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
-            </Text>
+        {!isTV ? heroBannerBlock : null}
 
-            {videos.length > 0 ? (
-              <TvFocusable
-                onPress={handlePlayAll}
-                style={[styles.playAllButton, isTV && styles.tvPlayAllButton]}
-                focusColor={TV_THEME.gold}
-                hasTVPreferredFocus
-              >
-                <Text style={styles.playAllIcon}>▶</Text>
-                <Text style={styles.playAllText}>Tout regarder</Text>
-              </TvFocusable>
-            ) : null}
-          </View>
-        </View>
-
-        {videos.length === 0 ? (
+        {loadError ? (
           <View style={styles.center}>
+            <Text style={[styles.emptyText, isTV && { color: '#fca5a5', marginBottom: 14 }]}>{loadError}</Text>
+            <TvFocusable
+              onPress={() => {
+                setLoading(true)
+                loadInitial()
+              }}
+              style={styles.retryBtn}
+              focusColor={TV_THEME.gold}
+              hasTVPreferredFocus
+            >
+              <Text style={styles.retryBtnText}>↻ Réessayer</Text>
+            </TvFocusable>
+          </View>
+        ) : videos.length === 0 ? (
+          <View style={styles.center}>
+            {isTV ? <View style={{ width: '100%', paddingHorizontal: tvMetrics.overscanX }}>{heroBannerBlock}</View> : null}
             <Text style={styles.emptyEmoji}>🎬</Text>
             <Text style={[styles.emptyText, isTV && { color: TV_THEME.textSecondary }]}>
-              Aucune vidéo dans cette playlist pour le moment.
+              Aucune vidéo validée dans cette playlist pour le moment.
             </Text>
           </View>
         ) : (
@@ -276,20 +352,25 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
             key={`playlist-cols-${columns}`}
             data={videos}
             keyExtractor={(pv) => pv.video.id}
+            ListHeaderComponent={isTV ? <View style={styles.tvListHeader}>{heroBannerBlock}</View> : undefined}
             contentContainerStyle={[
               styles.list,
               isTV && {
                 paddingHorizontal: tvMetrics.overscanX,
-                paddingBottom: tvMetrics.overscanY,
-                paddingTop: 10,
+                paddingBottom: tvMetrics.overscanY * 1.5,
+                paddingTop: 8,
               },
             ]}
             numColumns={columns}
-            columnWrapperStyle={styles.row}
+            columnWrapperStyle={
+              isTV
+                ? { gap: tvMetrics.cardGap, marginBottom: tvMetrics.cardGap, justifyContent: 'flex-start' }
+                : styles.row
+            }
             onEndReached={handleLoadMore}
             onEndReachedThreshold={0.4}
-            initialNumToRender={9}
-            maxToRenderPerBatch={9}
+            initialNumToRender={isTV ? 8 : 10}
+            maxToRenderPerBatch={isTV ? 8 : 10}
             windowSize={5}
             removeClippedSubviews={Platform.OS === 'android'}
             onScrollToIndexFailed={() => {}}
@@ -300,16 +381,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
                 </View>
               ) : undefined
             }
-            renderItem={({ item: pv, index }) => (
-              <VideoCardItem
-                pv={pv}
-                index={index}
-                isTV={isTV}
-                columns={columns}
-                onPressVideo={handlePressVideo}
-                onFocusCard={handleFocusCard}
-              />
-            )}
+            renderItem={renderVideoItem}
           />
         )}
       </SafeAreaView>
@@ -339,7 +411,7 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: 18,
     paddingHorizontal: 14,
@@ -351,8 +423,8 @@ const styles = StyleSheet.create({
     backgroundColor: TV_THEME.surface,
     borderColor: TV_THEME.borderStrong,
     borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
   },
   backArrow: { fontSize: 24, fontWeight: '900', color: '#1c90d8', lineHeight: 26 },
   backText: { fontSize: 13, fontWeight: '700', color: '#000000' },
@@ -370,12 +442,17 @@ const styles = StyleSheet.create({
   tvChannelPill: {
     backgroundColor: 'rgba(56, 189, 248, 0.16)',
     borderColor: 'rgba(56, 189, 248, 0.38)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
   channelEmoji: { fontSize: 15 },
   channelLabel: { fontSize: 12, fontWeight: '800', color: '#1c90d8' },
 
+  tvListHeader: {
+    marginBottom: 20,
+    marginTop: 8,
+  },
   heroBanner: {
     padding: 20,
     marginHorizontal: 16,
@@ -388,26 +465,48 @@ const styles = StyleSheet.create({
   },
   tvHeroBanner: {
     padding: 28,
-    marginTop: 12,
-    marginBottom: 18,
+    marginHorizontal: 0,
+    marginTop: 0,
+    marginBottom: 0,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: TV_THEME.border,
+    borderColor: TV_THEME.borderStrong,
+    justifyContent: 'flex-end',
   },
   tvHeroScrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(9, 13, 22, 0.72)',
+    backgroundColor: 'rgba(9, 13, 22, 0.68)',
   },
-  heroContent: { alignItems: 'flex-start' },
-  heroTitle: { fontSize: 22, fontWeight: '900', color: '#ffffff', letterSpacing: -0.5, marginBottom: 4 },
+  tvHeroScrimLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '65%',
+    backgroundColor: 'rgba(9, 13, 22, 0.55)',
+  },
+  heroContent: { alignItems: 'flex-start', maxWidth: 760 },
+  heroTopBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 10,
+  },
+  heroCountBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  heroTitle: { fontSize: 22, fontWeight: '900', color: '#ffffff', letterSpacing: -0.5, marginBottom: 6 },
   tvHeroDesc: {
-    fontSize: 15,
     color: TV_THEME.textSecondary,
-    lineHeight: 21,
+    lineHeight: 22,
     maxWidth: 640,
-    marginBottom: 8,
+    marginBottom: 14,
   },
-  heroCount: { fontSize: 13, fontWeight: '700', color: '#bae6fd', marginBottom: 14 },
+  heroCount: { fontSize: 13, fontWeight: '800', color: '#e0f2fe' },
   playAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -416,15 +515,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 12,
+    marginTop: 6,
   },
   tvPlayAllButton: {
-    backgroundColor: TV_THEME.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
+    backgroundColor: TV_THEME.gold,
+    paddingHorizontal: 26,
+    paddingVertical: 13,
+    borderRadius: 12,
   },
-  playAllIcon: { fontSize: 13, color: '#000000' },
-  playAllText: { fontSize: 14, fontWeight: '900', color: '#000000' },
+  playAllIcon: { fontSize: 15, color: '#090D16', fontWeight: '900' },
+  playAllText: { fontSize: 14, fontWeight: '900', color: '#090D16' },
+  tvPlayAllText: { fontSize: 16, fontWeight: '900', color: '#090D16' },
 
   list: { paddingHorizontal: 16, paddingBottom: 28 },
   row: { justifyContent: 'space-between', marginBottom: 14 },
@@ -441,7 +542,7 @@ const styles = StyleSheet.create({
     backgroundColor: TV_THEME.surface,
     borderColor: TV_THEME.border,
     borderWidth: 2,
-    marginBottom: 12,
+    borderRadius: 16,
   },
   thumbWrapper: { width: '100%', aspectRatio: 16 / 9, position: 'relative' },
   thumb: { width: '100%', height: '100%' },
@@ -450,44 +551,60 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.18)',
+    backgroundColor: 'rgba(0,0,0,0.16)',
   },
   playBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(28, 144, 216, 0.9)',
+    backgroundColor: 'rgba(28, 144, 216, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  tvPlayBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(9, 13, 22, 0.82)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
   },
   playBtnIcon: { color: '#ffffff', fontSize: 14, marginLeft: 2 },
   positionBadge: {
     position: 'absolute',
     top: 8,
     left: 8,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(9, 13, 22, 0.8)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  positionText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
+  positionText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   durationBadge: {
     position: 'absolute',
     bottom: 8,
     right: 8,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(9, 13, 22, 0.84)',
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
   },
-  durationText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+  durationText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   info: { padding: 10 },
+  tvInfo: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 64, justifyContent: 'center' },
   videoTitle: { fontSize: 13, fontWeight: '700', color: '#000000', lineHeight: 18 },
-  tvVideoTitle: { fontSize: 15, lineHeight: 20, color: TV_THEME.textPrimary, fontWeight: '800' },
+  tvVideoTitle: { lineHeight: 21, color: TV_THEME.textPrimary, fontWeight: '800' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  loadingText: { marginTop: 12, fontSize: 14, fontWeight: '700', color: '#64748b' },
+  loadingText: { marginTop: 12, fontSize: 15, fontWeight: '700', color: '#64748b' },
   emptyEmoji: { fontSize: 48, marginBottom: 12 },
-  emptyText: { fontSize: 15, color: '#64748b', textAlign: 'center', fontWeight: '600' },
+  emptyText: { fontSize: 16, color: '#64748b', textAlign: 'center', fontWeight: '600' },
+  retryBtn: {
+    backgroundColor: TV_THEME.brandBlue,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  retryBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
 })

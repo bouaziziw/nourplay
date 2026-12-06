@@ -66,6 +66,22 @@ describe('PlaylistService', () => {
         deletedAt: null,
       })
     })
+
+    it('filters playlists and preview videos to APPROVED content when profileId is provided', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      prisma.userBlock.findMany.mockResolvedValue([])
+      const filtered = [{ id: 'pl-1', name: 'Kids', _count: { playlistVideos: 2 } }]
+      prisma.playlist.findMany.mockResolvedValue(filtered)
+
+      expect(await service.findAll('user-1', 'profile-1')).toBe(filtered)
+      const call = prisma.playlist.findMany.mock.calls[0][0]
+      expect(call.where.playlistVideos.some.video.OR).toEqual([
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+      ])
+      expect(call.select.playlistVideos.where.video.OR).toEqual([
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+      ])
+    })
   })
 
   // ── create ────────────────────────────────────────────────────

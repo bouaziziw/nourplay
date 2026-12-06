@@ -1,12 +1,13 @@
 import React, { useCallback, useContext, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Image, Platform, StyleSheet, Text, TouchableOpacity, View,
+  ActivityIndicator, Alert, FlatList, Platform, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistDetail, PlaylistVideo } from '../../api'
+import { prefetchImages } from '../../components/OptimizedImage'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
@@ -50,9 +51,7 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
         setTotalVideos(vPage.total)
         setPage(vPage.page)
         setPages(vPage.pages)
-        for (const pv of vPage.items) {
-          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
-        }
+        prefetchImages(vPage.items.map(pv => pv.video.thumbnailUrl), 10)
       })
       .catch(err => setError(getAuthErrorMessage(err, 'Impossible de charger la playlist.')))
       .finally(() => setLoading(false))
@@ -126,9 +125,7 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
         setVideos(prev => [...prev, ...vPage.items.filter(item => !prev.some(p => p.video.id === item.video.id))])
         setPage(vPage.page)
         setPages(vPage.pages)
-        for (const pv of vPage.items) {
-          if (pv.video.thumbnailUrl) void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
-        }
+        prefetchImages(vPage.items.map(pv => pv.video.thumbnailUrl), 10)
       })
       .catch(() => {})
       .finally(() => setLoadingMore(false))

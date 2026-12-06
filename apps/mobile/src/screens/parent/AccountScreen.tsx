@@ -6,6 +6,8 @@ import {
 import { AuthContext } from '../../hooks/useAuth'
 import { api, NotificationPreference, TvSessionInfo } from '../../api'
 import { PasswordInput } from '../../components/PasswordInput'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TV_THEME } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 
 interface UserInfo {
@@ -245,17 +247,19 @@ export default function AccountScreen() {
         </View>
 
         <View style={styles.section}>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => { setPwdError(''); setShowPwdModal(true) }}
             activeOpacity={0.7}
           >
             <Text style={styles.rowLabel}>🔑 Modifier mon mot de passe</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
           <View style={styles.divider} />
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => {
               if (auth?.token) {
                 void api.notifications.getPreferences(auth.token).then(setNotifPrefs).catch(() => {})
@@ -266,10 +270,11 @@ export default function AccountScreen() {
           >
             <Text style={styles.rowLabel}>🔔 Préférences de notifications</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
           <View style={styles.divider} />
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => {
               setTvStatusMsg('')
               if (auth?.token) {
@@ -281,39 +286,42 @@ export default function AccountScreen() {
           >
             <Text style={styles.rowLabel}>📺 Diffuser sur TV (Jumelage)</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
           <View style={styles.divider} />
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => { setSupportError(''); setShowSupportModal(true) }}
             activeOpacity={0.7}
           >
             <Text style={styles.rowLabel}>💬 Support &amp; Contact</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
           <View style={styles.divider} />
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => void Linking.openURL(`${APP_WEB_URL}/${user?.locale || 'fr'}/dashboard/subscription`)}
             activeOpacity={0.7}
           >
             <Text style={styles.rowLabel}>💳 Gérer mon abonnement</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
           <View style={styles.divider} />
-          <TouchableOpacity
+          <TvFocusable
             style={styles.row}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => void Linking.openURL(`${APP_WEB_URL}/${user?.locale || 'fr'}/legal/privacy`)}
             activeOpacity={0.7}
           >
             <Text style={styles.rowLabel}>🛡️ Confidentialité &amp; CGU</Text>
             <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.8}>
+        <TvFocusable style={styles.logoutBtn} focusColor={TV_THEME.danger} onPress={handleLogout} activeOpacity={0.8}>
           <Text style={styles.logoutText}>Se déconnecter</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </ScrollView>
 
       {/* Change Password Modal */}

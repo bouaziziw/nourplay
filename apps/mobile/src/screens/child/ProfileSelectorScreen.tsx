@@ -171,17 +171,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
         >
           <Logo size={isTV ? 'md' : 'sm'} dark={isTV} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {isTV ? (
-              <TvFocusable onPress={handleLogout} style={styles.tvHeaderLogoutBtn}>
-                <Text style={styles.tvHeaderLogoutText}>Se déconnecter</Text>
-              </TvFocusable>
-            ) : null}
             <TvFocusable
               accessibilityRole="button"
               onPress={() => {
                 setUnlockError('')
                 setUnlockVisible(true)
               }}
+              focusColor={TV_THEME.gold}
               style={[styles.parentModeButton, isTV && styles.tvParentModeButton]}
             >
               <Text style={[styles.dashboardLink, isTV && { fontSize: 15 }]}>🔒 Mode Parent</Text>
@@ -282,7 +278,7 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
             {unlockError ? <Text style={styles.errorText}>{unlockError}</Text> : null}
 
             <TextInput
-              style={styles.input}
+              style={[styles.input, isTV && styles.tvInput]}
               value={parentPassword}
               onChangeText={setParentPassword}
               placeholder="Mot de passe du compte"
@@ -294,12 +290,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
             />
 
             <View style={styles.modalActions}>
-              <TvFocusable style={styles.cancelBtn} onPress={closeUnlockModal}>
+              <TvFocusable style={styles.cancelBtn} focusColor={TV_THEME.focusAccent} onPress={closeUnlockModal}>
                 <Text style={styles.cancelBtnText}>Annuler</Text>
               </TvFocusable>
 
               <TvFocusable
                 style={[styles.confirmBtn, (!parentPassword || unlocking) && styles.disabledBtn]}
+                focusColor={TV_THEME.gold}
                 onPress={handleParentUnlock}
                 disabled={!parentPassword || unlocking}
               >
@@ -343,19 +340,6 @@ const styles = StyleSheet.create({
     backgroundColor: TV_THEME.surface,
     borderWidth: 1,
     borderColor: TV_THEME.borderStrong,
-  },
-  tvHeaderLogoutBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: TV_THEME.border,
-  },
-  tvHeaderLogoutText: {
-    color: TV_THEME.textSecondary,
-    fontWeight: '700',
-    fontSize: 14,
   },
   dashboardLink: {
     color: '#ffffff',
@@ -571,6 +555,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 14,
     marginBottom: 16,
+  },
+  tvInput: {
+    height: 50,
+    fontSize: 16,
+    borderWidth: 2,
   },
   modalActions: {
     flexDirection: 'row',

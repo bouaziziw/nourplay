@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Linking,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -9,6 +9,8 @@ import type { RootStackParamList } from '../navigation/AppNavigator'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
 import { PasswordInput } from '../components/PasswordInput'
+import { TvFocusable } from '../components/TvFocusable'
+import { TV_THEME } from '../utils/tv'
 import { getAuthErrorMessage, getPasswordStrength, isStrongPassword, isValidEmail } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Register'>
@@ -106,9 +108,10 @@ export default function RegisterScreen({ navigation }: Props) {
                   </View>
                 )}
 
-                <TouchableOpacity
+                <TvFocusable
                   onPress={handleResend}
                   disabled={resending || resendCooldown > 0}
+                  focusColor={TV_THEME.focusAccent}
                   style={styles.resendBtn}
                 >
                   <Text style={[styles.resendText, (resending || resendCooldown > 0) && styles.disabledText]}>
@@ -120,13 +123,13 @@ export default function RegisterScreen({ navigation }: Props) {
                           ? 'Renvoyer l’e-mail d’activation'
                           : "Vous n'avez pas reçu l'email ? Renvoyer l'e-mail d'activation"}
                   </Text>
-                </TouchableOpacity>
+                </TvFocusable>
 
                 {resendError ? <Text style={styles.resendError}>{resendError}</Text> : null}
 
-                <TouchableOpacity style={styles.btn} onPress={() => navigation.navigate('Login')}>
+                <TvFocusable style={styles.btn} focusColor={TV_THEME.gold} onPress={() => navigation.navigate('Login')}>
                   <Text style={styles.btnText}>Retour à la connexion</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             ) : (
               <>
@@ -143,16 +146,17 @@ export default function RegisterScreen({ navigation }: Props) {
                   {(['PARENT', 'TEACHER'] as const).map(r => {
                     const active = role === r
                     return (
-                      <TouchableOpacity
+                      <TvFocusable
                         key={r}
                         style={[styles.roleBtn, active && styles.roleBtnActive]}
+                        focusColor={TV_THEME.focusAccent}
                         onPress={() => setRole(r)}
                         activeOpacity={0.8}
                       >
                         <Text style={[styles.roleBtnText, active && styles.roleBtnTextActive]}>
                           {r === 'PARENT' ? 'Un parent' : 'Un enseignant'}
                         </Text>
-                      </TouchableOpacity>
+                      </TvFocusable>
                     )
                   })}
                 </View>
@@ -212,21 +216,22 @@ export default function RegisterScreen({ navigation }: Props) {
                   .
                 </Text>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.btn, (loading || !email.trim() || !password) && styles.btnDisabled]}
+                  focusColor={TV_THEME.gold}
                   onPress={handleRegister}
                   disabled={loading || !email.trim() || !password}
                 >
                   {loading
                     ? <ActivityIndicator color="#fff" />
                     : <Text style={styles.btnText}>Créer un compte</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
                 <View style={styles.footerRow}>
                   <Text style={styles.footerText}>Déjà un compte ? </Text>
-                  <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+                  <TvFocusable focusColor={TV_THEME.focusAccent} onPress={() => navigation.navigate('Login')}>
                     <Text style={styles.footerLink}>Se connecter</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 </View>
               </>
             )}

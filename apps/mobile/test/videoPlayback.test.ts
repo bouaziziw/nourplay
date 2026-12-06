@@ -1,0 +1,68 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  buildSafeEmbedUrl,
+  detectContentType,
+  formatNativePlayerError,
+  validateVideoPlaybackUrl,
+} from '../src/utils/videoPlayback.ts'
+
+test('validateVideoPlaybackUrl guards missing, malformed, and unsupported video URLs without crashing', () => {
+  assert.equal(validateVideoPlaybackUrl(undefined).valid, false)
+  assert.equal(validateVideoPlaybackUrl(null).valid, false)
+  assert.equal(validateVideoPlaybackUrl('').valid, false)
+  assert.equal(validateVideoPlaybackUrl('not-a-url').valid, false)
+  assert.equal(validateVideoPlaybackUrl('ftp://example.com/video.mp4').valid, false)
+
+  const avi = validateVideoPlaybackUrl('https://cdn.example.com/movie.avi')
+  assert.equal(avi.valid, false)
+  assert.match(avi.errorMessage ?? '', /AVI/)
+
+  const flv = validateVideoPlaybackUrl('https://cdn.example.com/clip.flv')
+  assert.equal(flv.valid, false)
+  assert.match(flv.errorMessage ?? '', /FLV/)
+})
+
+test('validateVideoPlaybackUrl identifies direct Media3 streams and embed providers', () => {
+  const mp4 = validateVideoPlaybackUrl('https://cdn.example.com/kids/episode1.mp4')
+  assert.equal(mp4.valid, true)
+  assert.equal(mp4.isDirect, true)
+
+  const hls = validateVideoPlaybackUrl('https://cdn.example.com/stream/index.m3u8')
+  assert.equal(hls.valid, true)
+  assert.equal(hls.isDirect, true)
+  assert.equal(detectContentType(hls.url), 'hls')
+
+  const dash = validateVideoPlaybackUrl('https://cdn.example.com/stream/manifest.mpd')
+  assert.equal(dash.valid, true)
+  assert.equal(dash.isDirect, true)
+  assert.equal(detectContentType(dash.url), 'dash')
+
+  const yt = validateVideoPlaybackUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  assert.equal(yt.valid, true)
+  assert.equal(yt.isDirect, false)
+})
+
+test('buildSafeEmbedUrl normalizes YouTube, Vimeo, and Dailymotion URLs safely', () => {
+  assert.equal(buildSafeEmbedUrl(''), '')
+  const ytWatch = buildSafeEmbedUrl('https://www.youtube.com/watch?v=abc123XYZ00')
+  assert.match(ytWatch, /^https:\/\/www\.youtube\.com\/embed\/abc123XYZ00\?/)
+
+  const ytShorts = buildSafeEmbedUrl('https://www.youtube.com/shorts/shortId1234')
+  assert.match(ytShorts, /^https:\/\/www\.youtube\.com\/embed\/shortId1234\?/)
+
+  const ytLive = buildSafeEmbedUrl('https://www.youtube.com/live/liveId56789')
+  assert.match(ytLive, /^https:\/\/www\.youtube\.com\/embed\/liveId56789\?/)
+
+  const vimeo = buildSafeEmbedUrl('https://vimeo.com/987654321')
+  assert.match(vimeo, /^https:\/\/player\.vimeo\.com\/video\/987654321\?/)
+
+  const dm = buildSafeEmbedUrl('https://www.dailymotion.com/video/x8abcde')
+  assert.match(dm, /^https:\/\/www\.dailymotion\.com\/embed\/video\/x8abcde\?/)
+})
+
+test('formatNativePlayerError maps codec, network, and OOM errors to clear French messages', () => {
+  assert.match(formatNativePlayerError('MediaCodecVideoRenderer error: decoder failed'), /codec/i)
+  assert.match(formatNativePlayerError('HTTP 504 gateway timeout'), /réseau/i)
+  assert.match(formatNativePlayerError('EGL_BAD_ALLOC out of memory'), /mémoire/i)
+})

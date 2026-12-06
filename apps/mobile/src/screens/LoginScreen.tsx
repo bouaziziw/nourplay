@@ -147,6 +147,7 @@ export default function LoginScreen({ navigation }: Props) {
 
             <TvFocusable
               style={[styles.btn, (loading || !email.trim() || !password) && styles.btnDisabled]}
+              focusColor={TV_THEME.gold}
               onPress={handleLogin}
               disabled={loading || !email.trim() || !password}
               hasTVPreferredFocus={isTV && Boolean(email.trim() && password)}
@@ -159,6 +160,7 @@ export default function LoginScreen({ navigation }: Props) {
 
             <TvFocusable
               style={styles.magicLinkBtn}
+              focusColor={TV_THEME.focusAccent}
               onPress={() => navigation.navigate('MagicLink', { email: email.trim() || undefined })}
               hasTVPreferredFocus={isTV && !email.trim()}
             >
@@ -169,7 +171,7 @@ export default function LoginScreen({ navigation }: Props) {
               <Text style={[styles.registerPrompt, isTV && { color: TV_THEME.textMuted }]}>
                 Pas encore de compte ?{' '}
               </Text>
-              <TvFocusable onPress={() => navigation.navigate('Register')} style={styles.linkFocusPad}>
+              <TvFocusable onPress={() => navigation.navigate('Register')} focusColor={TV_THEME.focusAccent} style={styles.linkFocusPad}>
                 <Text style={styles.registerLink}>Créer un compte</Text>
               </TvFocusable>
             </View>

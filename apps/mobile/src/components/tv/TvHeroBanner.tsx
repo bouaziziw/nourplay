@@ -111,8 +111,8 @@ export const TvHeroBanner = memo(function TvHeroBanner({
           <TvFocusable
             onPress={onPlay}
             hasTVPreferredFocus={hasPreferredFocus}
-            focusColor={TV_THEME.gold}
-            focusScale={1.06}
+            focusColor={TV_THEME.focusAccent}
+            focusScale={1.07}
             style={styles.playBtn}
           >
             <Text style={styles.playBtnIcon}>▶</Text>
@@ -121,8 +121,8 @@ export const TvHeroBanner = memo(function TvHeroBanner({
 
           <TvFocusable
             onPress={onMoreInfo}
-            focusColor={TV_THEME.focusBorder}
-            focusScale={1.06}
+            focusColor={TV_THEME.gold}
+            focusScale={1.07}
             style={styles.infoBtn}
           >
             <Text style={styles.infoBtnIcon}>ⓘ</Text>
@@ -268,33 +268,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: TV_THEME.primary,
-    paddingHorizontal: 28,
-    paddingVertical: 14,
-    borderRadius: 10,
-    borderWidth: 3,
-    borderColor: 'transparent',
+    backgroundColor: TV_THEME.gold,
+    paddingHorizontal: 30,
+    paddingVertical: 15,
+    borderRadius: 12,
   },
   playBtnIcon: {
     color: TV_THEME.primaryText,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '900',
   },
   playBtnText: {
     color: TV_THEME.primaryText,
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '900',
   },
   infoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    paddingHorizontal: 26,
+    paddingVertical: 15,
+    borderRadius: 12,
     borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   infoBtnIcon: {
     color: '#ffffff',

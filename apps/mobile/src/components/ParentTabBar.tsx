@@ -5,6 +5,7 @@ import {
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { computeLayoutMetrics } from '../utils/responsive'
+import { TV_THEME } from '../utils/tv'
 import { TvFocusable } from './TvFocusable'
 
 const TAB_ICONS: Record<string, string> = {
@@ -89,6 +90,7 @@ export function ParentTabBar({ state, descriptors, navigation }: BottomTabBarPro
               onPress={onPress}
               onLongPress={onLongPress}
               activeOpacity={0.75}
+              focusColor={TV_THEME.focusAccent}
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               style={[
                 styles.tabBtn,

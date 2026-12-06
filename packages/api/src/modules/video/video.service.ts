@@ -410,6 +410,9 @@ export class VideoService implements OnModuleInit {
       },
     })
     if (!video) throw new NotFoundException('Vidéo introuvable')
+    if (profileId && video.validationStatus !== 'APPROVED') {
+      throw new ForbiddenException('Cette vidéo n’est pas disponible pour ce profil.')
+    }
     return video
   }
 

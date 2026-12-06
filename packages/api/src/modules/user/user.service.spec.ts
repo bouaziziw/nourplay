@@ -703,12 +703,15 @@ describe('UserService', () => {
   // ── getFavorites ──────────────────────────────────────────────
 
   describe('getFavorites', () => {
-    it('retourne les favoris du profil', async () => {
+    it('retourne uniquement les favoris approuvés du profil', async () => {
       prisma.childProfile.findFirst.mockResolvedValue({ id: 'p-1' })
-      const favorites = [{ id: 'f-1', video: { id: 'v-1', title: 'Test' } }]
+      const favorites = [{ id: 'f-1', video: { id: 'v-1', title: 'Test', validationStatus: 'APPROVED' } }]
       prisma.videoFavorite.findMany.mockResolvedValue(favorites)
 
       expect(await service.getFavorites('u-1', 'p-1')).toBe(favorites)
+      expect(prisma.videoFavorite.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { profileId: 'p-1', video: { validationStatus: 'APPROVED' } },
+      }))
     })
 
     it('lève NotFoundException si le profil n\'appartient pas à l\'utilisateur', async () => {

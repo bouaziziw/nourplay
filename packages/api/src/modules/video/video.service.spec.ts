@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { BadRequestException, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { VideoService } from './video.service'
 
 const makePrisma = () => ({
@@ -15,6 +15,7 @@ const makePrisma = () => ({
     delete: vi.fn(),
   },
   playlist: { findFirst: vi.fn() },
+  childProfile: { findFirst: vi.fn() },
   videoReport: { create: vi.fn() },
   notification: { create: vi.fn().mockResolvedValue({}) },
   user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
@@ -345,10 +346,16 @@ describe('VideoService', () => {
 
   describe('findById', () => {
     it('returns video when found', async () => {
-      const video = { id: 'vid-1', title: 'Test', source: { name: 'YouTube', slug: 'youtube' }, tags: [] }
+      const video = { id: 'vid-1', title: 'Test', validationStatus: 'APPROVED', source: { name: 'YouTube', slug: 'youtube' }, tags: [] }
       prisma.video.findUnique.mockResolvedValue(video)
 
       expect(await service.findById('vid-1')).toBe(video)
+    })
+
+    it('blocks unapproved videos when profileId is provided', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false })
+      prisma.video.findUnique.mockResolvedValue({ id: 'vid-1', title: 'Pending', validationStatus: 'PENDING' })
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(ForbiddenException)
     })
 
     it('throws NotFoundException when video does not exist', async () => {

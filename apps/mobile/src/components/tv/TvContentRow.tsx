@@ -36,7 +36,7 @@ const TvPosterCard = memo(function TvPosterCard({
     <TvFocusable
       onPress={() => onPress(item)}
       onFocus={() => onFocusItem(index)}
-      focusScale={1.07}
+      focusScale={1.06}
       focusColor={TV_THEME.focusBorder}
       style={[styles.card, { width: cardWidth }]}
     >
@@ -98,8 +98,8 @@ interface RowProps {
 }
 
 /**
- * Horizontal Netflix-style streaming row with smooth D-pad index scrolling,
- * high-contrast 16:9 poster cards, and lightweight FlatList virtualization.
+ * Horizontal Netflix/OOKOO-style streaming row with smooth D-pad index scrolling,
+ * high-contrast 16:9 poster cards, and memoized FlatList virtualization.
  */
 export const TvContentRow = memo(function TvContentRow({
   title,
@@ -123,9 +123,37 @@ export const TvContentRow = memo(function TvContentRow({
     [onFocusRow],
   )
 
-  if (items.length === 0) return null
+  const renderSeparator = useCallback(
+    () => <View style={{ width: metrics.cardGap }} />,
+    [metrics.cardGap],
+  )
 
   const itemStride = metrics.cardWidth + metrics.cardGap
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<TvRowItem> | null | undefined, index: number) => ({
+      length: itemStride,
+      offset: itemStride * index,
+      index,
+    }),
+    [itemStride],
+  )
+
+  const renderItem = useCallback(
+    ({ item, index }: { item: TvRowItem; index: number }) => (
+      <TvPosterCard
+        item={item}
+        index={index}
+        cardWidth={metrics.cardWidth}
+        titleSize={metrics.cardTitleSize}
+        onPress={onPressItem}
+        onFocusItem={handleFocusItem}
+      />
+    ),
+    [metrics.cardWidth, metrics.cardTitleSize, onPressItem, handleFocusItem],
+  )
+
+  if (items.length === 0) return null
 
   return (
     <View style={styles.rowSection}>
@@ -144,29 +172,16 @@ export const TvContentRow = memo(function TvContentRow({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: metrics.overscanX,
-          paddingVertical: 14,
+          paddingVertical: 16,
         }}
-        ItemSeparatorComponent={() => <View style={{ width: metrics.cardGap }} />}
+        ItemSeparatorComponent={renderSeparator}
         initialNumToRender={5}
-        maxToRenderPerBatch={5}
+        maxToRenderPerBatch={4}
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
         onScrollToIndexFailed={() => {}}
-        getItemLayout={(_, index) => ({
-          length: itemStride,
-          offset: itemStride * index,
-          index,
-        })}
-        renderItem={({ item, index }) => (
-          <TvPosterCard
-            item={item}
-            index={index}
-            cardWidth={metrics.cardWidth}
-            titleSize={metrics.cardTitleSize}
-            onPress={onPressItem}
-            onFocusItem={handleFocusItem}
-          />
-        )}
+        getItemLayout={getItemLayout}
+        renderItem={renderItem}
       />
     </View>
   )
@@ -192,8 +207,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 10,
     overflow: 'hidden',
   },
@@ -213,7 +228,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fallbackEmoji: {
-    fontSize: 38,
+    fontSize: 40,
   },
   posterScrim: {
     position: 'absolute',
@@ -227,34 +242,34 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 10,
     left: 10,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(9, 13, 22, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(9, 13, 22, 0.82)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   playPillIcon: {
     color: '#ffffff',
-    fontSize: 11,
+    fontSize: 12,
     marginLeft: 2,
   },
   badge: {
     position: 'absolute',
     top: 8,
     right: 8,
-    backgroundColor: 'rgba(9, 13, 22, 0.82)',
+    backgroundColor: 'rgba(9, 13, 22, 0.86)',
     borderRadius: 6,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   badgeText: {
     color: TV_THEME.textPrimary,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   progressTrack: {
@@ -263,15 +278,15 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
   progressFill: {
     height: '100%',
     backgroundColor: TV_THEME.accent,
   },
   meta: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
     backgroundColor: TV_THEME.surface,
   },
   cardTitle: {
@@ -282,6 +297,6 @@ const styles = StyleSheet.create({
     color: TV_THEME.textMuted,
     fontSize: 12,
     fontWeight: '600',
-    marginTop: 2,
+    marginTop: 3,
   },
 })

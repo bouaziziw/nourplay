@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { computeTvLayoutMetrics, TV_OVERSCAN, TV_THEME } from '../src/utils/tvLayout.ts'
+import {
+  computeTvGridCardWidth,
+  computeTvLayoutMetrics,
+  TV_OVERSCAN,
+  TV_THEME,
+} from '../src/utils/tvLayout.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -24,6 +29,11 @@ for (const res of TV_RESOLUTIONS) {
     assert.ok(m.heroHeight >= 310 && m.heroHeight <= 740, 'Hero height stays within cinema bounds')
     assert.ok(m.heroTitleSize >= 32, 'Hero title must remain legible at 10-foot viewing distance')
     assert.ok(m.sidebarExpandedWidth > m.sidebarCollapsedWidth, 'Expanded sidebar must be wider than collapsed rail')
+
+    const cardWithSidebar = computeTvGridCardWidth(m, { withSidebar: true })
+    const cardFull = computeTvGridCardWidth(m, { withSidebar: false })
+    assert.ok(cardWithSidebar >= 220, `Grid card width with sidebar must be >= 220dp (got ${cardWithSidebar})`)
+    assert.ok(cardFull > cardWithSidebar, 'Detail screen without sidebar should allocate wider cards')
   })
 }
 
@@ -46,12 +56,18 @@ test('TV_THEME defines dark cinema palette and high-contrast focus tokens', () =
   assert.equal(TV_THEME.textPrimary, '#F8FAFC')
 })
 
-test('TV streaming components expose Netflix-style Hero, Info Modal, Sidebar, and Rows', () => {
+test('TV streaming components expose Netflix-style Hero, Info Modal, Sidebar, and virtualized Rows', () => {
   const heroSrc = fs.readFileSync(path.join(__dirname, '../src/components/tv/TvHeroBanner.tsx'), 'utf8')
   const homeSrc = fs.readFileSync(path.join(__dirname, '../src/components/tv/TvHomeView.tsx'), 'utf8')
   const sidebarSrc = fs.readFileSync(path.join(__dirname, '../src/components/tv/TvSidebar.tsx'), 'utf8')
   const infoSrc = fs.readFileSync(path.join(__dirname, '../src/components/tv/TvInfoModal.tsx'), 'utf8')
   const playlistsSrc = fs.readFileSync(path.join(__dirname, '../src/screens/child/PlaylistsScreen.tsx'), 'utf8')
+  const detailSrc = fs.readFileSync(path.join(__dirname, '../src/screens/child/PlaylistDetailScreen.tsx'), 'utf8')
+  const watchSrc = fs.readFileSync(path.join(__dirname, '../src/screens/child/WatchScreen.tsx'), 'utf8')
+  const focusableSrc = fs.readFileSync(path.join(__dirname, '../src/components/TvFocusable.tsx'), 'utf8')
+  const playerSrc = fs.readFileSync(path.join(__dirname, '../src/components/VideoPlayer.tsx'), 'utf8')
+  const profileSelectorSrc = fs.readFileSync(path.join(__dirname, '../src/screens/child/ProfileSelectorScreen.tsx'), 'utf8')
+  const parentEditSrc = fs.readFileSync(path.join(__dirname, '../src/screens/parent/ParentPlaylistEditScreen.tsx'), 'utf8')
 
   assert.match(heroSrc, />Lire</)
   assert.match(heroSrc, /Plus d&apos;infos/)
@@ -60,10 +76,31 @@ test('TV streaming components expose Netflix-style Hero, Info Modal, Sidebar, an
   assert.match(homeSrc, /Playlists pour Enfants/)
   assert.match(homeSrc, /Mes Favoris/)
   assert.match(homeSrc, /BackHandler\.addEventListener\('hardwareBackPress'/)
+  assert.match(homeSrc, /<FlatList/)
+  assert.match(homeSrc, /computeTvGridCardWidth/)
+  assert.doesNotMatch(homeSrc, /FALLBACK_CARDS/)
   assert.match(sidebarSrc, /Accueil/)
   assert.match(sidebarSrc, /Favoris/)
   assert.match(sidebarSrc, /Historique/)
   assert.match(sidebarSrc, /Profils/)
+  assert.match(sidebarSrc, /position:\s*'absolute'/)
   assert.match(infoSrc, /onRequestClose={onClose}/)
   assert.match(playlistsSrc, /<TvHomeView/)
+
+  // Child mode strictness: never query global video catalog or render mock fallback cards
+  assert.doesNotMatch(playlistsSrc, /api\.videos\.search/)
+  assert.doesNotMatch(playlistsSrc, /MOCK_FALLBACK_CARDS/)
+  assert.match(detailSrc, /profileId/)
+  assert.match(detailSrc, /APPROVED/)
+  assert.match(detailSrc, /computeTvGridCardWidth/)
+  assert.match(watchSrc, /profileId/)
+  assert.match(watchSrc, /APPROVED/)
+  assert.doesNotMatch(profileSelectorSrc, /tvHeaderLogoutBtn/)
+
+  // TvFocusable layout split & Player ErrorBoundary + OptimizedImage in ParentPlaylistEdit
+  assert.match(focusableSrc, /splitLayoutAndVisualStyle/)
+  assert.match(playerSrc, /PlayerErrorBoundary/)
+  assert.match(playerSrc, /surfaceType="textureView"/)
+  assert.match(parentEditSrc, /OptimizedImage/)
+  assert.doesNotMatch(parentEditSrc, /Image\.prefetch/)
 })

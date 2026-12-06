@@ -1,10 +1,12 @@
-import React, { useContext, useState, useRef } from 'react'
+import React, { useContext, useState } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator,
+  View, Text, TextInput, StyleSheet, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
+import { TvFocusable } from '../components/TvFocusable'
+import { TV_THEME, useIsTV } from '../utils/tv'
 import type { RootStackParamList } from '../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../utils/authError'
 
@@ -12,6 +14,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'TwoFactor'>
 
 export default function TwoFactorScreen({ route, navigation }: Props) {
   const auth = useContext(AuthContext)
+  const isTV = useIsTV()
   const { userId } = route.params
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -58,8 +61,9 @@ export default function TwoFactorScreen({ route, navigation }: Props) {
           onSubmitEditing={handleVerify}
         />
 
-        <TouchableOpacity
+        <TvFocusable
           style={[styles.btn, (loading || code.length < 6) && styles.btnDisabled]}
+          focusColor={TV_THEME.gold}
           onPress={handleVerify}
           disabled={loading || code.length < 6}
         >
@@ -67,14 +71,15 @@ export default function TwoFactorScreen({ route, navigation }: Props) {
             ? <ActivityIndicator color="#fff" />
             : <Text style={styles.btnText}>Vérifier</Text>
           }
-        </TouchableOpacity>
+        </TvFocusable>
 
-        <TouchableOpacity
+        <TvFocusable
           style={styles.backBtn}
+          focusColor={TV_THEME.focusAccent}
           onPress={() => navigation.replace('Login')}
         >
-          <Text style={styles.backText}>Retour à la connexion</Text>
-        </TouchableOpacity>
+          <Text style={[styles.backText, isTV && { color: TV_THEME.textSecondary }]}>Retour à la connexion</Text>
+        </TvFocusable>
       </View>
     </SafeAreaView>
   )

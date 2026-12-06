@@ -507,8 +507,11 @@ export const api = {
   },
 
   playlists: {
-    list: (token: string) =>
-      request<PlaylistSummary[]>('/playlists', bearer(token)),
+    list: (token: string, profileId?: string) =>
+      request<PlaylistSummary[]>(
+        `/playlists${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`,
+        bearer(token),
+      ),
 
     getById: (token: string, id: string, params?: { page?: number; limit?: number; q?: string; profileId?: string }) => {
       const qs = new URLSearchParams()

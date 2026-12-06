@@ -100,6 +100,7 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [directVideo, setDirectVideo] = useState<VideoSummary | null>(fallbackVideo ?? null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [isLoved, setIsLoved] = useState(false)
   const [favoriteLoading, setFavoriteLoading] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -118,37 +119,49 @@ export default function WatchScreen({ route, navigation }: Props) {
     return () => sub.remove()
   }, [isFullscreen])
 
-  useEffect(() => {
-    let active = true
+  const loadVideoData = useCallback(() => {
     if (!auth?.token) {
       setLoading(false)
-      return
+      return () => {}
     }
+    let active = true
+    const profileId = childCtx?.session?.profileId
+    setLoadError('')
+
     if (playlistId) {
-      api.playlists.getById(auth.token, playlistId)
+      api.playlists.getById(auth.token, playlistId, { profileId })
         .then((data) => {
           if (active) setPlaylist(data)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (active) setLoadError('Impossible de charger la playlist vidéo.')
+        })
         .finally(() => {
           if (active) setLoading(false)
         })
     } else if (!fallbackVideo?.embedUrl) {
-      api.videos.getById(auth.token, videoId, childCtx?.session?.profileId)
+      api.videos.getById(auth.token, videoId, profileId)
         .then((v) => {
           if (active) setDirectVideo(v)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (active) setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
+        })
         .finally(() => {
           if (active) setLoading(false)
         })
     } else {
       setLoading(false)
     }
+
     return () => {
       active = false
     }
   }, [auth?.token, playlistId, videoId, fallbackVideo?.embedUrl, childCtx?.session?.profileId])
+
+  useEffect(() => {
+    return loadVideoData()
+  }, [loadVideoData])
 
   useEffect(() => {
     let active = true
@@ -217,11 +230,19 @@ export default function WatchScreen({ route, navigation }: Props) {
   }, [auth?.token, childCtx?.session?.profileId, navigation])
 
   const sorted = useMemo(
-    () => (playlist ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position) : []),
+    () =>
+      playlist
+        ? [...playlist.playlistVideos]
+            .filter((pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED')
+            .sort((a, b) => a.position - b.position)
+        : [],
     [playlist],
   )
   const currentIdx = sorted.findIndex((pv) => pv.video.id === videoId)
-  const video = sorted[currentIdx]?.video ?? directVideo ?? fallbackVideo ?? null
+  const candidateVideo = sorted[currentIdx]?.video ?? directVideo ?? fallbackVideo ?? null
+  const isApprovedForChild =
+    !candidateVideo?.validationStatus || candidateVideo.validationStatus === 'APPROVED'
+  const video = isApprovedForChild ? candidateVideo : null
   const nextVideo = sorted[currentIdx + 1]?.video ?? null
 
   const theme = playlist ? getPlaylistTheme(playlist.name) : null
@@ -254,14 +275,38 @@ export default function WatchScreen({ route, navigation }: Props) {
     )
   }
 
-  if (!video) {
+  if (loadError || !video) {
     return (
       <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
-        <Text style={styles.emptyEmoji}>🎬</Text>
-        <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>Vidéo introuvable.</Text>
-        <TvFocusable onPress={() => navigation.goBack()} style={styles.backHomeBtn} hasTVPreferredFocus>
-          <Text style={styles.backHomeText}>‹ Retour aux vidéos</Text>
-        </TvFocusable>
+        <Text style={styles.emptyEmoji}>{isApprovedForChild ? '🎬' : '🔒'}</Text>
+        <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>
+          {!isApprovedForChild
+            ? 'Cette vidéo est en attente de validation parentale.'
+            : loadError || 'Vidéo introuvable ou indisponible.'}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          {loadError ? (
+            <TvFocusable
+              onPress={() => {
+                setLoading(true)
+                loadVideoData()
+              }}
+              style={styles.backHomeBtn}
+              focusColor={TV_THEME.gold}
+              hasTVPreferredFocus
+            >
+              <Text style={styles.backHomeText}>↻ Réessayer</Text>
+            </TvFocusable>
+          ) : null}
+          <TvFocusable
+            onPress={() => navigation.goBack()}
+            style={styles.backHomeBtn}
+            focusColor={TV_THEME.focusAccent}
+            hasTVPreferredFocus={!loadError}
+          >
+            <Text style={styles.backHomeText}>‹ Retour aux vidéos</Text>
+          </TvFocusable>
+        </View>
       </SafeAreaView>
     )
   }

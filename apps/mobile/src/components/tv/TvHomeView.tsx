@@ -2,23 +2,24 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
+  FlatList,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
   BackHandler,
-  type ScrollViewInstance,
+  Platform,
 } from 'react-native'
 import type {
   InProgressItem,
   PlaylistSummary,
   VideoFavorite,
-  VideoSearchResult,
   VideoSummary,
   WatchHistoryItem,
 } from '../../api'
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { PLAYLIST_CATEGORIES, unpackPlaylistDescription } from '../../utils/playlistCategory'
 import { TV_THEME, useTvLayoutMetrics } from '../../utils/tv'
+import { computeTvGridCardWidth } from '../../utils/tvLayout'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage, prefetchImages } from '../OptimizedImage'
 import { TvSidebar, type TvTabKey } from './TvSidebar'
@@ -26,12 +27,12 @@ import { TvHeroBanner } from './TvHeroBanner'
 import { TvInfoModal } from './TvInfoModal'
 import { TvContentRow, type TvRowItem } from './TvContentRow'
 
-const FALLBACK_CARDS = [
-  { id: 'alphabet', name: "Apprendre l'Alphabet", color: '#0369a1', emoji: '🔤' },
-  { id: 'contes', name: 'Contes & Sagesse', color: '#3730a3', emoji: '🌙' },
-  { id: 'sciences', name: 'Découverte des Sciences', color: '#0e7490', emoji: '🚀' },
-  { id: 'chansons', name: 'Chansons Douces', color: '#9d174d', emoji: '🎵' },
-]
+const CARD_PALETTE = ['#0369a1', '#3730a3', '#0e7490', '#9d174d']
+
+export interface ChildApprovedVideo extends VideoSummary {
+  playlistId?: string
+  playlistName?: string
+}
 
 function formatDuration(sec?: number | null): string | undefined {
   if (!sec || sec <= 0) return undefined
@@ -39,10 +40,28 @@ function formatDuration(sec?: number | null): string | undefined {
   return m > 0 ? `${m} min` : `${sec}s`
 }
 
+interface HomeRowSection {
+  key: string
+  title: string
+  emoji: string
+  items: TvRowItem[]
+}
+
+interface GridCardItem {
+  id: string
+  title: string
+  subtitle?: string
+  thumbnailUrl?: string | null
+  badgeText?: string
+  fallbackColor: string
+  fallbackEmoji: string
+  onPress: () => void
+}
+
 interface Props {
   playlists: PlaylistSummary[]
   inProgress: InProgressItem[]
-  recentVideos: VideoSearchResult[]
+  approvedVideos: ChildApprovedVideo[]
   favorites: VideoFavorite[]
   history: WatchHistoryItem[]
   loading: boolean
@@ -65,7 +84,7 @@ interface Props {
 export function TvHomeView({
   playlists,
   inProgress,
-  recentVideos,
+  approvedVideos,
   favorites,
   history,
   loading,
@@ -79,8 +98,8 @@ export function TvHomeView({
   onTimerExpire,
 }: Props) {
   const metrics = useTvLayoutMetrics()
-  const scrollRef = useRef<ScrollViewInstance | null>(null)
-  const rowOffsetsRef = useRef<Record<string, number>>({})
+  const homeListRef = useRef<FlatList<HomeRowSection> | null>(null)
+  const gridListRef = useRef<FlatList<GridCardItem> | null>(null)
 
   const [activeTab, setActiveTab] = useState<TvTabKey>('home')
   const [infoVisible, setInfoVisible] = useState(false)
@@ -96,7 +115,7 @@ export function TvHomeView({
       }
       if (activeTab !== 'home') {
         setActiveTab('home')
-        scrollRef.current?.scrollTo({ y: 0, animated: true })
+        homeListRef.current?.scrollToOffset({ offset: 0, animated: true })
         return true
       }
       return false
@@ -104,16 +123,15 @@ export function TvHomeView({
     return () => sub.remove()
   }, [infoVisible, activeTab])
 
-  // Prefetch visible thumbnails into memory-disk cache
+  // Prefetch a capped batch of visible thumbnails into memory-disk cache
   useEffect(() => {
     const uris: Array<string | null | undefined> = [
-      ...playlists.slice(0, 8).map((p) => p.playlistVideos?.[0]?.video?.thumbnailUrl),
-      ...inProgress.slice(0, 6).map((ip) => ip.video.thumbnailUrl),
-      ...recentVideos.slice(0, 8).map((v) => v.thumbnailUrl),
-      ...favorites.slice(0, 6).map((f) => f.video.thumbnailUrl),
+      ...playlists.slice(0, 6).map((p) => p.playlistVideos?.[0]?.video?.thumbnailUrl),
+      ...inProgress.slice(0, 4).map((ip) => ip.video.thumbnailUrl),
+      ...approvedVideos.slice(0, 6).map((v) => v.thumbnailUrl),
     ]
-    prefetchImages(uris)
-  }, [playlists, inProgress, recentVideos, favorites])
+    prefetchImages(uris, 12)
+  }, [playlists, inProgress, approvedVideos])
 
   const featuredPlaylist = useMemo(() => {
     if (playlists.length === 0) return null
@@ -125,21 +143,22 @@ export function TvHomeView({
     () =>
       featuredPlaylist
         ? getPlaylistTheme(featuredPlaylist.name, featuredPlaylist.description)
-        : getPlaylistTheme('Les Histoires Éducatives'),
+        : getPlaylistTheme('NourPlay'),
     [featuredPlaylist],
   )
 
-  const featuredTitle = featuredPlaylist
-    ? featuredPlaylist.name
-    : 'Les Histoires Éducatives'
+  const featuredTitle = featuredPlaylist ? featuredPlaylist.name : 'Aucune playlist disponible'
 
   const featuredDesc = useMemo(() => {
-    const clean = featuredPlaylist?.description
+    if (!featuredPlaylist) {
+      return 'Demande à un parent d’ajouter et de valider des vidéos pour ton espace.'
+    }
+    const clean = featuredPlaylist.description
       ? unpackPlaylistDescription(featuredPlaylist.description, featuredPlaylist.name).cleanDescription
       : ''
     return (
       clean ||
-      'Contenu vérifié et adapté aux enfants, sans publicité, sélectionné pour apprendre et rêver en famille.'
+      'Contenu vérifié et validé par tes parents, sans publicité, sélectionné pour apprendre et rêver en famille.'
     )
   }, [featuredPlaylist])
 
@@ -163,22 +182,26 @@ export function TvHomeView({
     }
   }, [featuredFirstVideo, featuredPlaylist, onPlayVideo, onOpenPlaylist])
 
-  // Lookup maps for quick row press handling
+  // Lookup map strictly limited to parent-approved videos
   const videoMap = useMemo(() => {
-    const map = new Map<string, VideoSummary>()
-    for (const v of recentVideos) map.set(v.id, v)
-    for (const ip of inProgress) {
-      map.set(ip.video.id, {
-        id: ip.video.id,
-        title: ip.video.title,
-        thumbnailUrl: ip.video.thumbnailUrl,
-        durationSec: ip.video.durationSec,
-        embedUrl: ip.video.embedUrl ?? '',
-        language: null,
-        ageRating: 'ALL',
-      })
+    const map = new Map<string, ChildApprovedVideo>()
+    for (const v of approvedVideos) map.set(v.id, v)
+    for (const f of favorites) {
+      if (!map.has(f.video.id)) map.set(f.video.id, f.video)
     }
-    for (const f of favorites) map.set(f.video.id, f.video)
+    for (const ip of inProgress) {
+      if (!map.has(ip.video.id)) {
+        map.set(ip.video.id, {
+          id: ip.video.id,
+          title: ip.video.title,
+          thumbnailUrl: ip.video.thumbnailUrl,
+          durationSec: ip.video.durationSec,
+          embedUrl: ip.video.embedUrl ?? '',
+          language: null,
+          ageRating: 'ALL',
+        })
+      }
+    }
     for (const h of history) {
       if (!map.has(h.video.id)) {
         map.set(h.video.id, {
@@ -193,7 +216,7 @@ export function TvHomeView({
       }
     }
     return map
-  }, [recentVideos, inProgress, favorites, history])
+  }, [approvedVideos, inProgress, favorites, history])
 
   // Row 1: Reprendre la lecture
   const inProgressItems = useMemo<TvRowItem[]>(() => {
@@ -211,35 +234,16 @@ export function TvHomeView({
     })
   }, [inProgress])
 
-  // Row 2: Nouveautés (videos)
+  // Row 2: Nouveautés & Vidéos (strictly from parent-approved playlists)
   const newVideoItems = useMemo<TvRowItem[]>(() => {
-    if (recentVideos.length > 0) {
-      return recentVideos.slice(0, 16).map((v) => ({
-        id: `video:${v.id}`,
-        title: v.title,
-        subtitle: v.language ? v.language.toUpperCase() : 'Vidéo approuvée',
-        thumbnailUrl: v.thumbnailUrl,
-        badgeText: formatDuration(v.durationSec),
-      }))
-    }
-    // Fallback: extract unique preview videos from playlists
-    const seen = new Set<string>()
-    const items: TvRowItem[] = []
-    for (const pl of playlists) {
-      for (const pv of pl.playlistVideos ?? []) {
-        if (seen.has(pv.video.id)) continue
-        seen.add(pv.video.id)
-        items.push({
-          id: `plvideo:${pl.id}:${pv.video.id}`,
-          title: pv.video.title,
-          subtitle: pl.name,
-          thumbnailUrl: pv.video.thumbnailUrl,
-          badgeText: formatDuration(pv.video.durationSec),
-        })
-      }
-    }
-    return items.slice(0, 16)
-  }, [recentVideos, playlists])
+    return approvedVideos.slice(0, 16).map((v) => ({
+      id: v.playlistId ? `plvideo:${v.playlistId}:${v.id}` : `video:${v.id}`,
+      title: v.title,
+      subtitle: v.playlistName || (v.language ? v.language.toUpperCase() : 'Vidéo validée'),
+      thumbnailUrl: v.thumbnailUrl,
+      badgeText: formatDuration(v.durationSec),
+    }))
+  }, [approvedVideos])
 
   // Row 3: All Playlists
   const toPlaylistRowItems = useCallback((list: PlaylistSummary[]): TvRowItem[] => {
@@ -253,21 +257,14 @@ export function TvHomeView({
         subtitle: theme.channelLabel,
         thumbnailUrl: firstThumb,
         badgeText: `${count} vidéo${count !== 1 ? 's' : ''}`,
-        fallbackColor: FALLBACK_CARDS[idx % FALLBACK_CARDS.length].color,
+        fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
         fallbackEmoji: theme.emoji,
       }
     })
   }, [])
 
   const allPlaylistItems = useMemo<TvRowItem[]>(() => {
-    if (playlists.length > 0) return toPlaylistRowItems(playlists)
-    return FALLBACK_CARDS.map((c) => ({
-      id: `fallback:${c.id}`,
-      title: c.name,
-      subtitle: 'Sélection NourPlay',
-      fallbackColor: c.color,
-      fallbackEmoji: c.emoji,
-    }))
+    return toPlaylistRowItems(playlists)
   }, [playlists, toPlaylistRowItems])
 
   // Row 4: Favoris
@@ -295,6 +292,26 @@ export function TvHomeView({
     }).filter((entry) => entry.items.length > 0)
   }, [playlists, toPlaylistRowItems])
 
+  const homeSections = useMemo<HomeRowSection[]>(() => {
+    const sections: HomeRowSection[] = []
+    if (inProgressItems.length > 0) {
+      sections.push({ key: 'resume', title: 'Reprendre la lecture', emoji: '⏯️', items: inProgressItems })
+    }
+    if (newVideoItems.length > 0) {
+      sections.push({ key: 'new', title: 'Nouveautés & Vidéos', emoji: '✨', items: newVideoItems })
+    }
+    if (allPlaylistItems.length > 0) {
+      sections.push({ key: 'playlists', title: 'Playlists pour Enfants', emoji: '🎬', items: allPlaylistItems })
+    }
+    if (favoriteItems.length > 0) {
+      sections.push({ key: 'favorites', title: 'Mes Favoris', emoji: '❤️', items: favoriteItems })
+    }
+    for (const { cat, items } of categoryRows) {
+      sections.push({ key: `cat:${cat.id}`, title: cat.label, emoji: cat.emoji, items })
+    }
+    return sections
+  }, [inProgressItems, newVideoItems, allPlaylistItems, favoriteItems, categoryRows])
+
   const handleRowItemPress = useCallback(
     (item: TvRowItem) => {
       if (item.id.startsWith('playlist:')) {
@@ -304,38 +321,22 @@ export function TvHomeView({
       }
       if (item.id.startsWith('plvideo:')) {
         const [, plId, vidId] = item.id.split(':')
-        onPlayVideo(vidId, plId)
+        onPlayVideo(vidId, plId, videoMap.get(vidId))
         return
       }
       if (item.id.startsWith('resume:') || item.id.startsWith('video:')) {
         const vidId = item.id.split(':')[1]
-        onPlayVideo(vidId, undefined, videoMap.get(vidId))
-        return
-      }
-      if (item.id.startsWith('fallback:')) {
-        handlePlayFeatured()
+        const mapped = videoMap.get(vidId)
+        onPlayVideo(vidId, mapped?.playlistId, mapped)
       }
     },
-    [onOpenPlaylist, onPlayVideo, videoMap, handlePlayFeatured],
+    [onOpenPlaylist, onPlayVideo, videoMap],
   )
-
-  const scrollToRow = useCallback((rowKey: string) => {
-    const y = rowOffsetsRef.current[rowKey]
-    if (typeof y === 'number') {
-      scrollRef.current?.scrollTo({
-        y: Math.max(0, y - 48),
-        animated: true,
-      })
-    }
-  }, [])
-
-  const registerRowY = (key: string) => (e: { nativeEvent: { layout: { y: number } } }) => {
-    rowOffsetsRef.current[key] = e.nativeEvent.layout.y
-  }
 
   const handleSelectTab = useCallback((tab: TvTabKey) => {
     setActiveTab(tab)
-    scrollRef.current?.scrollTo({ y: 0, animated: false })
+    homeListRef.current?.scrollToOffset({ offset: 0, animated: false })
+    gridListRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [])
 
   // Filtered grids for Playlists / Videos tabs
@@ -345,30 +346,151 @@ export function TvHomeView({
   }, [playlists, selectedCategory])
 
   const filteredVideos = useMemo(() => {
-    if (selectedLang === 'all') return recentVideos
-    return recentVideos.filter((v) => (v.language || '').toLowerCase() === selectedLang)
-  }, [recentVideos, selectedLang])
+    if (selectedLang === 'all') return approvedVideos
+    return approvedVideos.filter((v) => (v.language || '').toLowerCase() === selectedLang)
+  }, [approvedVideos, selectedLang])
+
+  const gridCardWidth = useMemo(
+    () => computeTvGridCardWidth(metrics, { withSidebar: true }),
+    [metrics],
+  )
+
+  const activeGridData = useMemo<GridCardItem[]>(() => {
+    if (activeTab === 'playlists') {
+      return filteredPlaylists.map((pl, idx) => {
+        const theme = getPlaylistTheme(pl.name, pl.description)
+        const thumb = pl.playlistVideos?.[0]?.video?.thumbnailUrl
+        const count = pl._count?.playlistVideos ?? pl.playlistVideos?.length ?? 0
+        return {
+          id: pl.id,
+          title: pl.name,
+          subtitle: `${theme.emoji} ${theme.channelLabel}`,
+          thumbnailUrl: thumb,
+          badgeText: `${count} vidéo${count !== 1 ? 's' : ''}`,
+          fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
+          fallbackEmoji: theme.emoji,
+          onPress: () => onOpenPlaylist(pl.id, pl.name),
+        }
+      })
+    }
+
+    if (activeTab === 'videos') {
+      return filteredVideos.map((v, idx) => ({
+        id: v.id,
+        title: v.title,
+        subtitle: v.playlistName,
+        thumbnailUrl: v.thumbnailUrl,
+        badgeText: formatDuration(v.durationSec),
+        fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
+        fallbackEmoji: '🎥',
+        onPress: () => onPlayVideo(v.id, v.playlistId, v),
+      }))
+    }
+
+    if (activeTab === 'favorites') {
+      return favorites.map((fav, idx) => ({
+        id: fav.id,
+        title: fav.video.title,
+        subtitle: 'Favori',
+        thumbnailUrl: fav.video.thumbnailUrl,
+        badgeText: formatDuration(fav.video.durationSec),
+        fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
+        fallbackEmoji: '❤️',
+        onPress: () => onPlayVideo(fav.video.id, videoMap.get(fav.video.id)?.playlistId, fav.video),
+      }))
+    }
+
+    return history.map((h, idx) => {
+      const mapped = videoMap.get(h.video.id)
+      return {
+        id: h.id,
+        title: h.video.title,
+        thumbnailUrl: h.video.thumbnailUrl,
+        badgeText: h.completed ? '✓ Terminé' : 'Revoir',
+        fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
+        fallbackEmoji: '📺',
+        onPress: () => onPlayVideo(h.video.id, mapped?.playlistId, mapped),
+      }
+    })
+  }, [activeTab, filteredPlaylists, filteredVideos, favorites, history, onOpenPlaylist, onPlayVideo, videoMap])
+
+  const renderGridCard = useCallback(
+    ({ item, index }: { item: GridCardItem; index: number }) => (
+      <TvFocusable
+        onPress={item.onPress}
+        hasTVPreferredFocus={index === 0 && (activeTab === 'favorites' || activeTab === 'history')}
+        focusScale={1.05}
+        focusColor={TV_THEME.focusBorder}
+        style={[styles.gridCard, { width: gridCardWidth }]}
+      >
+        <View style={[styles.gridThumb, { backgroundColor: item.fallbackColor }]}>
+          {item.thumbnailUrl ? (
+            <OptimizedImage uri={item.thumbnailUrl} style={StyleSheet.absoluteFill} recyclingKey={item.id} />
+          ) : (
+            <Text style={{ fontSize: 36 }}>{item.fallbackEmoji}</Text>
+          )}
+          {item.badgeText ? (
+            <View style={styles.gridBadge}>
+              <Text style={styles.gridBadgeText}>{item.badgeText}</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.gridMeta}>
+          <Text style={[styles.gridTitle, { fontSize: metrics.cardTitleSize }]} numberOfLines={2}>
+            {item.title}
+          </Text>
+          {item.subtitle ? (
+            <Text style={styles.gridSub} numberOfLines={1}>
+              {item.subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </TvFocusable>
+    ),
+    [activeTab, gridCardWidth, metrics.cardTitleSize],
+  )
 
   const renderGridTab = () => {
     const padX = metrics.overscanX
     const padY = metrics.overscanY
     const cols = metrics.gridColumns
-    const cardPercent = `${Math.floor(96 / cols)}%` as `${number}%`
+    const langs = [
+      { id: 'all', label: '🌐 Toutes' },
+      { id: 'fr', label: '🇫🇷 Français' },
+      { id: 'ar', label: '🇸🇦 Arabe' },
+      { id: 'en', label: '🇬🇧 Anglais' },
+    ]
 
-    if (activeTab === 'playlists') {
-      return (
-        <ScrollView
-          ref={scrollRef}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: padX, paddingVertical: padY }}
-        >
-          <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
-            🎬 Toutes les Playlists
-          </Text>
+    const heading =
+      activeTab === 'playlists'
+        ? '🎬 Toutes les Playlists'
+        : activeTab === 'videos'
+          ? '🍿 Catalogue Vidéos'
+          : activeTab === 'favorites'
+            ? '❤️ Mes Favoris'
+            : '⏱️ Historique de lecture'
+
+    const emptyMessage =
+      activeTab === 'playlists'
+        ? 'Aucune playlist approuvée dans cette catégorie.'
+        : activeTab === 'videos'
+          ? 'Aucune vidéo approuvée trouvée pour ce filtre.'
+          : activeTab === 'favorites'
+            ? 'Aucune vidéo favorite pour le moment.'
+            : 'Aucune vidéo regardée récemment.'
+
+    const headerElement = (
+      <View>
+        <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
+          {heading}
+        </Text>
+
+        {activeTab === 'playlists' ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
             <TvFocusable
               onPress={() => setSelectedCategory('all')}
               hasTVPreferredFocus
+              focusColor={TV_THEME.focusAccent}
               style={[styles.chip, selectedCategory === 'all' && styles.chipActive]}
             >
               <Text style={[styles.chipText, selectedCategory === 'all' && styles.chipTextActive]}>
@@ -379,6 +501,7 @@ export function TvHomeView({
               <TvFocusable
                 key={cat.id}
                 onPress={() => setSelectedCategory(cat.id)}
+                focusColor={TV_THEME.focusAccent}
                 style={[styles.chip, selectedCategory === cat.id && styles.chipActive]}
               >
                 <Text style={[styles.chipText, selectedCategory === cat.id && styles.chipTextActive]}>
@@ -387,74 +510,14 @@ export function TvHomeView({
               </TvFocusable>
             ))}
           </ScrollView>
-
-          {filteredPlaylists.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>Aucune playlist dans cette catégorie.</Text>
-            </View>
-          ) : (
-            <View style={styles.gridWrap}>
-              {filteredPlaylists.map((pl, idx) => {
-                const theme = getPlaylistTheme(pl.name, pl.description)
-                const thumb = pl.playlistVideos?.[0]?.video?.thumbnailUrl
-                const count = pl._count?.playlistVideos ?? pl.playlistVideos?.length ?? 0
-                return (
-                  <TvFocusable
-                    key={pl.id}
-                    onPress={() => onOpenPlaylist(pl.id, pl.name)}
-                    focusScale={1.05}
-                    style={[styles.gridCard, { width: cardPercent }]}
-                  >
-                    <View
-                      style={[
-                        styles.gridThumb,
-                        { backgroundColor: FALLBACK_CARDS[idx % FALLBACK_CARDS.length].color },
-                      ]}
-                    >
-                      {thumb ? (
-                        <OptimizedImage uri={thumb} style={StyleSheet.absoluteFill} recyclingKey={pl.id} />
-                      ) : (
-                        <Text style={{ fontSize: 36 }}>{theme.emoji}</Text>
-                      )}
-                      <View style={styles.gridBadge}>
-                        <Text style={styles.gridBadgeText}>{count} vidéos</Text>
-                      </View>
-                    </View>
-                    <View style={styles.gridMeta}>
-                      <Text style={styles.gridTitle} numberOfLines={1}>{pl.name}</Text>
-                      <Text style={styles.gridSub} numberOfLines={1}>{theme.emoji} {theme.channelLabel}</Text>
-                    </View>
-                  </TvFocusable>
-                )
-              })}
-            </View>
-          )}
-        </ScrollView>
-      )
-    }
-
-    if (activeTab === 'videos') {
-      const langs = [
-        { id: 'all', label: '🌐 Toutes' },
-        { id: 'fr', label: '🇫🇷 Français' },
-        { id: 'ar', label: '🇸🇦 Arabe' },
-        { id: 'en', label: '🇬🇧 Anglais' },
-      ]
-      return (
-        <ScrollView
-          ref={scrollRef}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: padX, paddingVertical: padY }}
-        >
-          <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
-            🍿 Catalogue Vidéos
-          </Text>
+        ) : activeTab === 'videos' ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
             {langs.map((l, i) => (
               <TvFocusable
                 key={l.id}
                 onPress={() => setSelectedLang(l.id)}
                 hasTVPreferredFocus={i === 0}
+                focusColor={TV_THEME.focusAccent}
                 style={[styles.chip, selectedLang === l.id && styles.chipActive]}
               >
                 <Text style={[styles.chipText, selectedLang === l.id && styles.chipTextActive]}>
@@ -463,162 +526,118 @@ export function TvHomeView({
               </TvFocusable>
             ))}
           </ScrollView>
+        ) : null}
+      </View>
+    )
 
-          {filteredVideos.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>Aucune vidéo trouvée pour ce filtre.</Text>
-            </View>
-          ) : (
-            <View style={styles.gridWrap}>
-              {filteredVideos.map((v) => (
-                <TvFocusable
-                  key={v.id}
-                  onPress={() => onPlayVideo(v.id, undefined, v)}
-                  focusScale={1.05}
-                  style={[styles.gridCard, { width: cardPercent }]}
-                >
-                  <View style={styles.gridThumb}>
-                    {v.thumbnailUrl ? (
-                      <OptimizedImage uri={v.thumbnailUrl} style={StyleSheet.absoluteFill} recyclingKey={v.id} />
-                    ) : (
-                      <Text style={{ fontSize: 34 }}>🎥</Text>
-                    )}
-                    {v.durationSec ? (
-                      <View style={styles.gridBadge}>
-                        <Text style={styles.gridBadgeText}>{formatDuration(v.durationSec)}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.gridMeta}>
-                    <Text style={styles.gridTitle} numberOfLines={2}>{v.title}</Text>
-                  </View>
-                </TvFocusable>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-      )
-    }
-
-    if (activeTab === 'favorites') {
-      return (
-        <ScrollView
-          ref={scrollRef}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: padX, paddingVertical: padY }}
-        >
-          <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
-            ❤️ Mes Favoris
-          </Text>
-          {favorites.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>Aucune vidéo favorite pour le moment.</Text>
+    return (
+      <FlatList
+        ref={gridListRef}
+        key={`tv-grid-${activeTab}-cols-${cols}`}
+        data={activeGridData}
+        keyExtractor={(item) => item.id}
+        numColumns={cols}
+        ListHeaderComponent={headerElement}
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>{emptyMessage}</Text>
+            {(activeTab === 'favorites' || activeTab === 'history') ? (
               <TvFocusable
                 style={styles.ctaBackBtn}
+                focusColor={TV_THEME.gold}
                 hasTVPreferredFocus
                 onPress={() => handleSelectTab('home')}
               >
                 <Text style={styles.ctaBackBtnText}>Découvrir l&apos;accueil</Text>
               </TvFocusable>
-            </View>
-          ) : (
-            <View style={styles.gridWrap}>
-              {favorites.map((fav, idx) => (
-                <TvFocusable
-                  key={fav.id}
-                  onPress={() => onPlayVideo(fav.video.id, undefined, fav.video)}
-                  hasTVPreferredFocus={idx === 0}
-                  focusScale={1.05}
-                  style={[styles.gridCard, { width: cardPercent }]}
-                >
-                  <View style={styles.gridThumb}>
-                    {fav.video.thumbnailUrl ? (
-                      <OptimizedImage
-                        uri={fav.video.thumbnailUrl}
-                        style={StyleSheet.absoluteFill}
-                        recyclingKey={fav.video.id}
-                      />
-                    ) : (
-                      <Text style={{ fontSize: 34 }}>❤️</Text>
-                    )}
-                    {fav.video.durationSec ? (
-                      <View style={styles.gridBadge}>
-                        <Text style={styles.gridBadgeText}>{formatDuration(fav.video.durationSec)}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.gridMeta}>
-                    <Text style={styles.gridTitle} numberOfLines={2}>{fav.video.title}</Text>
-                  </View>
-                </TvFocusable>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-      )
-    }
-
-    // History tab
-    return (
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: padX, paddingVertical: padY }}
-      >
-        <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
-          ⏱️ Historique de lecture
-        </Text>
-        {history.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>Aucune vidéo regardée récemment.</Text>
-            <TvFocusable
-              style={styles.ctaBackBtn}
-              hasTVPreferredFocus
-              onPress={() => handleSelectTab('home')}
-            >
-              <Text style={styles.ctaBackBtnText}>Découvrir l&apos;accueil</Text>
-            </TvFocusable>
+            ) : null}
           </View>
-        ) : (
-          <View style={styles.gridWrap}>
-            {history.map((h, idx) => (
-              <TvFocusable
-                key={h.id}
-                onPress={() => onPlayVideo(h.video.id, undefined, videoMap.get(h.video.id))}
-                hasTVPreferredFocus={idx === 0}
-                focusScale={1.05}
-                style={[styles.gridCard, { width: cardPercent }]}
-              >
-                <View style={styles.gridThumb}>
-                  {h.video.thumbnailUrl ? (
-                    <OptimizedImage
-                      uri={h.video.thumbnailUrl}
-                      style={StyleSheet.absoluteFill}
-                      recyclingKey={h.video.id}
-                    />
-                  ) : (
-                    <Text style={{ fontSize: 34 }}>📺</Text>
-                  )}
-                  <View style={styles.gridBadge}>
-                    <Text style={styles.gridBadgeText}>
-                      {h.completed ? '✓ Terminé' : 'Revoir'}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.gridMeta}>
-                  <Text style={styles.gridTitle} numberOfLines={2}>{h.video.title}</Text>
-                </View>
-              </TvFocusable>
-            ))}
-          </View>
-        )}
-      </ScrollView>
+        }
+        contentContainerStyle={{
+          paddingHorizontal: padX,
+          paddingTop: padY,
+          paddingBottom: padY * 1.6,
+        }}
+        columnWrapperStyle={{
+          gap: metrics.cardGap,
+          marginBottom: metrics.cardGap,
+          justifyContent: 'flex-start',
+        }}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        renderItem={renderGridCard}
+      />
     )
   }
 
+  const renderHomeSection = useCallback(
+    ({ item, index }: { item: HomeRowSection; index: number }) => (
+      <TvContentRow
+        title={item.title}
+        emoji={item.emoji}
+        items={item.items}
+        metrics={metrics}
+        onPressItem={handleRowItemPress}
+        onFocusRow={() => {
+          try {
+            homeListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.12 })
+          } catch {
+            // Ignore before layout
+          }
+        }}
+      />
+    ),
+    [metrics, handleRowItemPress],
+  )
+
+  const homeHeader = useMemo(() => {
+    if (!featuredPlaylist) {
+      return (
+        <View style={[styles.emptyHomeHero, { marginHorizontal: metrics.overscanX, marginTop: metrics.overscanY }]}>
+          <Text style={styles.emptyHomeEmoji}>🎬</Text>
+          <Text style={[styles.emptyHomeTitle, { fontSize: metrics.heroTitleSize * 0.85 }]}>
+            Aucune vidéo validée pour le moment
+          </Text>
+          <Text style={[styles.emptyHomeSub, { fontSize: metrics.heroBodySize }]}>
+            Un parent peut ajouter et valider des vidéos depuis le Mode Parent 🔒 dans le menu à gauche.
+          </Text>
+        </View>
+      )
+    }
+
+    return (
+      <View style={{ marginBottom: 22 }}>
+        <TvHeroBanner
+          title={featuredTitle}
+          subtitle="Sélection du jour"
+          description={featuredDesc}
+          badgeLabel={featuredTheme.channelLabel}
+          badgeEmoji={featuredTheme.emoji}
+          backdropUri={featuredFirstVideo?.thumbnailUrl}
+          metaItems={featuredMeta}
+          metrics={metrics}
+          onPlay={handlePlayFeatured}
+          onMoreInfo={() => setInfoVisible(true)}
+          hasPreferredFocus
+        />
+      </View>
+    )
+  }, [
+    featuredPlaylist,
+    featuredTitle,
+    featuredDesc,
+    featuredTheme,
+    featuredFirstVideo?.thumbnailUrl,
+    featuredMeta,
+    metrics,
+    handlePlayFeatured,
+  ])
+
   return (
     <View style={styles.root}>
-      {/* Left Streaming Navigation Rail */}
+      {/* Left Streaming Navigation Rail (fixed spacer + overlay expansion) */}
       <TvSidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -639,99 +658,32 @@ export function TvHomeView({
         ) : loadError ? (
           <View style={styles.center}>
             <Text style={styles.errorText}>{loadError}</Text>
-            <TvFocusable style={styles.retryBtn} onPress={onRetry} hasTVPreferredFocus>
+            <TvFocusable
+              style={styles.retryBtn}
+              focusColor={TV_THEME.gold}
+              onPress={onRetry}
+              hasTVPreferredFocus
+            >
               <Text style={styles.retryBtnText}>↻ Réessayer</Text>
             </TvFocusable>
           </View>
         ) : activeTab !== 'home' ? (
           renderGridTab()
         ) : (
-          <ScrollView
-            ref={scrollRef}
+          <FlatList
+            ref={homeListRef}
+            data={homeSections}
+            keyExtractor={(s) => s.key}
+            ListHeaderComponent={homeHeader}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: metrics.overscanY * 2 }}
-          >
-            {/* 1. Featured Hero Banner */}
-            <TvHeroBanner
-              title={featuredTitle}
-              subtitle="Sélection du jour"
-              description={featuredDesc}
-              badgeLabel={featuredTheme.channelLabel}
-              badgeEmoji={featuredTheme.emoji}
-              backdropUri={featuredFirstVideo?.thumbnailUrl}
-              metaItems={featuredMeta}
-              metrics={metrics}
-              onPlay={handlePlayFeatured}
-              onMoreInfo={() => setInfoVisible(true)}
-              hasPreferredFocus
-            />
-
-            {/* 2. Horizontal Streaming Rows */}
-            <View style={styles.rowsContainer}>
-              {inProgressItems.length > 0 ? (
-                <View onLayout={registerRowY('resume')}>
-                  <TvContentRow
-                    title="Reprendre la lecture"
-                    emoji="⏯️"
-                    items={inProgressItems}
-                    metrics={metrics}
-                    onPressItem={handleRowItemPress}
-                    onFocusRow={() => scrollToRow('resume')}
-                  />
-                </View>
-              ) : null}
-
-              {newVideoItems.length > 0 ? (
-                <View onLayout={registerRowY('new')}>
-                  <TvContentRow
-                    title="Nouveautés & Vidéos"
-                    emoji="✨"
-                    items={newVideoItems}
-                    metrics={metrics}
-                    onPressItem={handleRowItemPress}
-                    onFocusRow={() => scrollToRow('new')}
-                  />
-                </View>
-              ) : null}
-
-              <View onLayout={registerRowY('playlists')}>
-                <TvContentRow
-                  title="Playlists pour Enfants"
-                  emoji="🎬"
-                  items={allPlaylistItems}
-                  metrics={metrics}
-                  onPressItem={handleRowItemPress}
-                  onFocusRow={() => scrollToRow('playlists')}
-                />
-              </View>
-
-              {favoriteItems.length > 0 ? (
-                <View onLayout={registerRowY('favorites')}>
-                  <TvContentRow
-                    title="Mes Favoris"
-                    emoji="❤️"
-                    items={favoriteItems}
-                    metrics={metrics}
-                    onPressItem={handleRowItemPress}
-                    onFocusRow={() => scrollToRow('favorites')}
-                  />
-                </View>
-              ) : null}
-
-              {categoryRows.map(({ cat, items }) => (
-                <View key={cat.id} onLayout={registerRowY(`cat:${cat.id}`)}>
-                  <TvContentRow
-                    title={cat.label}
-                    emoji={cat.emoji}
-                    items={items}
-                    metrics={metrics}
-                    onPressItem={handleRowItemPress}
-                    onFocusRow={() => scrollToRow(`cat:${cat.id}`)}
-                  />
-                </View>
-              ))}
-            </View>
-          </ScrollView>
+            initialNumToRender={3}
+            maxToRenderPerBatch={3}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            onScrollToIndexFailed={() => {}}
+            renderItem={renderHomeSection}
+          />
         )}
       </View>
 
@@ -764,9 +716,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: TV_THEME.bg,
   },
-  rowsContainer: {
-    paddingTop: 22,
-  },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -797,45 +746,62 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
+  emptyHomeHero: {
+    backgroundColor: TV_THEME.bgElevated,
+    borderRadius: 20,
+    padding: 36,
+    borderWidth: 1,
+    borderColor: TV_THEME.borderStrong,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyHomeEmoji: {
+    fontSize: 52,
+  },
+  emptyHomeTitle: {
+    color: TV_THEME.textPrimary,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  emptyHomeSub: {
+    color: TV_THEME.textSecondary,
+    textAlign: 'center',
+    maxWidth: 580,
+  },
   tabHeading: {
     color: TV_THEME.textPrimary,
     fontWeight: '900',
-    marginBottom: 16,
+    marginBottom: 18,
   },
   chipsRow: {
-    gap: 10,
+    gap: 12,
     paddingVertical: 6,
-    marginBottom: 20,
+    marginBottom: 22,
   },
   chip: {
     backgroundColor: TV_THEME.surface,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: TV_THEME.border,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
   },
   chipActive: {
-    backgroundColor: TV_THEME.primary,
-    borderColor: TV_THEME.primary,
+    backgroundColor: 'rgba(56, 189, 248, 0.24)',
+    borderColor: TV_THEME.accent,
   },
   chipText: {
     color: TV_THEME.textSecondary,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   chipTextActive: {
-    color: TV_THEME.primaryText,
+    color: TV_THEME.textPrimary,
     fontWeight: '900',
   },
-  gridWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-  },
   gridCard: {
-    borderRadius: 14,
     backgroundColor: TV_THEME.surface,
+    borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: TV_THEME.border,
@@ -843,62 +809,65 @@ const styles = StyleSheet.create({
   gridThumb: {
     width: '100%',
     aspectRatio: 16 / 9,
-    backgroundColor: '#13233d',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    overflow: 'hidden',
   },
   gridBadge: {
     position: 'absolute',
-    bottom: 8,
+    top: 8,
     right: 8,
-    backgroundColor: 'rgba(9, 13, 22, 0.84)',
+    backgroundColor: 'rgba(9, 13, 22, 0.86)',
+    borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 6,
   },
   gridBadgeText: {
     color: TV_THEME.textPrimary,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   gridMeta: {
-    padding: 12,
+    padding: 13,
+    minHeight: 68,
+    justifyContent: 'center',
   },
   gridTitle: {
     color: TV_THEME.textPrimary,
-    fontSize: 14,
     fontWeight: '800',
   },
   gridSub: {
     color: TV_THEME.textMuted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    marginTop: 3,
+    marginTop: 4,
   },
   emptyBox: {
-    backgroundColor: TV_THEME.surface,
-    borderRadius: 18,
+    backgroundColor: TV_THEME.bgElevated,
+    borderRadius: 16,
     padding: 36,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: TV_THEME.border,
     gap: 16,
+    marginTop: 12,
   },
   emptyText: {
     color: TV_THEME.textSecondary,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
+    textAlign: 'center',
   },
   ctaBackBtn: {
-    backgroundColor: TV_THEME.primary,
-    paddingHorizontal: 20,
+    backgroundColor: TV_THEME.brandBlue,
+    paddingHorizontal: 22,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   ctaBackBtnText: {
-    color: TV_THEME.primaryText,
-    fontSize: 15,
-    fontWeight: '900',
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '800',
   },
 })

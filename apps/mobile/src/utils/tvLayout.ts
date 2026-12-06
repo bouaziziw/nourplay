@@ -103,3 +103,17 @@ export function computeTvLayoutMetrics(width: number, height: number): TvLayoutM
     gridColumns,
   }
 }
+
+/**
+ * Computes an exact pixel/dp card width for TV FlatList grids so cards
+ * never collapse or misalign across HD, Full HD, and 4K screens.
+ */
+export function computeTvGridCardWidth(
+  metrics: TvLayoutMetrics,
+  options?: { withSidebar?: boolean },
+): number {
+  const sidebarW = options?.withSidebar ? metrics.sidebarCollapsedWidth : 0
+  const availableW = Math.max(320, metrics.width - sidebarW - metrics.overscanX * 2)
+  const totalGaps = metrics.cardGap * (metrics.gridColumns - 1)
+  return Math.floor((availableW - totalGaps) / metrics.gridColumns)
+}

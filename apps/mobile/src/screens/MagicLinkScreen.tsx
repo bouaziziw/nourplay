@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -9,6 +9,8 @@ import type { RootStackParamList } from '../navigation/AppNavigator'
 import { AuthContext } from '../hooks/useAuth'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
+import { TvFocusable } from '../components/TvFocusable'
+import { TV_THEME } from '../utils/tv'
 import { extractTokenFromInput, getAuthErrorMessage, isValidEmail } from '../utils/authError'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MagicLink'>
@@ -108,30 +110,31 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                   onSubmitEditing={handleVerifyToken}
                 />
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.btn, (verifying || !tokenInput.trim()) && styles.btnDisabled]}
+                  focusColor={TV_THEME.gold}
                   onPress={handleVerifyToken}
                   disabled={verifying || !tokenInput.trim()}
                 >
                   {verifying
                     ? <ActivityIndicator color="#fff" />
                     : <Text style={styles.btnText}>Valider et se connecter</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
                 <View style={styles.resendRow}>
                   <Text style={styles.resendLabel}>Pas reçu ? </Text>
                   {cooldown > 0 ? (
                     <Text style={styles.cooldownText}>Renvoyer dans {cooldown}s</Text>
                   ) : (
-                    <TouchableOpacity onPress={() => { setSent(false); setError('') }}>
+                    <TvFocusable focusColor={TV_THEME.focusAccent} onPress={() => { setSent(false); setError('') }}>
                       <Text style={styles.linkText}>Renvoyer le lien</Text>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   )}
                 </View>
 
-                <TouchableOpacity style={styles.backBtn} onPress={() => navigation.navigate('Login')}>
+                <TvFocusable style={styles.backBtn} focusColor={TV_THEME.focusAccent} onPress={() => navigation.navigate('Login')}>
                   <Text style={styles.backText}>Connexion classique</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </>
             ) : (
               <>
@@ -160,21 +163,22 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                   onSubmitEditing={handleRequestLink}
                 />
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.btn, (loading || !email.trim()) && styles.btnDisabled]}
+                  focusColor={TV_THEME.gold}
                   onPress={handleRequestLink}
                   disabled={loading || !email.trim()}
                 >
                   {loading
                     ? <ActivityIndicator color="#fff" />
                     : <Text style={styles.btnText}>Envoyer le lien de connexion</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
                 <View style={styles.footerRow}>
                   <Text style={styles.footerText}>Vous préférez le mot de passe ? </Text>
-                  <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+                  <TvFocusable focusColor={TV_THEME.focusAccent} onPress={() => navigation.navigate('Login')}>
                     <Text style={styles.linkText}>Connexion classique</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 </View>
               </>
             )}

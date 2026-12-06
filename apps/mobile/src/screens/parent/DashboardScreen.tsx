@@ -1,13 +1,15 @@
 import React, { useCallback, useContext, useState } from 'react'
 import {
   ActivityIndicator, FlatList, StyleSheet, Text,
-  TouchableOpacity, View, useWindowDimensions,
+  View, useWindowDimensions,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
 import { PinModal } from '../../components/PinModal'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TV_THEME } from '../../utils/tv'
 import { AccountLimits, api, ProfileSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { computeLayoutMetrics } from '../../utils/responsive'
@@ -89,35 +91,37 @@ export default function DashboardScreen() {
               : 'Appuyez pour lancer le mode enfant'}
           </Text>
         </View>
-        <TouchableOpacity
+        <TvFocusable
           accessibilityRole="button"
           accessibilityLabel="Nouveau profil"
           onPress={() => navigation.navigate('ParentProfileEdit')}
+          focusColor={TV_THEME.focusAccent}
           style={styles.createBtn}
           activeOpacity={0.8}
         >
           <Text style={styles.createBtnText}>+ Nouveau</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
 
       {loadError ? (
         <View style={styles.empty}>
           <Text style={styles.errorText}>{loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadProfiles() }}>
+          <TvFocusable style={styles.retryBtn} focusColor={TV_THEME.gold} onPress={() => { setLoading(true); loadProfiles() }}>
             <Text style={styles.retryBtnText}>Réessayer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : profiles.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Aucun profil créé.</Text>
           <Text style={styles.emptyHint}>Créez un profil enfant pour démarrer.</Text>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.emptyCreateBtn}
+            focusColor={TV_THEME.gold}
             onPress={() => navigation.navigate('ParentProfileEdit')}
             activeOpacity={0.85}
           >
             <Text style={styles.emptyCreateBtnText}>+ Créer un profil</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : (
         <FlatList
@@ -132,8 +136,9 @@ export default function DashboardScreen() {
             const fg = AVATAR_TEXT[index % AVATAR_TEXT.length]
             return (
               <View style={styles.card}>
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.cardMainTap}
+                  focusColor={TV_THEME.focusAccent}
                   onPress={() => setSelected(p)}
                   activeOpacity={0.75}
                 >
@@ -153,9 +158,9 @@ export default function DashboardScreen() {
                       <Text style={styles.badgeText}>▶ Mode enfant</Text>
                     </View>
                   )}
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity
+                <TvFocusable
                   accessibilityRole="button"
                   accessibilityLabel={`Modifier ${p.displayName}`}
                   onPress={() =>
@@ -164,11 +169,12 @@ export default function DashboardScreen() {
                       displayName: p.displayName,
                     })
                   }
+                  focusColor={TV_THEME.focusAccent}
                   style={styles.editBtn}
                   activeOpacity={0.75}
                 >
                   <Text style={styles.editBtnText}>✏️ Modifier</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             )
           }}

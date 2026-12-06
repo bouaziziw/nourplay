@@ -1,11 +1,12 @@
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView,
+  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView,
   Share, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
+import { OptimizedImage, prefetchImages } from '../../components/OptimizedImage'
 import {
   api,
   PlaylistAccess,
@@ -91,10 +92,10 @@ const PlaylistVideoRow = memo(function PlaylistVideoRow({
     <View style={styles.videoRow}>
       <Text style={styles.videoPos}>{index + 1}</Text>
       {pv.video.thumbnailUrl ? (
-        <Image
-          source={{ uri: pv.video.thumbnailUrl, cache: 'force-cache' }}
+        <OptimizedImage
+          uri={pv.video.thumbnailUrl}
           style={styles.videoThumb}
-          resizeMode="cover"
+          recyclingKey={pv.video.id}
         />
       ) : (
         <View style={[styles.videoThumb, styles.videoThumbPlaceholder]}>
@@ -252,11 +253,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [editedVideoTitle, setEditedVideoTitle] = useState('')
 
   const prefetchThumbnails = useCallback((items: PlaylistVideo[]) => {
-    for (const pv of items) {
-      if (pv.video.thumbnailUrl) {
-        void Image.prefetch(pv.video.thumbnailUrl).catch(() => {})
-      }
-    }
+    prefetchImages(items.map(pv => pv.video.thumbnailUrl), 10)
   }, [])
 
   const loadVideosPage = useCallback(async (page: number, q: string, append: boolean) => {
@@ -692,19 +689,19 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
   const moveVideo = useCallback(async (videoId: string, direction: -1 | 1) => {
     if (!auth?.token || !playlistId) return
-    setVideos(prev => {
-      const idx = prev.findIndex(pv => pv.video.id === videoId)
-      const newIdx = idx + direction
-      if (idx < 0 || newIdx < 0 || newIdx >= prev.length) return prev
-      const newOrder = [...prev]
-      ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
-      const videoIds = newOrder.map(pv => pv.video.id)
-      void api.playlists.reorderVideos(auth.token!, playlistId, videoIds).catch(() => {
-        void loadVideosPage(1, appliedFilterQ, false)
-      })
-      return newOrder.map((pv, i) => ({ ...pv, position: i }))
-    })
-  }, [auth?.token, playlistId, appliedFilterQ, loadVideosPage])
+    const idx = videos.findIndex(pv => pv.video.id === videoId)
+    const newIdx = idx + direction
+    if (idx < 0 || newIdx < 0 || newIdx >= videos.length) return
+    const newOrder = [...videos]
+    ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
+    const videoIds = newOrder.map(pv => pv.video.id)
+    setVideos(newOrder.map((pv, i) => ({ ...pv, position: i })))
+    try {
+      await api.playlists.reorderVideos(auth.token, playlistId, videoIds)
+    } catch {
+      void loadVideosPage(1, appliedFilterQ, false)
+    }
+  }, [auth?.token, playlistId, videos, appliedFilterQ, loadVideosPage])
 
   const selectedLangBadge = getLanguageBadge(language)
   const selectedCatObj = PLAYLIST_CATEGORIES.find(c => c.id === category) ?? PLAYLIST_CATEGORIES[PLAYLIST_CATEGORIES.length - 1]

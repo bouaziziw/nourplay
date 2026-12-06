@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react'
+import React, { memo, useCallback, useState } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { TvFocusable } from '../TvFocusable'
 import { Logo } from '../Logo'
@@ -39,7 +39,8 @@ interface Props {
 
 /**
  * Netflix-style left navigation rail for Android TV.
- * Automatically expands to reveal full labels when any sidebar item receives D-pad focus.
+ * Renders as a fixed-footprint rail with overlay expansion on D-pad focus so the
+ * main content stage never reflows or stutters when navigating into/out of the rail.
  */
 export const TvSidebar = memo(function TvSidebar({
   activeTab,
@@ -53,142 +54,151 @@ export const TvSidebar = memo(function TvSidebar({
   const [focusedCount, setFocusedCount] = useState(0)
   const expanded = focusedCount > 0
 
-  const handleFocus = () => setFocusedCount((c) => c + 1)
-  const handleBlur = () => setFocusedCount((c) => Math.max(0, c - 1))
+  const handleFocus = useCallback(() => setFocusedCount((c) => c + 1), [])
+  const handleBlur = useCallback(() => setFocusedCount((c) => Math.max(0, c - 1)), [])
 
-  const width = expanded ? metrics.sidebarExpandedWidth : metrics.sidebarCollapsedWidth
+  const railWidth = metrics.sidebarCollapsedWidth
+  const visualWidth = expanded ? metrics.sidebarExpandedWidth : railWidth
 
   return (
-    <View
-      style={[
-        styles.sidebar,
-        {
-          width,
-          paddingTop: metrics.overscanY,
-          paddingBottom: metrics.overscanY,
-          paddingLeft: Math.round(metrics.overscanX * 0.45),
-          paddingRight: 12,
-        },
-        expanded && styles.sidebarExpanded,
-      ]}
-    >
-      {/* Brand + Child Profile */}
-      <View style={styles.brandBlock}>
-        <Logo size="sm" dark showText={expanded} />
-        {session ? (
-          <View style={[styles.profilePill, !expanded && styles.profilePillCompact]}>
-            <View style={styles.avatarDot}>
-              <Text style={styles.avatarDotText}>
-                {session.displayName.slice(0, 1).toUpperCase()}
-              </Text>
-            </View>
-            {expanded ? (
-              <Text style={styles.profileName} numberOfLines={1}>
-                {session.displayName}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-
-        {session && expanded ? (
-          <View style={styles.timerWrap}>
-            <ChildCountdownTimer
-              sessionLimitMin={session.sessionLimitMin}
-              dailyLimitMin={session.dailyLimitMin}
-              activatedAt={session.activatedAt}
-              dark
-              onExpire={onTimerExpire}
-            />
-          </View>
-        ) : null}
-      </View>
-
-      {/* Main Nav Links */}
-      <View style={styles.navList}>
-        {NAV_ITEMS.map((item) => {
-          const isActive = activeTab === item.key
-          return (
-            <TvFocusable
-              key={item.key}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              onPress={() => onSelectTab(item.key)}
-              focusScale={1.04}
-              focusColor={TV_THEME.focusBorder}
-              style={[
-                styles.navBtn,
-                isActive && styles.navBtnActive,
-                !expanded && styles.navBtnCompact,
-              ]}
-              accessibilityLabel={item.label}
-            >
-              <Text style={styles.navIcon}>{item.icon}</Text>
+    <View style={[styles.railSpacer, { width: railWidth }]}>
+      <View
+        style={[
+          styles.sidebar,
+          {
+            width: visualWidth,
+            paddingTop: metrics.overscanY,
+            paddingBottom: metrics.overscanY,
+            paddingLeft: Math.round(metrics.overscanX * 0.4),
+            paddingRight: 12,
+          },
+          expanded && styles.sidebarExpanded,
+        ]}
+      >
+        {/* Brand + Child Profile */}
+        <View style={styles.brandBlock}>
+          <Logo size="sm" dark showText={expanded} />
+          {session ? (
+            <View style={[styles.profilePill, !expanded && styles.profilePillCompact]}>
+              <View style={styles.avatarDot}>
+                <Text style={styles.avatarDotText}>
+                  {session.displayName.slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
               {expanded ? (
-                <Text
-                  style={[styles.navLabel, isActive && styles.navLabelActive]}
-                  numberOfLines={1}
-                >
-                  {item.label}
+                <Text style={styles.profileName} numberOfLines={1}>
+                  {session.displayName}
                 </Text>
               ) : null}
-            </TvFocusable>
-          )
-        })}
-      </View>
-
-      {/* Bottom System Actions: Profiles & Parent Mode */}
-      <View style={styles.bottomActions}>
-        <TvFocusable
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onPress={onOpenProfiles}
-          focusScale={1.04}
-          style={[styles.navBtn, !expanded && styles.navBtnCompact]}
-          accessibilityLabel="Profils Enfants"
-        >
-          <Text style={styles.navIcon}>👶</Text>
-          {expanded ? (
-            <Text style={styles.navLabel} numberOfLines={1}>
-              Profils
-            </Text>
+            </View>
           ) : null}
-        </TvFocusable>
 
-        <TvFocusable
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onPress={onOpenParent}
-          focusScale={1.04}
-          focusColor={TV_THEME.gold}
-          style={[styles.navBtn, styles.parentBtn, !expanded && styles.navBtnCompact]}
-          accessibilityLabel="Mode Parent"
-        >
-          <Text style={styles.navIcon}>🔒</Text>
-          {expanded ? (
-            <Text style={[styles.navLabel, styles.parentLabel]} numberOfLines={1}>
-              Parent
-            </Text>
+          {session && expanded ? (
+            <View style={styles.timerWrap}>
+              <ChildCountdownTimer
+                sessionLimitMin={session.sessionLimitMin}
+                dailyLimitMin={session.dailyLimitMin}
+                activatedAt={session.activatedAt}
+                dark
+                onExpire={onTimerExpire}
+              />
+            </View>
           ) : null}
-        </TvFocusable>
+        </View>
+
+        {/* Main Nav Links */}
+        <View style={styles.navList}>
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeTab === item.key
+            return (
+              <TvFocusable
+                key={item.key}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                onPress={() => onSelectTab(item.key)}
+                focusScale={1.04}
+                focusColor={TV_THEME.focusAccent}
+                style={[
+                  styles.navBtn,
+                  isActive && styles.navBtnActive,
+                  !expanded && styles.navBtnCompact,
+                ]}
+                accessibilityLabel={item.label}
+              >
+                <Text style={styles.navIcon}>{item.icon}</Text>
+                {expanded ? (
+                  <Text
+                    style={[styles.navLabel, isActive && styles.navLabelActive]}
+                    numberOfLines={1}
+                  >
+                    {item.label}
+                  </Text>
+                ) : null}
+              </TvFocusable>
+            )
+          })}
+        </View>
+
+        {/* Bottom System Actions: Profiles & Parent Mode */}
+        <View style={styles.bottomActions}>
+          <TvFocusable
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onPress={onOpenProfiles}
+            focusScale={1.04}
+            focusColor={TV_THEME.focusAccent}
+            style={[styles.navBtn, !expanded && styles.navBtnCompact]}
+            accessibilityLabel="Profils Enfants"
+          >
+            <Text style={styles.navIcon}>👶</Text>
+            {expanded ? (
+              <Text style={styles.navLabel} numberOfLines={1}>
+                Profils
+              </Text>
+            ) : null}
+          </TvFocusable>
+
+          <TvFocusable
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onPress={onOpenParent}
+            focusScale={1.04}
+            focusColor={TV_THEME.gold}
+            style={[styles.navBtn, styles.parentBtn, !expanded && styles.navBtnCompact]}
+            accessibilityLabel="Mode Parent"
+          >
+            <Text style={styles.navIcon}>🔒</Text>
+            {expanded ? (
+              <Text style={[styles.navLabel, styles.parentLabel]} numberOfLines={1}>
+                Parent
+              </Text>
+            ) : null}
+          </TvFocusable>
+        </View>
       </View>
     </View>
   )
 })
 
 const styles = StyleSheet.create({
+  railSpacer: {
+    position: 'relative',
+    zIndex: 40,
+  },
   sidebar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
     backgroundColor: TV_THEME.sidebarBg,
     borderRightWidth: 1,
     borderRightColor: TV_THEME.border,
     justifyContent: 'space-between',
-    zIndex: 30,
+    zIndex: 40,
   },
   sidebarExpanded: {
     borderRightColor: TV_THEME.borderStrong,
-    shadowColor: '#000',
-    shadowOpacity: 0.65,
-    shadowRadius: 24,
-    shadowOffset: { width: 8, height: 0 },
+    backgroundColor: 'rgba(9, 13, 22, 0.98)',
     elevation: 18,
   },
   brandBlock: {
@@ -225,7 +235,7 @@ const styles = StyleSheet.create({
   },
   profileName: {
     color: TV_THEME.textPrimary,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
     flexShrink: 1,
   },
@@ -255,15 +265,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   navBtnActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.18)',
-    borderColor: 'rgba(56, 189, 248, 0.35)',
+    backgroundColor: 'rgba(56, 189, 248, 0.22)',
+    borderColor: 'rgba(56, 189, 248, 0.45)',
   },
   navIcon: {
-    fontSize: 18,
+    fontSize: 20,
   },
   navLabel: {
     color: TV_THEME.textSecondary,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   navLabelActive: {
@@ -271,8 +281,8 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   parentBtn: {
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
-    borderColor: 'rgba(251, 191, 36, 0.25)',
+    backgroundColor: 'rgba(251, 191, 36, 0.14)',
+    borderColor: 'rgba(251, 191, 36, 0.3)',
   },
   parentLabel: {
     color: TV_THEME.gold,

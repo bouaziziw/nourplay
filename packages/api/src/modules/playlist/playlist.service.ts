@@ -125,10 +125,45 @@ export class PlaylistService {
     @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
-  async findAll(userId: string) {
+  async findAll(userId: string, profileId?: string) {
+    if (!profileId) {
+      return this.prisma.playlist.findMany({
+        where: { ownerId: userId, deletedAt: null },
+        select: PLAYLIST_SELECT,
+        orderBy: { updatedAt: 'desc' },
+      })
+    }
+
+    const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId)
     return this.prisma.playlist.findMany({
-      where: { ownerId: userId, deletedAt: null },
-      select: PLAYLIST_SELECT,
+      where: {
+        deletedAt: null,
+        OR: [
+          { ownerId: userId },
+          { accesses: { some: { grantedTo: userId } } },
+        ],
+        playlistVideos: { some: { video: videoWhere } },
+      },
+      select: {
+        ...PLAYLIST_SELECT,
+        _count: { select: { playlistVideos: { where: { video: videoWhere } } } },
+        playlistVideos: {
+          where: { video: videoWhere },
+          take: 4,
+          orderBy: { position: 'asc' as const },
+          select: {
+            video: {
+              select: {
+                id: true,
+                title: true,
+                thumbnailUrl: true,
+                durationSec: true,
+                validationStatus: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: { updatedAt: 'desc' },
     })
   }

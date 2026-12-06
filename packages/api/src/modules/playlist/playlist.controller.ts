@@ -41,9 +41,12 @@ export class PlaylistController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Liste des playlists du compte' })
-  findAll(@CurrentUser() user: JwtPayload) {
-    return this.playlistService.findAll(user.sub)
+  @ApiOperation({ summary: 'Liste des playlists du compte (filtrée si profileId enfant fourni)' })
+  findAll(
+    @CurrentUser() user: JwtPayload,
+    @Query('profileId') profileId?: string,
+  ) {
+    return this.playlistService.findAll(user.sub, profileId)
   }
 
   @Post()

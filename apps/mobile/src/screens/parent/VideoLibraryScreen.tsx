@@ -7,6 +7,8 @@ import { AuthContext } from '../../hooks/useAuth'
 import { api, VideoSearchResult, VideoSubmission } from '../../api'
 import { PlaylistPickerModal } from '../../components/PlaylistPickerModal'
 import { ProfilePickerModal } from '../../components/ProfilePickerModal'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TV_THEME } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 
 type ActionTarget = { id: string; title: string } | null
@@ -30,7 +32,7 @@ const LANG_FILTER_OPTIONS = [
   { value: 'ar', label: 'AR' },
 ]
 
-const VIDEO_URL_RE = /^https:\/\/(www\.)?(youtube\.com\/(watch|shorts)|youtu\.be|vimeo\.com)\//i
+const VIDEO_URL_RE = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch|shorts|live|embed)|youtu\.be|vimeo\.com|player\.vimeo\.com)\//i
 
 function fmtDuration(sec: number | null): string {
   if (!sec) return ''
@@ -149,20 +151,22 @@ export default function VideoLibraryScreen() {
       <View style={styles.header}>
         <Text style={styles.title}>Vidéothèque</Text>
         <View style={styles.headerActions}>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.subBtn}
+            focusColor={TV_THEME.focusAccent}
             onPress={() => { void handleOpenSubmissions() }}
             activeOpacity={0.8}
           >
             <Text style={styles.subBtnText}>Mes ajouts</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </TvFocusable>
+          <TvFocusable
             style={styles.addHeaderBtn}
+            focusColor={TV_THEME.gold}
             onPress={() => { setSubmitError(''); setSubmitSuccess(''); setShowSubmitModal(true) }}
             activeOpacity={0.85}
           >
             <Text style={styles.addHeaderBtnText}>+ Ajouter</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </View>
 
@@ -177,9 +181,9 @@ export default function VideoLibraryScreen() {
           returnKeyType="search"
           autoCorrect={false}
         />
-        <TouchableOpacity style={styles.searchBtn} onPress={() => { void handleSearch() }} activeOpacity={0.8}>
+        <TvFocusable style={styles.searchBtn} focusColor={TV_THEME.gold} onPress={() => { void handleSearch() }} activeOpacity={0.8}>
           <Text style={styles.searchBtnText}>Chercher</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtersBar} contentContainerStyle={styles.filtersContent}>
@@ -227,9 +231,9 @@ export default function VideoLibraryScreen() {
       ) : !searched ? (
         <View style={styles.placeholder}>
           <Text style={styles.placeholderText}>Saisissez un terme et lancez la recherche.</Text>
-          <TouchableOpacity style={styles.browseBtn} onPress={() => { void handleSearch() }} activeOpacity={0.85}>
+          <TvFocusable style={styles.browseBtn} focusColor={TV_THEME.focusAccent} onPress={() => { void handleSearch() }} activeOpacity={0.85}>
             <Text style={styles.browseBtnText}>Parcourir tout le catalogue</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : results.length === 0 ? (
         <View style={styles.placeholder}>
@@ -259,13 +263,14 @@ export default function VideoLibraryScreen() {
                   ) : null}
                 </View>
               </View>
-              <TouchableOpacity
+              <TvFocusable
                 style={styles.addBtn}
+                focusColor={TV_THEME.gold}
                 onPress={() => openActions(v)}
                 activeOpacity={0.7}
               >
                 <Text style={styles.addBtnText}>+</Text>
-              </TouchableOpacity>
+              </TvFocusable>
             </View>
           )}
         />
