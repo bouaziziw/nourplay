@@ -518,6 +518,13 @@ function HardenedWebViewPlayer({
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
+  const [isReady, setIsReady] = useState(false)
+
+  useEffect(() => {
+    setIsReady(false)
+    const timeout = setTimeout(() => setIsReady(true), 250)
+    return () => clearTimeout(timeout)
+  }, [embedUrl, reloadNonce])
 
   const fireWatched = useCallback(
     (completed: boolean) => {
@@ -530,27 +537,32 @@ function HardenedWebViewPlayer({
   )
 
   const cleanupWebViewMedia = useCallback(() => {
+    console.log('[VideoPlayer] Cleaning up WebView...')
     try {
-      webViewRef.current?.injectJavaScript(`
-        (function() {
-          try {
-            var videos = document.querySelectorAll('video');
-            for (var i = 0; i < videos.length; i++) {
-              videos[i].pause();
-              videos[i].removeAttribute('src');
-              videos[i].load();
-            }
-          } catch (e) {}
-        })();
-        true;
-      `)
-      webViewRef.current?.stopLoading()
-    } catch {
-      // Ignore if WebView already torn down
+      if (webViewRef.current) {
+        webViewRef.current.injectJavaScript(`
+          (function() {
+            try {
+              var videos = document.querySelectorAll('video');
+              for (var i = 0; i < videos.length; i++) {
+                videos[i].pause();
+                videos[i].removeAttribute('src');
+                videos[i].load();
+              }
+            } catch (e) {}
+          })();
+          true;
+        `)
+        webViewRef.current.stopLoading()
+        webViewRef.current = null
+      }
+    } catch (e) {
+      console.error('[VideoPlayer] Cleanup error:', e)
     }
   }, [])
 
   useEffect(() => {
+    console.log('[VideoPlayer] WebView mounting/remounting for:', embedUrl)
     startTimeRef.current = Date.now()
     firedRef.current = false
     completedRef.current = false
@@ -576,6 +588,7 @@ function HardenedWebViewPlayer({
     })
 
     return () => {
+      console.log('[VideoPlayer] WebView cleaning up effect...')
       clearTimeout(timer)
       appSub.remove()
       cleanupWebViewMedia()
@@ -658,7 +671,7 @@ function HardenedWebViewPlayer({
   return (
     <View style={[styles.container, isTV && styles.containerTV, isFullscreen && styles.containerFullscreen]}>
       <View style={[styles.wrapper, isFullscreen && styles.wrapperFullscreen]}>
-        {!errorMessage ? (
+        {!errorMessage && isReady ? (
           <WebView
             key={`${safeUrl}:${reloadNonce}`}
             ref={webViewRef}
