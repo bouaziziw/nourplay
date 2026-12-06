@@ -47,6 +47,8 @@
           "faceIDPermission": "Allow NourPlay to use Face ID to securely store tokens."
         }
       ],
+      "expo-video",
+      "expo-image",
       [
         "./plugins/withAndroidTV",
         {

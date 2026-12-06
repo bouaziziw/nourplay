@@ -11,7 +11,7 @@ import { api, PlaylistDetail } from '../../../../../lib/api'
 import { RemoteImage } from '../../../../../components/RemoteImage'
 import { getPlaylistTheme } from '../../../../../lib/channelTheme'
 import { unpackPlaylistDescription } from '../../../../../lib/playlistCategory'
-import { isTvDevice } from '../../../../../hooks/useTvNavigation'
+import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
 
 const VIDEOS_PER_PAGE = 12
 
@@ -47,6 +47,7 @@ export default function ChildPlaylistPage() {
   const { token } = useAuth()
   const { session } = useChildSession()
   const { saved, save, remove } = useOfflinePlaylists()
+  const { isTv } = useTvNavigation({ enabled: false })
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -128,12 +129,16 @@ export default function ChildPlaylistPage() {
   const firstVideo = videos[0]?.video
 
   return (
-    <div className="space-y-6 pb-12 bg-white">
+    <div className={`space-y-6 pb-12 ${isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white'}`}>
       {/* Top Back Navigation Bar */}
       <div className="flex items-center justify-between">
         <button
           onClick={() => router.push(`/${locale}/child/playlists`)}
-          className="inline-flex items-center gap-2 rounded-2xl bg-white/80 hover:bg-white px-4 py-2.5 text-sm font-extrabold text-black border border-black/10 shadow-xs transition"
+          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold border shadow-xs transition ${
+            isTv
+              ? 'bg-[#162033] hover:bg-[#1e293b] text-white border-white/15'
+              : 'bg-white/80 hover:bg-white text-black border-black/10'
+          }`}
         >
           <svg className="w-5 h-5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
@@ -219,6 +224,7 @@ export default function ChildPlaylistPage() {
             <div className="shrink-0">
               <Link
                 href={`/${locale}/child/watch/${firstVideo.id}?playlist=${id}`}
+                data-tv-focus="primary"
                 className="inline-flex items-center gap-3 rounded-2xl bg-white px-6 py-4 text-base font-black text-gray-900 shadow-2xl transition hover:scale-105 active:scale-95"
                 style={{ color: theme.accentColor }}
               >
@@ -256,10 +262,10 @@ export default function ChildPlaylistPage() {
       ) : (
         <>
           <div className="flex items-center justify-between pt-2">
-            <h2 className="text-xl sm:text-2xl font-black text-black">
+            <h2 className={`text-xl sm:text-2xl font-black ${isTv ? 'text-white' : 'text-black'}`}>
               Tous les épisodes 🍿
             </h2>
-            <span className="text-xs font-bold text-black/60">
+            <span className={`text-xs font-bold ${isTv ? 'text-slate-400' : 'text-black/60'}`}>
               {visibleVideos.length} sur {videos.length}
             </span>
           </div>
@@ -272,7 +278,11 @@ export default function ChildPlaylistPage() {
               <Link
                 key={video.id}
                 href={`/${locale}/child/watch/${video.id}?playlist=${id}`}
-                className="group relative flex flex-col overflow-hidden rounded-2xl bg-white/70 shadow-md transition duration-300 hover:border-[#1c90d8] border border-black/10 focus:outline-none focus:ring-4 focus:ring-[#1c90d8] focus:scale-[1.03]"
+                className={`group relative flex flex-col overflow-hidden rounded-2xl shadow-md transition duration-300 border focus:outline-none focus:ring-4 focus:ring-[#1c90d8] focus:scale-[1.03] ${
+                  isTv
+                    ? 'bg-[#162033] border-white/10 hover:border-sky-400'
+                    : 'bg-white/70 border-black/10 hover:border-[#1c90d8]'
+                }`}
               >
                 {/* 16:9 Thumbnail */}
                 <div
@@ -319,11 +329,11 @@ export default function ChildPlaylistPage() {
 
                 {/* Video Info */}
                 <div className="flex flex-1 flex-col justify-between p-4 bg-transparent">
-                  <h3 className="text-sm font-bold leading-snug text-black line-clamp-2 group-hover:text-[#1c90d8] transition-colors">
+                  <h3 className={`text-sm font-bold leading-snug line-clamp-2 transition-colors ${isTv ? 'text-white group-hover:text-sky-400' : 'text-black group-hover:text-[#1c90d8]'}`}>
                     {video.title}
                   </h3>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-black/10 pt-2.5">
+                  <div className={`mt-3 flex items-center justify-between border-t pt-2.5 ${isTv ? 'border-white/10' : 'border-black/10'}`}>
                     <span className="text-xs font-bold text-[#1c90d8]">
                       Regarder ›
                     </span>

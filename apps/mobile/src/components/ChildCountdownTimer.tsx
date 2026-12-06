@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { View, Text, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native'
+import { useIsTV } from '../utils/tv'
 
 interface Props {
   sessionLimitMin: number | null
   activatedAt: number
   dailyLimitMin?: number | null
+  dark?: boolean
   onExpire?: () => void
 }
 
@@ -23,8 +25,11 @@ export function ChildCountdownTimer({
   sessionLimitMin,
   activatedAt,
   dailyLimitMin = null,
+  dark,
   onExpire,
 }: Props) {
+  const isTV = useIsTV()
+  const isDark = dark ?? isTV
   const hasLimit = Boolean(sessionLimitMin || dailyLimitMin)
 
   const calculateRemaining = useCallback(() => {
@@ -67,8 +72,8 @@ export function ChildCountdownTimer({
   const isCritical = remainingSec <= 60
   const isWarning = remainingSec > 60 && remainingSec <= 300
 
-  let containerStyle: StyleProp<ViewStyle> = styles.containerNormal
-  let textStyle: StyleProp<TextStyle> = styles.textNormal
+  let containerStyle: StyleProp<ViewStyle> = isDark ? styles.containerNormalDark : styles.containerNormal
+  let textStyle: StyleProp<TextStyle> = isDark ? styles.textNormalDark : styles.textNormal
 
   if (isCritical) {
     containerStyle = styles.containerCritical
@@ -103,10 +108,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(28, 144, 216, 0.15)',
     borderColor: 'rgba(28, 144, 216, 0.35)',
   },
+  containerNormalDark: {
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+  },
   textNormal: {
     fontSize: 12,
     fontWeight: '700',
     color: '#000000',
+  },
+  textNormalDark: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#e0f2fe',
   },
   containerWarning: {
     backgroundColor: 'rgba(245, 158, 11, 0.2)',

@@ -8,7 +8,7 @@ import { useChildSession } from '../../../hooks/useChildSession'
 import { PinModal } from '../../../components/PinModal'
 import { ProfileAvatar } from '../../../components/ProfileAvatar'
 import { api, ProfileSummary } from '../../../lib/api'
-import { isTvDevice } from '../../../hooks/useTvNavigation'
+import { isTvDevice, useTvNavigation } from '../../../hooks/useTvNavigation'
 
 const AGE_LABELS: Record<string, string> = {
   AGE_0_3: '0–3', AGE_4_6: '4–6', AGE_7_9: '7–9',
@@ -20,6 +20,7 @@ export default function ChildProfileSelector() {
   const router = useRouter()
   const { token, loading: authLoading } = useAuth()
   const { session, set: setSession } = useChildSession()
+  const { isTv } = useTvNavigation({ enabled: false })
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<ProfileSummary | null>(null)
@@ -74,38 +75,46 @@ export default function ChildProfileSelector() {
   }
 
   return (
-    <div className="min-h-[70vh] flex flex-col items-center justify-center text-black bg-white">
+    <div className={`min-h-[70vh] flex flex-col items-center justify-center ${isTv ? 'bg-[#090d16] text-slate-50' : 'text-black bg-white'}`}>
       <div className="text-center mb-10">
-        <h1 className="text-3xl sm:text-5xl font-black text-black">Qui regarde ? 🌈</h1>
-        <p className="text-[#1c90d8] font-bold mt-3 text-sm sm:text-base">Choisis ton profil pour commencer tes vidéos</p>
+        <h1 className={`text-3xl sm:text-5xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Qui regarde ? 🌈</h1>
+        <p className={`font-bold mt-3 text-sm sm:text-base ${isTv ? 'text-sky-400' : 'text-[#1c90d8]'}`}>
+          Choisis ton profil pour commencer tes vidéos
+        </p>
       </div>
 
       {profiles.length === 0 ? (
-        <div className="text-center bg-white/80 p-8 rounded-3xl border border-black/10 max-w-md shadow-xl backdrop-blur-md">
+        <div className={`text-center p-8 rounded-3xl border max-w-md shadow-xl backdrop-blur-md ${isTv ? 'bg-[#162033] border-white/15' : 'bg-white/80 border-black/10'}`}>
           <p className="text-4xl mb-3">👶</p>
-          <p className="text-black font-bold mb-2">Aucun profil enfant disponible.</p>
-          <p className="text-sm text-black">Demande à ton parent de créer un profil enfant.</p>
+          <p className={`font-bold mb-2 ${isTv ? 'text-white' : 'text-black'}`}>Aucun profil enfant disponible.</p>
+          <p className={`text-sm ${isTv ? 'text-slate-300' : 'text-black'}`}>Demande à ton parent de créer un profil enfant.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6 w-full max-w-2xl px-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6 w-full max-w-3xl px-4">
           {profiles.map((p, idx) => (
             <button
               key={p.id}
               onClick={() => setSelected(p)}
               data-tv-focus={idx === 0 ? "primary" : undefined}
               tabIndex={0}
-              className="group flex flex-col items-center gap-3 p-5 rounded-3xl bg-white/70 border border-black/10 hover:border-[#1c90d8] hover:shadow-xl transition-all duration-200 active:scale-95 focus:outline-none focus:ring-4 focus:ring-[#1c90d8] focus:scale-105 shadow-sm"
+              className={`group flex flex-col items-center gap-3 p-5 rounded-3xl border transition-all duration-200 active:scale-95 focus:outline-none focus:ring-4 focus:ring-[#1c90d8] focus:scale-105 shadow-sm ${
+                isTv
+                  ? 'bg-[#162033] border-white/15 hover:border-sky-400'
+                  : 'bg-white/70 border-black/10 hover:border-[#1c90d8] hover:shadow-xl'
+              }`}
             >
               <div className="transition-transform group-hover:scale-110 group-focus:scale-110">
-                <ProfileAvatar avatarKey={p.avatarKey} displayName={p.displayName} size={84} />
+                <ProfileAvatar avatarKey={p.avatarKey} displayName={p.displayName} size={isTv ? 96 : 84} />
               </div>
               <div className="text-center">
-                <p className="font-black text-black text-base group-hover:text-[#1c90d8] transition-colors">{p.displayName}</p>
-                <p className="text-xs text-[#1c90d8] font-extrabold mt-1 bg-[#1c90d8]/10 px-2.5 py-0.5 rounded-full border border-[#1c90d8]/30 inline-block shadow-xs">
+                <p className={`font-black text-base transition-colors ${isTv ? 'text-white group-hover:text-sky-400' : 'text-black group-hover:text-[#1c90d8]'}`}>{p.displayName}</p>
+                <p className={`text-xs font-extrabold mt-1 px-2.5 py-0.5 rounded-full border inline-block shadow-xs ${
+                  isTv ? 'text-sky-300 bg-sky-500/20 border-sky-400/40' : 'text-[#1c90d8] bg-[#1c90d8]/10 border-[#1c90d8]/30'
+                }`}>
                   {AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans
                 </p>
                 {p.isViewingBlocked && (
-                  <p className="text-[11px] text-rose-600 font-extrabold mt-1 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                  <p className="text-[11px] text-rose-400 font-extrabold mt-1 bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-500/30">
                     ⏸️ En pause
                   </p>
                 )}
@@ -121,7 +130,11 @@ export default function ChildProfileSelector() {
           onClick={() => {
             window.dispatchEvent(new CustomEvent('nourplay:open-parent-unlock'))
           }}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-extrabold transition-all shadow-xs active:scale-95"
+          className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl text-sm font-extrabold transition-all shadow-xs active:scale-95 ${
+            isTv
+              ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30'
+              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+          }`}
         >
           <span>🔒</span>
           <span>Accéder au Mode Parent</span>

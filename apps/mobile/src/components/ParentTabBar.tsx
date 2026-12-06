@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import {
-  Keyboard, Platform, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions,
+  Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native'
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { computeLayoutMetrics } from '../utils/responsive'
+import { TvFocusable } from './TvFocusable'
 
 const TAB_ICONS: Record<string, string> = {
   Home: '🏠',
@@ -79,7 +80,7 @@ export function ParentTabBar({ state, descriptors, navigation }: BottomTabBarPro
           }
 
           return (
-            <TouchableOpacity
+            <TvFocusable
               key={route.key}
               accessibilityRole="tab"
               accessibilityState={isFocused ? { selected: true } : {}}
@@ -108,7 +109,7 @@ export function ParentTabBar({ state, descriptors, navigation }: BottomTabBarPro
               >
                 {label}
               </Text>
-            </TouchableOpacity>
+            </TvFocusable>
           )
         })}
       </View>

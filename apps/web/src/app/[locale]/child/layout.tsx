@@ -10,7 +10,7 @@ import { useChildSession, isWithinSchedule, isDailyLimitReached } from '../../..
 import { api } from '../../../lib/api'
 import { ParentUnlockModal } from '../../../components/ParentUnlockModal'
 import { ChildCountdownTimer } from '../../../components/ChildCountdownTimer'
-import { useTvNavigation } from '../../../hooks/useTvNavigation'
+import { useTvNavigation, setTvModeEnabled } from '../../../hooks/useTvNavigation'
 
 function ChildGuard({ children }: { children: React.ReactNode }) {
   const { session, hydrated, clear, updateViewingBlocked, isSessionExpired } = useChildSession()
@@ -75,9 +75,19 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const handleOpenUnlock = () => setUnlockOpen(true)
+    const handleTvBack = (e: Event) => {
+      if (unlockOpen) {
+        e.preventDefault()
+        setUnlockOpen(false)
+      }
+    }
     window.addEventListener('nourplay:open-parent-unlock', handleOpenUnlock)
-    return () => window.removeEventListener('nourplay:open-parent-unlock', handleOpenUnlock)
-  }, [])
+    window.addEventListener('nourplay:tv-back', handleTvBack)
+    return () => {
+      window.removeEventListener('nourplay:open-parent-unlock', handleOpenUnlock)
+      window.removeEventListener('nourplay:tv-back', handleTvBack)
+    }
+  }, [unlockOpen])
 
   useEffect(() => {
     if (session?.isViewingBlocked !== undefined) {
@@ -116,7 +126,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
 
   if (authLoading || !token || !hydrated) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
+      <div className={`min-h-screen flex items-center justify-center ${isTv ? 'bg-[#090d16]' : 'bg-white'}`}>
         <div className="animate-spin h-8 w-8 border-4 border-sky-400 border-t-transparent rounded-full" />
       </div>
     )
@@ -126,6 +136,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     if (isViewingBlocked || session.isViewingBlocked) {
       return (
         <BlockingScreen
+          isTv={isTv}
           title="Visionnage interrompu ⏸️"
           message="Le visionnage a été mis en pause par un parent."
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
@@ -140,6 +151,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     if (!isWithinSchedule(session.viewingSchedule)) {
       return (
         <BlockingScreen
+          isTv={isTv}
           title="Pas maintenant 🌙"
           message="La lecture vidéo n'est pas disponible à cette heure."
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
@@ -154,6 +166,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     if (isSessionExpired()) {
       return (
         <BlockingScreen
+          isTv={isTv}
           title="Temps écoulé ⏰"
           message={`La session de ${session.displayName} est terminée pour aujourd'hui.`}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
@@ -168,6 +181,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     if (dailyWatchedSec !== null && isDailyLimitReached(session.dailyLimitMin, dailyWatchedSec)) {
       return (
         <BlockingScreen
+          isTv={isTv}
           title="Objectif du jour atteint 🌟"
           message={`${session.displayName} a atteint sa limite de visionnage pour aujourd'hui. À demain !`}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
@@ -181,23 +195,37 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-white text-black selection:bg-sky-500 selection:text-white relative">
-      {/* ── Top Navigation Bar : Harmonized Header matching screenshot-tv-1.png ── */}
+    <div
+      className={`min-h-screen selection:bg-sky-500 selection:text-white relative ${
+        isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white text-black'
+      }`}
+    >
+      {/* ── Top Navigation Bar (Adaptive Dark Cinema in TV Mode, Light in Web/Mobile) ── */}
       {token && (
-        <header className="bg-white/95 border-b border-slate-200/80 px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between sticky top-0 z-40 backdrop-blur-md">
-          {/* Gauche : Logo NourPlay existant & Liens de navigation (Accueil, Playlists, Profils Enfants) */}
+        <header
+          className={`sticky top-0 z-40 backdrop-blur-md flex items-center justify-between transition-colors ${
+            isTv
+              ? 'bg-[#090d16]/90 border-b border-white/10 tv-overscan h-20'
+              : 'bg-white/95 border-b border-slate-200/80 px-4 sm:px-8 h-16 sm:h-20'
+          }`}
+        >
+          {/* Gauche : Logo NourPlay & Liens de navigation */}
           <div className="flex items-center gap-4 sm:gap-8">
             <Link href={`/${locale}/child/playlists`} className="shrink-0 flex items-center gap-2 hover:opacity-95 transition-opacity">
-              <Logo size="sm" theme="light" />
+              <Logo size="sm" theme={isTv ? 'dark' : 'light'} subtitle={isTv ? 'TV' : undefined} />
             </Link>
 
             {session && (
-              <nav aria-label="Navigation Enfant" className="flex items-center gap-2 sm:gap-4">
+              <nav aria-label="Navigation Enfant" className="flex items-center gap-2 sm:gap-4" data-tv-row="header-nav">
                 <Link
                   href={`/${locale}/child/playlists`}
                   className={`text-sm sm:text-base font-bold transition-all px-4 py-1.5 rounded-lg ${
                     isPlaylistsPage
-                      ? 'bg-[#0284c7] text-white shadow-sm'
+                      ? isTv
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'bg-[#0284c7] text-white shadow-sm'
+                      : isTv
+                      ? 'text-slate-300 hover:text-white hover:bg-white/10'
                       : 'text-black hover:text-[#1c90d8]'
                   }`}
                 >
@@ -205,9 +233,13 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                 </Link>
                 <Link
                   href={`/${locale}/child/playlists`}
-                  className={`text-sm sm:text-base font-bold transition-colors px-2.5 py-1.5 ${
+                  className={`text-sm sm:text-base font-bold transition-colors px-3 py-1.5 rounded-lg ${
                     pathname.startsWith(`/${locale}/child/playlists/`)
-                      ? 'text-[#1c90d8]'
+                      ? isTv
+                        ? 'text-sky-400 bg-white/10'
+                        : 'text-[#1c90d8]'
+                      : isTv
+                      ? 'text-slate-300 hover:text-white hover:bg-white/10'
                       : 'text-black hover:text-[#1c90d8]'
                   }`}
                 >
@@ -215,9 +247,13 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                 </Link>
                 <Link
                   href={`/${locale}/child`}
-                  className={`text-sm sm:text-base font-bold transition-colors px-2.5 py-1.5 ${
+                  className={`text-sm sm:text-base font-bold transition-colors px-3 py-1.5 rounded-lg ${
                     isProfileSelector
-                      ? 'text-[#1c90d8]'
+                      ? isTv
+                        ? 'text-sky-400 bg-white/10'
+                        : 'text-[#1c90d8]'
+                      : isTv
+                      ? 'text-slate-300 hover:text-white hover:bg-white/10'
                       : 'text-black hover:text-[#1c90d8]'
                   }`}
                 >
@@ -227,9 +263,11 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                   href={`/${locale}/child/favorites`}
                   title="Mes favoris"
                   aria-label="Mes favoris"
-                  className={`flex items-center gap-1 text-sm sm:text-base font-bold transition-colors px-2.5 py-1.5 ${
+                  className={`flex items-center gap-1.5 text-sm sm:text-base font-bold transition-colors px-3 py-1.5 rounded-lg ${
                     pathname === `/${locale}/child/favorites`
-                      ? 'text-rose-500'
+                      ? 'text-rose-400 bg-rose-500/10'
+                      : isTv
+                      ? 'text-slate-300 hover:text-rose-400 hover:bg-white/10'
                       : 'text-black hover:text-rose-500'
                   }`}
                 >
@@ -238,15 +276,26 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                   </svg>
                   <span className="hidden md:inline">Favoris</span>
                 </Link>
+                {isTv && (
+                  <Link
+                    href={`/${locale}/child/history`}
+                    className={`text-sm sm:text-base font-bold transition-colors px-3 py-1.5 rounded-lg ${
+                      pathname === `/${locale}/child/history`
+                        ? 'text-sky-400 bg-white/10'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    Historique
+                  </Link>
+                )}
               </nav>
             )}
           </div>
 
           {/* Droite : Timer conditionnel, Mon profil, Mode Parent */}
-          <div className="flex items-center gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4" data-tv-row="header-actions">
             {session && (
               <>
-                {/* Timer conditionnel : affiché UNIQUEMENT si activé par le parent */}
                 <ChildCountdownTimer
                   sessionLimitMin={session.sessionLimitMin}
                   dailyLimitMin={session.dailyLimitMin}
@@ -260,26 +309,40 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                   }}
                 />
 
-                {/* Badge Profil Enfant */}
-                <div className="flex items-center gap-2 text-black pl-1 sm:pl-2">
+                <div className={`flex items-center gap-2 pl-1 sm:pl-2 ${isTv ? 'text-slate-100' : 'text-black'}`}>
                   <div
                     className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#1c90d8] border border-[#1c90d8]/30 flex items-center justify-center text-xs sm:text-sm font-black text-white shadow-sm"
                     title={session.displayName}
                   >
                     {session.displayName.slice(0, 1).toUpperCase()}
                   </div>
-                  <span className="text-xs sm:text-sm font-bold text-black hidden sm:inline">
+                  <span className={`text-xs sm:text-sm font-bold hidden sm:inline ${isTv ? 'text-slate-100' : 'text-black'}`}>
                     {session.displayName}
                   </span>
                 </div>
               </>
             )}
 
-            {/* Bouton Mode Parent : toujours accessible et visible avec son style et son comportement d'origine */}
+            {isTv && (
+              <button
+                type="button"
+                onClick={() => setTvModeEnabled(false)}
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10 transition-all"
+                title="Quitter l'interface TV"
+              >
+                <span>🖥️</span>
+                <span>Web</span>
+              </button>
+            )}
+
             <button
               onClick={() => setUnlockOpen(true)}
               tabIndex={0}
-              className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1c90d8] hover:bg-[#1479be] text-white border border-[#1c90d8]/20 transition-all shadow-md active:scale-95"
+              className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all shadow-md active:scale-95 ${
+                isTv
+                  ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30'
+                  : 'bg-[#1c90d8] hover:bg-[#1479be] text-white border border-[#1c90d8]/20'
+              }`}
               title="Accéder au Mode Parent"
             >
               <span>🔒</span>
@@ -292,7 +355,9 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <main
         className={
-          isPlaylistsPage
+          isTv
+            ? 'mx-auto w-full max-w-none tv-overscan py-6'
+            : isPlaylistsPage
             ? 'mx-auto w-full max-w-none px-4 py-6 sm:px-6 lg:px-8'
             : 'w-full max-w-none mx-auto px-4 py-6'
         }
@@ -328,6 +393,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
 }
 
 function BlockingScreen({
+  isTv = false,
   title,
   message,
   onExit,
@@ -336,6 +402,7 @@ function BlockingScreen({
   onUnlockClose,
   onUnlockSubmit,
 }: {
+  isTv?: boolean
   title: string
   message: string
   onExit: () => void
@@ -347,11 +414,17 @@ function BlockingScreen({
   const locale = useLocale()
   return (
     <>
-      <div className="min-h-screen bg-white flex items-center justify-center p-4">
-        <div className="text-center text-slate-900 max-w-sm bg-white p-8 rounded-3xl border border-slate-200 shadow-xl backdrop-blur-md">
+      <div className={`min-h-screen flex items-center justify-center p-4 ${isTv ? 'bg-[#090d16]' : 'bg-white'}`}>
+        <div
+          className={`text-center max-w-sm p-8 rounded-3xl border shadow-xl backdrop-blur-md ${
+            isTv ? 'bg-slate-900 border-white/15 text-slate-50' : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
           <p className="text-5xl mb-4">{title.slice(-2)}</p>
-          <h2 className="text-xl font-bold mb-2 text-slate-900">{title.slice(0, -2).trim()}</h2>
-          <p className="text-slate-600 text-sm mb-6">{message}</p>
+          <h2 className={`text-xl font-bold mb-2 ${isTv ? 'text-white' : 'text-slate-900'}`}>
+            {title.slice(0, -2).trim()}
+          </h2>
+          <p className={`text-sm mb-6 ${isTv ? 'text-slate-300' : 'text-slate-600'}`}>{message}</p>
 
           {/* Bouton principal : Accéder au Mode Parent */}
           <button
@@ -369,7 +442,9 @@ function BlockingScreen({
             onClick={onExit}
             data-tv-focus="secondary"
             tabIndex={0}
-            className="mt-3 w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2.5 rounded-xl transition-colors text-sm"
+            className={`mt-3 w-full font-bold px-4 py-2.5 rounded-xl transition-colors text-sm ${
+              isTv ? 'bg-slate-800 hover:bg-slate-700 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
           >
             Changer de profil
           </button>
@@ -377,7 +452,9 @@ function BlockingScreen({
           {/* Lien de secours : Page de connexion */}
           <Link
             href={`/${locale}/auth/login`}
-            className="mt-4 block text-xs font-semibold text-slate-500 hover:text-[#1c90d8] underline underline-offset-2 transition-colors"
+            className={`mt-4 block text-xs font-semibold hover:text-[#1c90d8] underline underline-offset-2 transition-colors ${
+              isTv ? 'text-slate-400' : 'text-slate-500'
+            }`}
           >
             Se connecter avec un autre compte
           </Link>

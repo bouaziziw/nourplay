@@ -10,6 +10,7 @@ import { useChildSession } from '../../../../../hooks/useChildSession'
 import { VideoPlayer } from '../../../../../components/VideoPlayer'
 import { RemoteImage } from '../../../../../components/RemoteImage'
 import { api, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
+import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
 
 const AGE_RATING_ORDER = ['ALL', 'AGE_4_PLUS', 'AGE_7_PLUS', 'AGE_10_PLUS', 'AGE_13_PLUS']
 const AGE_GROUP_MAX: Record<string, string> = {
@@ -30,6 +31,7 @@ export default function ChildWatchPage() {
   const router = useRouter()
   const { token } = useAuth()
   const { session, updateViewingBlocked } = useChildSession()
+  const { isTv } = useTvNavigation({ enabled: false })
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [directVideo, setDirectVideo] = useState<VideoSearchResult | null>(null)
   const [loading, setLoading] = useState(true)
@@ -400,17 +402,19 @@ export default function ChildWatchPage() {
           )}
 
           {/* Video Title & Interactive Controls Card */}
-          <div className="rounded-3xl bg-white/80 backdrop-blur-md p-6 shadow-sm border border-slate-200/90 space-y-4">
+          <div className={`rounded-3xl backdrop-blur-md p-6 shadow-sm border space-y-4 ${
+            isTv ? 'bg-[#162033] border-white/10 text-white' : 'bg-white/80 border-slate-200/90'
+          }`}>
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug">
+                <h1 className={`text-xl sm:text-2xl font-black leading-snug ${isTv ? 'text-white' : 'text-slate-900'}`}>
                   {video.title}
                 </h1>
                 {playlist && (
-                  <p className="mt-1.5 text-xs font-bold text-[#1c90d8] flex items-center gap-1.5">
+                  <p className={`mt-1.5 text-xs font-bold flex items-center gap-1.5 ${isTv ? 'text-sky-400' : 'text-[#1c90d8]'}`}>
                     <span>📺</span>
                     <span>{playlist.name}</span>
-                    {currentSortedIndex >= 0 && <span className="text-slate-500">• Épisode {currentSortedIndex + 1} sur {sortedVideos.length}</span>}
+                    {currentSortedIndex >= 0 && <span className={isTv ? 'text-slate-400' : 'text-slate-500'}>• Épisode {currentSortedIndex + 1} sur {sortedVideos.length}</span>}
                   </p>
                 )}
               </div>
@@ -518,16 +522,20 @@ export default function ChildWatchPage() {
           {sortedVideos.length > 1 && playlistId && (
             <section
               aria-label="Tous les épisodes de la chaîne"
-              className="rounded-3xl bg-white/80 backdrop-blur-md p-5 shadow-sm border border-slate-200/90 space-y-3"
+              className={`rounded-3xl backdrop-blur-md p-5 shadow-sm border space-y-3 ${
+                isTv ? 'bg-[#101726] border-white/10' : 'bg-white/80 border-slate-200/90'
+              }`}
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200/80">
+              <div className={`flex items-center justify-between pb-3 border-b ${isTv ? 'border-white/10' : 'border-slate-200/80'}`}>
                 <div className="flex items-center gap-2">
                   <span className="text-xl">📺</span>
-                  <h2 className="text-base font-extrabold text-slate-900">
+                  <h2 className={`text-base font-extrabold ${isTv ? 'text-white' : 'text-slate-900'}`}>
                     Épisodes de la chaîne
                   </h2>
                 </div>
-                <span className="text-xs font-black text-[#1c90d8] bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
+                <span className={`text-xs font-black px-2.5 py-1 rounded-full border ${
+                  isTv ? 'text-sky-300 bg-sky-500/20 border-sky-400/40' : 'text-[#1c90d8] bg-sky-50 border-sky-200'
+                }`}>
                   {currentSortedIndex + 1} / {sortedVideos.length}
                 </span>
               </div>
@@ -542,7 +550,11 @@ export default function ChildWatchPage() {
                       onClick={() => router.push(`/${locale}/child/watch/${item.id}?playlist=${playlistId}`)}
                       className={`w-full group flex items-center gap-3 p-2.5 rounded-2xl border text-left transition-all duration-200 ${
                         isCurrent
-                          ? 'border-[#1c90d8] bg-sky-50 ring-2 ring-[#1c90d8] shadow-sm'
+                          ? isTv
+                            ? 'border-sky-400 bg-sky-500/20 ring-2 ring-sky-400'
+                            : 'border-[#1c90d8] bg-sky-50 ring-2 ring-[#1c90d8] shadow-sm'
+                          : isTv
+                          ? 'border-white/10 bg-[#162033] hover:border-sky-400 text-slate-100'
                           : 'border-slate-200 bg-white/90 hover:border-[#1c90d8] hover:bg-sky-50/50 text-slate-900'
                       }`}
                     >
@@ -571,7 +583,11 @@ export default function ChildWatchPage() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className={`line-clamp-2 text-xs font-bold leading-snug ${isCurrent ? 'text-[#1c90d8]' : 'text-slate-900 group-hover:text-[#1c90d8]'}`}>
+                        <p className={`line-clamp-2 text-xs font-bold leading-snug ${
+                          isCurrent
+                            ? isTv ? 'text-sky-300' : 'text-[#1c90d8]'
+                            : isTv ? 'text-slate-100 group-hover:text-sky-300' : 'text-slate-900 group-hover:text-[#1c90d8]'
+                        }`}>
                           {item.title}
                         </p>
                       </div>

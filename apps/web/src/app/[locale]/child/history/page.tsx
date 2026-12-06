@@ -7,6 +7,7 @@ import { useAuth } from '../../../../hooks/useAuth'
 import { useChildSession } from '../../../../hooks/useChildSession'
 import { api } from '../../../../lib/api'
 import { RemoteImage } from '../../../../components/RemoteImage'
+import { useTvNavigation } from '../../../../hooks/useTvNavigation'
 
 interface HistoryEntry {
   id: string
@@ -46,6 +47,7 @@ export default function ChildHistoryPage() {
   const { session } = useChildSession()
   const locale = useLocale()
   const router = useRouter()
+  const { isTv } = useTvNavigation({ enabled: false })
 
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
@@ -79,9 +81,11 @@ export default function ChildHistoryPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Mon Historique ⏱️</h1>
+          <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-slate-900'}`}>Mon Historique ⏱️</h1>
           {!loading && history.length > 0 && (
-            <p className="text-xs text-slate-500 mt-1">{history.length} vidéo{history.length > 1 ? 's' : ''} regardée{history.length > 1 ? 's' : ''}</p>
+            <p className={`text-xs mt-1 ${isTv ? 'text-slate-400' : 'text-slate-500'}`}>
+              {history.length} vidéo{history.length > 1 ? 's' : ''} regardée{history.length > 1 ? 's' : ''}
+            </p>
           )}
         </div>
 
@@ -120,11 +124,14 @@ export default function ChildHistoryPage() {
           <div className="animate-spin h-8 w-8 border-4 border-[#1c90d8] border-t-transparent rounded-full" />
         </div>
       ) : history.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center bg-white/80 rounded-3xl border border-slate-200/90 shadow-sm backdrop-blur-md">
+        <div className={`flex flex-col items-center justify-center py-20 text-center rounded-3xl border shadow-sm backdrop-blur-md ${
+          isTv ? 'bg-[#162033] border-white/10' : 'bg-white/80 border-slate-200/90'
+        }`}>
           <span className="text-5xl mb-4">📺</span>
-          <p className="text-slate-900 font-bold">Aucune vidéo regardée pour l&apos;instant.</p>
+          <p className={`font-bold ${isTv ? 'text-white' : 'text-slate-900'}`}>Aucune vidéo regardée pour l&apos;instant.</p>
           <button
             onClick={() => router.push(`/${locale}/child/playlists`)}
+            data-tv-focus="primary"
             className="mt-5 h-10 px-5 bg-[#1c90d8] text-white text-sm font-black rounded-xl hover:bg-[#1570a8] transition-colors shadow-md"
           >
             Découvrir des vidéos ⭐
@@ -132,7 +139,7 @@ export default function ChildHistoryPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {history.map(entry => {
+          {history.map((entry, idx) => {
             const progress = entry.video.durationSec
               ? Math.min(100, Math.round((entry.durationWatchedSec / entry.video.durationSec) * 100))
               : null
@@ -141,7 +148,12 @@ export default function ChildHistoryPage() {
               <button
                 key={entry.id}
                 onClick={() => router.push(`/${locale}/child/watch/${entry.video.id}`)}
-                className="w-full flex items-center gap-3 bg-white/85 border border-slate-200/90 rounded-2xl p-3 shadow-xs hover:border-[#1c90d8] hover:bg-sky-50/40 hover:scale-[1.01] transition-all text-left group"
+                data-tv-focus={idx === 0 ? 'primary' : undefined}
+                className={`w-full flex items-center gap-3 border rounded-2xl p-3 shadow-xs transition-all text-left group ${
+                  isTv
+                    ? 'bg-[#162033] border-white/10 hover:border-sky-400'
+                    : 'bg-white/85 border-slate-200/90 hover:border-[#1c90d8] hover:bg-sky-50/40 hover:scale-[1.01]'
+                }`}
               >
                 {/* Thumbnail */}
                 <div className="relative w-28 flex-shrink-0 rounded-xl overflow-hidden bg-gray-100" style={{ aspectRatio: '16/9' }}>
@@ -180,7 +192,7 @@ export default function ChildHistoryPage() {
 
                 {/* Info */}
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900 line-clamp-2 group-hover:text-[#1c90d8] transition-colors leading-snug">
+                  <p className={`text-sm font-bold line-clamp-2 transition-colors leading-snug ${isTv ? 'text-white group-hover:text-sky-400' : 'text-slate-900 group-hover:text-[#1c90d8]'}`}>
                     {entry.video.title}
                   </p>
                   <div className="flex items-center gap-2 mt-1">

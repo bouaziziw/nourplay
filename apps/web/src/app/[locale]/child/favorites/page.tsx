@@ -7,6 +7,7 @@ import { useAuth } from '../../../../hooks/useAuth'
 import { useChildSession } from '../../../../hooks/useChildSession'
 import { api, VideoFavorite } from '../../../../lib/api'
 import { RemoteImage } from '../../../../components/RemoteImage'
+import { useTvNavigation } from '../../../../hooks/useTvNavigation'
 
 function formatDuration(sec: number | null): string {
   if (!sec) return ''
@@ -20,6 +21,7 @@ export default function ChildFavoritesPage() {
   const router = useRouter()
   const { token } = useAuth()
   const { session } = useChildSession()
+  const { isTv } = useTvNavigation({ enabled: false })
   const [favorites, setFavorites] = useState<VideoFavorite[]>([])
   const [loading, setLoading] = useState(true)
   const [removing, setRemoving] = useState<string | null>(null)
@@ -54,23 +56,28 @@ export default function ChildFavoritesPage() {
   }
 
   return (
-    <div className="space-y-6 bg-white text-black">
-      <h1 className="text-2xl sm:text-3xl font-black text-black">Mes favoris ❤️</h1>
+    <div className={`space-y-6 ${isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white text-black'}`}>
+      <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Mes favoris ❤️</h1>
 
       {favorites.length === 0 ? (
-        <div className="text-center py-16 bg-white/80 rounded-3xl border border-black/10 max-w-md mx-auto shadow-sm">
+        <div className={`text-center py-16 rounded-3xl border max-w-md mx-auto shadow-sm ${isTv ? 'bg-[#162033] border-white/10' : 'bg-white/80 border-black/10'}`}>
           <p className="text-5xl mb-4">💝</p>
-          <p className="text-black font-bold">Aucun favori pour l&apos;instant.</p>
-          <p className="text-sm text-black/70 mt-1">
+          <p className={`font-bold ${isTv ? 'text-white' : 'text-black'}`}>Aucun favori pour l&apos;instant.</p>
+          <p className={`text-sm mt-1 ${isTv ? 'text-slate-400' : 'text-black/70'}`}>
             Ajoute des vidéos depuis tes playlists !
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {favorites.map(fav => (
-            <div key={fav.id} className="group relative bg-white/80 rounded-2xl border border-black/10 p-3 shadow-md hover:border-[#1c90d8] transition-all">
+          {favorites.map((fav, idx) => (
+            <div key={fav.id} className={`group relative rounded-2xl border p-3 shadow-md transition-all ${
+              isTv
+                ? 'bg-[#162033] border-white/10 hover:border-sky-400'
+                : 'bg-white/80 border-black/10 hover:border-[#1c90d8]'
+            }`}>
               <button
                 onClick={() => router.push(`/${locale}/child/watch/${fav.videoId}`)}
+                data-tv-focus={idx === 0 ? 'primary' : undefined}
                 className="w-full text-left"
               >
                 <div className="relative bg-slate-100 rounded-xl overflow-hidden" style={{ paddingBottom: '56.25%' }}>
@@ -97,7 +104,7 @@ export default function ChildFavoritesPage() {
                     </div>
                   </div>
                 </div>
-                <p className="text-sm font-bold text-black line-clamp-2 mt-2 leading-snug px-0.5 group-hover:text-[#1c90d8] transition-colors">
+                <p className={`text-sm font-bold line-clamp-2 mt-2 leading-snug px-0.5 transition-colors ${isTv ? 'text-white group-hover:text-sky-400' : 'text-black group-hover:text-[#1c90d8]'}`}>
                   {fav.video.title}
                 </p>
               </button>
@@ -106,7 +113,9 @@ export default function ChildFavoritesPage() {
                 onClick={() => handleRemove(fav.videoId)}
                 disabled={removing === fav.videoId}
                 title="Retirer des favoris"
-                className="mt-2 text-xs font-bold text-black/60 hover:text-red-500 py-1 px-2.5 rounded-lg bg-black/5 hover:bg-black/10 transition-colors"
+                className={`mt-2 text-xs font-bold hover:text-red-400 py-1 px-2.5 rounded-lg transition-colors ${
+                  isTv ? 'text-slate-300 bg-white/10 hover:bg-white/20' : 'text-black/60 bg-black/5 hover:bg-black/10'
+                }`}
               >
                 {removing === fav.videoId ? 'Suppression…' : '❤️ Retirer'}
               </button>

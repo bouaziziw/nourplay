@@ -1,10 +1,10 @@
 import React, { useContext } from 'react'
-import { ActivityIndicator, TouchableOpacity, Text, View, Platform } from 'react-native'
+import { ActivityIndicator, TouchableOpacity, Text, View } from 'react-native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
 import { usePushNotifications } from '../hooks/usePushNotifications'
-import { ChildCountdownTimer } from '../components/ChildCountdownTimer'
+import { isTVDevice, TV_THEME } from '../utils/tv'
 
 // Auth screens
 import LoginScreen from '../screens/LoginScreen'
@@ -62,14 +62,22 @@ export default function AppNavigator() {
   if (!auth || !childCtx) return null
 
   if (auth.loading || !childCtx.hydrated) {
+    const isTVLoading = isTVDevice()
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' }}>
-        <ActivityIndicator size="large" color="#1c90d8" />
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: isTVLoading ? TV_THEME.bg : '#ffffff',
+        }}
+      >
+        <ActivityIndicator size="large" color={isTVLoading ? TV_THEME.accent : '#1c90d8'} />
       </View>
     )
   }
 
-  const isTV = Platform.isTV
+  const isTV = isTVDevice()
   const navigationKey = !auth.token
     ? 'auth'
     : auth.parentModeUnlocked
@@ -90,10 +98,10 @@ export default function AppNavigator() {
       }
       screenOptions={{
         headerShown: false,
-        headerStyle: { backgroundColor: '#ffffff' },
-        headerTintColor: '#000000',
+        headerStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
+        headerTintColor: isTV ? TV_THEME.textPrimary : '#000000',
         headerTitleStyle: { fontWeight: '700' },
-        contentStyle: { backgroundColor: '#ffffff' },
+        contentStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
       }}
     >
       {!auth.token ? (
@@ -145,70 +153,11 @@ export default function AppNavigator() {
         <>
           <Stack.Screen name="ProfileSelector" component={ProfileSelectorScreen} />
           <Stack.Screen name="ChildPlaylists" component={ChildPlaylistsScreen} />
-          <Stack.Screen
-            name="ChildPlaylistDetail"
-            component={ChildPlaylistDetailScreen}
-            options={({ navigation }) => ({
-              headerShown: true,
-              headerTitle: '',
-              headerBackTitle: 'Retour',
-              headerTransparent: true,
-              headerRight: () => (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <ChildTimerAction />
-                  <ParentModeAction onPress={() => navigation.navigate('ProfileSelector', { unlockParent: true })} />
-                </View>
-              ),
-            })}
-          />
-          <Stack.Screen
-            name="Watch"
-            component={WatchScreen}
-            options={({ navigation }) => ({
-              headerShown: true,
-              headerTitle: '',
-              headerBackTitle: 'Retour',
-              headerTransparent: true,
-              headerRight: () => (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <ChildTimerAction />
-                  <ParentModeAction onPress={() => navigation.navigate('ProfileSelector', { unlockParent: true })} />
-                </View>
-              ),
-            })}
-          />
+          <Stack.Screen name="ChildPlaylistDetail" component={ChildPlaylistDetailScreen} />
+          <Stack.Screen name="Watch" component={WatchScreen} />
         </>
       )}
     </Stack.Navigator>
-  )
-}
-
-function ChildTimerAction() {
-  const childCtx = useContext(ChildSessionContext)
-  const session = childCtx?.session
-  if (!session) return null
-  return (
-    <ChildCountdownTimer
-      sessionLimitMin={session.sessionLimitMin}
-      dailyLimitMin={session.dailyLimitMin}
-      activatedAt={session.activatedAt}
-    />
-  )
-}
-
-function ParentModeAction({ onPress }: { onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      style={{
-        backgroundColor: '#1c90d8',
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-      }}
-    >
-      <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>🔒 Mode Parent</Text>
-    </TouchableOpacity>
   )
 }
 

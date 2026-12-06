@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
-  View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert, Image, Modal, TextInput, KeyboardAvoidingView, Platform, useWindowDimensions,
+  View, Text, FlatList, StyleSheet,
+  ActivityIndicator, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, useWindowDimensions,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
@@ -12,6 +12,9 @@ import { PinModal } from '../../components/PinModal'
 import { api, ApiError, ProfileSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
+import { TvFocusable } from '../../components/TvFocusable'
+import { OptimizedImage } from '../../components/OptimizedImage'
+import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import { computeLayoutMetrics } from '../../utils/responsive'
 import { getAuthErrorMessage } from '../../utils/authError'
 
@@ -27,8 +30,11 @@ const AVATAR_TEXT_COLORS = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff
 export default function ProfileSelectorScreen({ navigation, route }: Props) {
   const auth = useContext(AuthContext)
   const childCtx = useContext(ChildSessionContext)
+  const isTV = useIsTV()
+  const tvMetrics = useTvLayoutMetrics()
   const { width, height } = useWindowDimensions()
   const metrics = computeLayoutMetrics(width, height)
+  const columns = isTV ? tvMetrics.gridColumns : metrics.profileColumns
 
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -51,7 +57,7 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
         // En mode TV, activer le mode enfant par défaut dès le chargement initial si aucune session
         const currentChildCtx = childCtxRef.current
         const eligibleTvProfile = profs.find(p => !p.isViewingBlocked && isWithinSchedule(p.viewingSchedule))
-        if (Platform.isTV && eligibleTvProfile && currentChildCtx && !currentChildCtx.session) {
+        if (isTV && eligibleTvProfile && currentChildCtx && !currentChildCtx.session) {
           void currentChildCtx.set({
             profileId: eligibleTvProfile.id,
             displayName: eligibleTvProfile.displayName,
@@ -67,7 +73,7 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
         setLoadError(getAuthErrorMessage(err, 'Impossible de charger les profils. Vérifiez votre connexion.'))
       })
       .finally(() => setLoading(false))
-  }, [auth?.token, navigation])
+  }, [auth?.token, navigation, isTV])
 
   useFocusEffect(
     useCallback(() => {
@@ -152,82 +158,112 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
   }
 
   return (
-    <View style={styles.container}>
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.header}>
-          <Logo size="sm" dark={false} />
-          {/* Mode parent : toujours accessible comme avant */}
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => {
-              setUnlockError('')
-              setUnlockVisible(true)
-            }}
-            style={styles.parentModeButton}
-          >
-            <Text style={styles.dashboardLink}>🔒 Mode Parent</Text>
-          </TouchableOpacity>
+    <View style={[styles.container, isTV && styles.tvContainer]}>
+      <SafeAreaView style={[styles.safe, isTV && styles.tvSafe]}>
+        <View
+          style={[
+            styles.header,
+            isTV && {
+              paddingHorizontal: tvMetrics.overscanX,
+              paddingTop: tvMetrics.overscanY,
+            },
+          ]}
+        >
+          <Logo size={isTV ? 'md' : 'sm'} dark={isTV} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            {isTV ? (
+              <TvFocusable onPress={handleLogout} style={styles.tvHeaderLogoutBtn}>
+                <Text style={styles.tvHeaderLogoutText}>Se déconnecter</Text>
+              </TvFocusable>
+            ) : null}
+            <TvFocusable
+              accessibilityRole="button"
+              onPress={() => {
+                setUnlockError('')
+                setUnlockVisible(true)
+              }}
+              style={[styles.parentModeButton, isTV && styles.tvParentModeButton]}
+            >
+              <Text style={[styles.dashboardLink, isTV && { fontSize: 15 }]}>🔒 Mode Parent</Text>
+            </TvFocusable>
+          </View>
         </View>
 
-        <View style={styles.titleBlock}>
-          <Text style={styles.title}>Qui regarde ? 🌈</Text>
-          <Text style={styles.subtitle}>Touche ton prénom pour commencer !</Text>
+        <View style={[styles.titleBlock, isTV && { marginTop: 12, marginBottom: 32 }]}>
+          <Text style={[styles.title, isTV && styles.tvTitle]}>Qui regarde ? 🌈</Text>
+          <Text style={[styles.subtitle, isTV && styles.tvSubtitle]}>
+            {isTV ? 'Sélectionne ton profil avec la télécommande' : 'Touche ton prénom pour commencer !'}
+          </Text>
         </View>
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 64 }} size="large" color="#38bdf8" />
       ) : loadError ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>{loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchProfiles}>
+          <Text style={[styles.emptyText, isTV && { color: TV_THEME.textPrimary }]}>{loadError}</Text>
+          <TvFocusable style={styles.retryBtn} onPress={fetchProfiles} hasTVPreferredFocus>
             <Text style={styles.retryBtnText}>Réessayer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : profiles.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>Aucun profil enfant disponible.</Text>
-          <Text style={styles.linkText}>Le parent peut créer un profil après avoir déverrouillé le Mode Parent.</Text>
+          <Text style={[styles.emptyText, isTV && { color: TV_THEME.textPrimary }]}>Aucun profil enfant disponible.</Text>
+          <Text style={[styles.linkText, isTV && { color: TV_THEME.accent }]}>
+            Le parent peut créer un profil après avoir déverrouillé le Mode Parent.
+          </Text>
         </View>
       ) : (
         <FlatList
-          key={`child-cols-${metrics.profileColumns}`}
+          key={`child-cols-${columns}`}
           data={profiles}
           keyExtractor={p => p.id}
-          numColumns={metrics.profileColumns}
-          contentContainerStyle={[styles.grid, metrics.isCompact && styles.gridCompact]}
+          numColumns={columns}
+          contentContainerStyle={[
+            styles.grid,
+            metrics.isCompact && styles.gridCompact,
+            isTV && { paddingHorizontal: tvMetrics.overscanX, paddingBottom: tvMetrics.overscanY },
+          ]}
           columnWrapperStyle={styles.row}
           renderItem={({ item: p, index }) => {
             const bg = AVATAR_COLORS[index % AVATAR_COLORS.length]
             const fg = AVATAR_TEXT_COLORS[index % AVATAR_TEXT_COLORS.length]
             return (
-              <TouchableOpacity style={styles.profileCard} onPress={() => handleSelectProfile(p)} activeOpacity={0.7}>
-                <View style={[styles.avatar, { backgroundColor: bg }]}>
+              <TvFocusable
+                style={[styles.profileCard, isTV && styles.tvProfileCard]}
+                focusScale={1.07}
+                onPress={() => handleSelectProfile(p)}
+                hasTVPreferredFocus={isTV && index === 0}
+              >
+                <View style={[styles.avatar, isTV && styles.tvAvatar, { backgroundColor: bg }]}>
                   {p.avatarKey && process.env.EXPO_PUBLIC_S3_PUBLIC_URL ? (
-                    <Image
-                      source={{ uri: `${process.env.EXPO_PUBLIC_S3_PUBLIC_URL}/${p.avatarKey}` }}
-                      style={styles.avatarImg}
+                    <OptimizedImage
+                      uri={`${process.env.EXPO_PUBLIC_S3_PUBLIC_URL}/${p.avatarKey}`}
+                      style={[styles.avatarImg, isTV && styles.tvAvatarImg]}
                       accessibilityLabel={p.displayName}
+                      recyclingKey={p.id}
                     />
                   ) : (
-                    <Text style={[styles.avatarText, { color: fg }]}>
+                    <Text style={[styles.avatarText, isTV && { fontSize: 32 }, { color: fg }]}>
                       {p.displayName.slice(0, 2).toUpperCase()}
                     </Text>
                   )}
                 </View>
-                <Text style={styles.profileName} numberOfLines={1}>{p.displayName}</Text>
-                <Text style={styles.profileAge}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans</Text>
+                <Text style={[styles.profileName, isTV && styles.tvProfileName]} numberOfLines={1}>{p.displayName}</Text>
+                <Text style={[styles.profileAge, isTV && styles.tvProfileAge]}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans</Text>
                 {p.isViewingBlocked ? (
                   <Text style={styles.blockedText}>⏸️ Bloqué</Text>
                 ) : null}
-              </TouchableOpacity>
+              </TvFocusable>
             )
           }}
         />
       )}
 
-      <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-        <Text style={styles.logoutText}>Se déconnecter</Text>
-      </TouchableOpacity>
+      {!isTV ? (
+        <TvFocusable style={styles.logoutBtn} onPress={handleLogout}>
+          <Text style={styles.logoutText}>Se déconnecter</Text>
+        </TvFocusable>
+      ) : null}
 
       <PinModal
         visible={!!selected}
@@ -258,17 +294,17 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
             />
 
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={closeUnlockModal}>
+              <TvFocusable style={styles.cancelBtn} onPress={closeUnlockModal}>
                 <Text style={styles.cancelBtnText}>Annuler</Text>
-              </TouchableOpacity>
+              </TvFocusable>
 
-              <TouchableOpacity
+              <TvFocusable
                 style={[styles.confirmBtn, (!parentPassword || unlocking) && styles.disabledBtn]}
                 onPress={handleParentUnlock}
                 disabled={!parentPassword || unlocking}
               >
                 {unlocking ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmBtnText}>Accéder</Text>}
-              </TouchableOpacity>
+              </TvFocusable>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -280,7 +316,9 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#ffffff' },
+  tvContainer: { backgroundColor: TV_THEME.bg },
   safe: { flex: 1, backgroundColor: '#ffffff' },
+  tvSafe: { backgroundColor: TV_THEME.bg },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -298,6 +336,27 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 4,
   },
+  tvParentModeButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: TV_THEME.surface,
+    borderWidth: 1,
+    borderColor: TV_THEME.borderStrong,
+  },
+  tvHeaderLogoutBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: TV_THEME.border,
+  },
+  tvHeaderLogoutText: {
+    color: TV_THEME.textSecondary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   dashboardLink: {
     color: '#ffffff',
     fontWeight: '800',
@@ -314,11 +373,20 @@ const styles = StyleSheet.create({
     color: '#000000',
     letterSpacing: -0.5,
   },
+  tvTitle: {
+    fontSize: 38,
+    color: TV_THEME.textPrimary,
+  },
   subtitle: {
     fontSize: 14,
     color: '#1c90d8',
     fontWeight: '700',
     marginTop: 6,
+  },
+  tvSubtitle: {
+    fontSize: 17,
+    color: TV_THEME.accent,
+    marginTop: 8,
   },
   grid: {
     paddingHorizontal: 20,
@@ -331,7 +399,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     fontSize: 11,
     fontWeight: '700',
-    color: '#be123c',
+    color: '#fb7185',
   },
   row: {
     gap: 16,
@@ -352,6 +420,15 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
+  tvProfileCard: {
+    backgroundColor: TV_THEME.surface,
+    borderColor: TV_THEME.border,
+    borderWidth: 2,
+    borderRadius: 22,
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    marginBottom: 20,
+  },
   avatar: {
     width: 80,
     height: 80,
@@ -360,10 +437,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 12,
   },
+  tvAvatar: {
+    width: 108,
+    height: 108,
+    borderRadius: 54,
+    marginBottom: 16,
+  },
   avatarImg: {
     width: 80,
     height: 80,
     borderRadius: 40,
+  },
+  tvAvatarImg: {
+    width: 108,
+    height: 108,
+    borderRadius: 54,
   },
   avatarText: {
     fontSize: 24,
@@ -375,6 +463,11 @@ const styles = StyleSheet.create({
     color: '#000000',
     marginBottom: 4,
   },
+  tvProfileName: {
+    fontSize: 20,
+    color: TV_THEME.textPrimary,
+    marginBottom: 6,
+  },
   profileAge: {
     fontSize: 12,
     fontWeight: '700',
@@ -383,6 +476,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
+  },
+  tvProfileAge: {
+    fontSize: 14,
+    color: TV_THEME.accent,
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    overflow: 'hidden',
   },
   logoutBtn: {
     alignSelf: 'center',

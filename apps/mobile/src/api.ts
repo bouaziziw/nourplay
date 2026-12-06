@@ -157,7 +157,7 @@ export interface PlaylistSummary {
   shareToken?: string | null
   scheduledPublishAt?: string | null
   _count: { playlistVideos: number }
-  playlistVideos?: { video: { id: string; title: string; thumbnailUrl: string | null } }[]
+  playlistVideos?: { video: { id: string; title: string; thumbnailUrl: string | null; durationSec?: number | null } }[]
   importedVideoCount?: number
   pendingValidationCount?: number
   skippedVideoCount?: number
@@ -196,7 +196,24 @@ export interface WatchHistoryItem {
   watchedAt: string
   durationWatchedSec: number
   completed: boolean
-  video: { id: string; title: string; thumbnailUrl: string | null }
+  video: {
+    id: string
+    title: string
+    thumbnailUrl: string | null
+    durationSec?: number | null
+    embedUrl?: string
+  }
+}
+
+export interface InProgressItem {
+  positionSec: number
+  video: {
+    id: string
+    title: string
+    thumbnailUrl: string | null
+    durationSec: number | null
+    embedUrl?: string
+  }
 }
 
 export interface VideoSubmission {
@@ -471,6 +488,22 @@ export const api = {
         method: 'POST',
         ...bearer(token),
       }),
+
+    getInProgress: (token: string, profileId: string) =>
+      request<InProgressItem[]>(`/users/me/profiles/${profileId}/in-progress`, bearer(token)),
+
+    getProgress: (token: string, profileId: string, videoId: string) =>
+      request<{ positionSec: number; completed: boolean }>(
+        `/users/me/profiles/${profileId}/progress/${videoId}`,
+        bearer(token),
+      ),
+
+    saveProgress: (token: string, profileId: string, videoId: string, positionSec: number) =>
+      request<{ positionSec: number }>(`/users/me/profiles/${profileId}/progress/${videoId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ positionSec }),
+        ...bearer(token),
+      }),
   },
 
   playlists: {
@@ -669,6 +702,15 @@ export const api = {
         body: JSON.stringify(data),
         ...bearer(token),
       }),
+
+    getById: (token: string, id: string, profileId?: string) =>
+      request<VideoSearchResult>(
+        `/videos/${id}${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`,
+        bearer(token),
+      ),
+
+    getSimilar: (token: string, id: string, limit = 8) =>
+      request<VideoSummary[]>(`/videos/${id}/similar?limit=${limit}`, bearer(token)),
   },
 
   support: {

@@ -31,40 +31,57 @@ body {
   transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s ease, outline 0.15s ease;
 }
 
-/* ── Child Mode Harmonized Theme (Web, Mobile & TV - White Background) ── */
-html.child-theme,
+/* ── Child Mode Harmonized Theme (Web & Mobile) ── */
+html.child-theme:not(.tv-mode),
 body.child-theme {
-  background-color: #ffffff !important;
+  background-color: #ffffff;
   color: #000000;
 }
 
-/* ── 10-Foot TV Experience (Active on Smart TV or Remote Control) ─── */
-html.tv-mode {
+/* ── 10-Foot TV Cinema Experience (Active on Smart TV or ?tv=1) ─── */
+html.tv-mode,
+html.tv-mode body,
+html.tv-mode.child-theme,
+html.tv-mode body.child-theme {
+  color-scheme: dark;
   user-select: none;
   -webkit-user-select: none;
-  font-size: 110%; /* Comfortable 10-foot viewing distance */
-  background-color: #ffffff;
+  background-color: #090d16 !important;
+  color: #f8fafc !important;
+  font-size: 108%;
 }
 
-html.tv-mode body {
-  /* Safe overscan margins for TV edges */
-  padding-left: env(safe-area-inset-left, 24px);
-  padding-right: env(safe-area-inset-right, 24px);
-  padding-top: env(safe-area-inset-top, 16px);
-  padding-bottom: env(safe-area-inset-bottom, 24px);
+/* Resolution-adaptive 10-foot scaling (HD -> Full HD -> 4K) */
+@media (min-width: 1920px) {
+  html.tv-mode {
+    font-size: 118%;
+  }
 }
 
-/* TV Focus: High-contrast glowing selection ring with 10-foot scale */
+@media (min-width: 2800px) {
+  html.tv-mode {
+    font-size: 145%;
+  }
+}
+
+/* Safe TV Overscan Container */
+.tv-overscan {
+  padding-left: clamp(28px, 4vw, 68px);
+  padding-right: clamp(28px, 4vw, 68px);
+}
+
+/* TV Focus: High-contrast white ring + cyan glow + subtle scale */
 html.tv-mode :focus,
 html.tv-mode :focus-visible,
 html.tv-mode a:focus,
 html.tv-mode button:focus,
 html.tv-mode [tabindex="0"]:focus {
-  outline: 4px solid #38bdf8 !important;
-  outline-offset: 4px !important;
-  box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.55), 0 0 30px rgba(56, 189, 248, 0.8) !important;
-  transform: scale(1.06) !important;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, outline 0.15s ease !important;
+  outline: 3px solid #ffffff !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.55), 0 14px 32px rgba(0, 0, 0, 0.75) !important;
+  transform: scale(1.05);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, outline 0.14s ease !important;
+  position: relative;
   z-index: 40 !important;
 }
 
@@ -73,15 +90,14 @@ html.tv-mode .tv-hide {
   display: none !important;
 }
 
-/* TV Action Buttons: larger, comfortable touch/remote targets */
+/* TV Action Buttons: larger, comfortable remote targets */
 html.tv-mode .tv-btn {
-  min-height: 54px !important;
-  font-size: 1.1rem !important;
+  min-height: 52px !important;
+  font-size: 1.05rem !important;
   padding-left: 1.5rem !important;
   padding-right: 1.5rem !important;
 }
 
-/* Ensure no text cursor on TV cards */
 html.tv-mode * {
   cursor: default;
 }
@@ -112,4 +128,3 @@ html.tv-mode * {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
-

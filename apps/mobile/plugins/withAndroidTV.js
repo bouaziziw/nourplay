@@ -1,13 +1,30 @@
-const { withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
+const {
+  withAndroidManifest,
+  withDangerousMod,
+  withGradleProperties,
+} = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
+const TV_PROGUARD_MARKER = '# NourPlay Android TV / Media3 / WebView keep rules';
+const TV_PROGUARD_RULES = `
+${TV_PROGUARD_MARKER}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes *Annotation*
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class com.bumptech.glide.** { *; }
+-dontwarn com.bumptech.glide.**
+`;
+
 /**
- * Expo Config Plugin to add Android TV / Google TV support:
- * 1. Leanback & Touchscreen features
- * 2. LEANBACK_LAUNCHER category in MainActivity intent-filter
- * 3. android:banner attribute on <application>
- * 4. Copies the 320x180 banner asset to android drawable resources
+ * Expo Config Plugin to add Android TV / Google TV support and release optimizations:
+ * 1. Leanback & Touchscreen non-required features
+ * 2. LEANBACK_LAUNCHER category, hardwareAccelerated, and landscape-safe configChanges on MainActivity
+ * 3. android:banner attribute on <application> + copies 320x180 banner to drawable/tv_banner.png
+ * 4. Enables R8 minification & resource shrinking in gradle.properties + ProGuard keep rules
  */
 function withAndroidTV(config, options = {}) {
   const bannerSource = options.banner || './assets/tv-banner.png';
@@ -19,8 +36,9 @@ function withAndroidTV(config, options = {}) {
 
     if (!app) return modConfig;
 
-    // Set banner attribute on application
+    // Set banner attribute & hardware acceleration on application
     app.$['android:banner'] = '@drawable/tv_banner';
+    app.$['android:hardwareAccelerated'] = 'true';
 
     // Ensure uses-feature list exists
     if (!manifest['uses-feature']) {
@@ -53,7 +71,7 @@ function withAndroidTV(config, options = {}) {
       }
     }
 
-    // Add LEANBACK_LAUNCHER category to MainActivity
+    // Configure MainActivity for Leanback launcher, landscape TV, and safe configChanges
     const activities = app.activity || [];
     const mainActivity = activities.find((a) => {
       const name = a.$?.['android:name'];
@@ -61,11 +79,15 @@ function withAndroidTV(config, options = {}) {
     });
 
     if (mainActivity) {
+      mainActivity.$['android:hardwareAccelerated'] = 'true';
+      mainActivity.$['android:screenOrientation'] = 'unspecified';
+      mainActivity.$['android:configChanges'] =
+        'keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode';
+
       if (!mainActivity['intent-filter']) {
         mainActivity['intent-filter'] = [];
       }
 
-      // Check if LEANBACK_LAUNCHER is already present
       let hasLeanbackCategory = false;
       for (const filter of mainActivity['intent-filter']) {
         const categories = filter.category || [];
@@ -76,7 +98,6 @@ function withAndroidTV(config, options = {}) {
       }
 
       if (!hasLeanbackCategory) {
-        // Find main launcher intent filter or create new one
         const mainFilter = mainActivity['intent-filter'].find((filter) => {
           const actions = filter.action || [];
           return actions.some((a) => a.$?.['android:name'] === 'android.intent.action.MAIN');
@@ -102,7 +123,33 @@ function withAndroidTV(config, options = {}) {
     return modConfig;
   });
 
-  // 2. Copy the banner file to android/app/src/main/res/drawable/tv_banner.png
+  // 2. Enable R8 minification & resource shrinking in release builds
+  config = withGradleProperties(config, (modConfig) => {
+    const props = [
+      { key: 'android.enableMinifyInReleaseBuilds', value: 'true' },
+      { key: 'android.enableShrinkResourcesInReleaseBuilds', value: 'true' },
+      { key: 'android.enableProguardInReleaseBuilds', value: 'true' },
+    ];
+
+    for (const prop of props) {
+      const existing = modConfig.modResults.find(
+        (item) => item.type === 'property' && item.key === prop.key
+      );
+      if (existing) {
+        existing.value = prop.value;
+      } else {
+        modConfig.modResults.push({
+          type: 'property',
+          key: prop.key,
+          value: prop.value,
+        });
+      }
+    }
+
+    return modConfig;
+  });
+
+  // 3. Copy the banner file and ensure ProGuard keep rules
   config = withDangerousMod(config, [
     'android',
     async (modConfig) => {
@@ -123,6 +170,15 @@ function withAndroidTV(config, options = {}) {
         const destPath = path.join(resDir, 'tv_banner.png');
         fs.copyFileSync(srcPath, destPath);
       }
+
+      const proguardPath = path.resolve(projectRoot, 'android', 'app', 'proguard-rules.pro');
+      if (fs.existsSync(proguardPath)) {
+        const current = fs.readFileSync(proguardPath, 'utf8');
+        if (!current.includes(TV_PROGUARD_MARKER)) {
+          fs.appendFileSync(proguardPath, TV_PROGUARD_RULES, 'utf8');
+        }
+      }
+
       return modConfig;
     },
   ]);

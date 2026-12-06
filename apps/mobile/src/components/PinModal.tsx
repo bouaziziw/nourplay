@@ -1,10 +1,11 @@
 import React, { useState, useRef } from 'react'
 import {
-  Modal, View, Text, TextInput, TouchableOpacity,
+  Modal, View, Text, TextInput,
   StyleSheet, ActivityIndicator, TouchableWithoutFeedback,
 } from 'react-native'
 import type { TextInputInstance } from 'react-native'
 import { ApiError } from '../api'
+import { TvFocusable } from './TvFocusable'
 
 interface Props {
   visible: boolean
@@ -83,7 +84,7 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
             onSubmitEditing={handleSubmit}
           />
 
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.btn, (loading || pin.length < 4) && styles.btnDisabled]}
             onPress={handleSubmit}
             disabled={loading || pin.length < 4}
@@ -92,11 +93,11 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
               ? <ActivityIndicator color="#fff" />
               : <Text style={styles.btnText}>Confirmer</Text>
             }
-          </TouchableOpacity>
+          </TvFocusable>
 
-          <TouchableOpacity onPress={handleClose} style={styles.cancelBtn}>
+          <TvFocusable onPress={handleClose} style={styles.cancelBtn}>
             <Text style={styles.cancelText}>Annuler</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </View>
     </Modal>
@@ -131,6 +132,6 @@ const styles = StyleSheet.create({
   },
   btnDisabled: { opacity: 0.4 },
   btnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  cancelBtn: { marginTop: 14 },
+  cancelBtn: { marginTop: 14, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10 },
   cancelText: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
 })

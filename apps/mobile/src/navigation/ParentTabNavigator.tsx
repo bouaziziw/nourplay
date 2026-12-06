@@ -1,11 +1,12 @@
 import React, { useContext } from 'react'
-import { Text, TouchableOpacity, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
 import { Logo } from '../components/Logo'
 import { ParentTabBar } from '../components/ParentTabBar'
+import { TvFocusable } from '../components/TvFocusable'
 
 import DashboardScreen from '../screens/parent/DashboardScreen'
 import ParentPlaylistsScreen from '../screens/parent/ParentPlaylistsScreen'
@@ -41,7 +42,7 @@ export default function ParentTabNavigator() {
         }}
       >
         <Logo size="sm" subtitle="Parent" />
-        <TouchableOpacity
+        <TvFocusable
           accessibilityRole="button"
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           onPress={() => {
@@ -58,7 +59,7 @@ export default function ParentTabNavigator() {
           }}
         >
           <Text style={{ color: '#1c90d8', fontWeight: '700', fontSize: 12 }}>Mode enfant</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
       <Tab.Navigator
         tabBar={(props) => <ParentTabBar {...props} />}

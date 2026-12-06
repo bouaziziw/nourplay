@@ -1,17 +1,29 @@
 import React, { useEffect } from 'react'
-import { NavigationContainer, DefaultTheme } from '@react-navigation/native'
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native'
 import { StatusBar } from 'expo-status-bar'
 import { Alert, Linking } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthContext, useAuthState } from './src/hooks/useAuth'
 import { ChildSessionContext, useChildSessionState } from './src/hooks/useChildSession'
 import AppNavigator from './src/navigation/AppNavigator'
+import { isTVDevice, TV_THEME } from './src/utils/tv'
 
-const navTheme = {
+const lightNavTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
     background: '#ffffff',
+  },
+}
+
+const tvNavTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: TV_THEME.bg,
+    card: TV_THEME.bgElevated,
+    text: TV_THEME.textPrimary,
+    border: TV_THEME.border,
   },
 }
 
@@ -54,13 +66,14 @@ function Providers({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const isTV = isTVDevice()
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={navTheme}>
+      <NavigationContainer theme={isTV ? tvNavTheme : lightNavTheme}>
         <Providers>
           <AppNavigator />
         </Providers>
-        <StatusBar style="dark" />
+        <StatusBar style={isTV ? 'light' : 'dark'} />
       </NavigationContainer>
     </SafeAreaProvider>
   )
