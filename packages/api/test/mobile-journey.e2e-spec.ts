@@ -14,6 +14,7 @@ import { UserController } from '../src/modules/user/user.controller'
 import { UserService } from '../src/modules/user/user.service'
 import { PlaylistController } from '../src/modules/playlist/playlist.controller'
 import { PlaylistService } from '../src/modules/playlist/playlist.service'
+import { PlaylistImportService } from '../src/modules/playlist/playlist-import.service'
 import { VideoController } from '../src/modules/video/video.controller'
 import { VideoService } from '../src/modules/video/video.service'
 import { SupportController } from '../src/modules/support/support.controller'
@@ -68,6 +69,15 @@ describe('Mobile Full Journey Contract (E2E)', () => {
     remove: vi.fn().mockResolvedValue(undefined),
   }
 
+  const mockPlaylistImportService = {
+    startImportJob: vi.fn().mockResolvedValue({ id: 'job-1', status: 'QUEUED' }),
+    listJobsForPlaylist: vi.fn().mockResolvedValue([]),
+    getJobStatus: vi.fn().mockResolvedValue({ id: 'job-1', status: 'COMPLETED' }),
+    cancelJob: vi.fn().mockResolvedValue({ id: 'job-1', status: 'CANCELLED' }),
+    pauseJob: vi.fn().mockResolvedValue({ id: 'job-1', status: 'PAUSED' }),
+    resumeJob: vi.fn().mockResolvedValue({ id: 'job-1', status: 'QUEUED' }),
+  }
+
   const mockVideoService = {
     search: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pages: 1 }),
     submit: vi.fn().mockResolvedValue({ id: VIDEO_ID, title: 'Test video', validationStatus: 'PENDING' }),
@@ -103,6 +113,7 @@ describe('Mobile Full Journey Contract (E2E)', () => {
         RolesGuard,
         { provide: UserService, useValue: mockUserService },
         { provide: PlaylistService, useValue: mockPlaylistService },
+        { provide: PlaylistImportService, useValue: mockPlaylistImportService },
         { provide: VideoService, useValue: mockVideoService },
         { provide: SupportService, useValue: mockSupportService },
         { provide: PrismaService, useValue: mockPrisma },
