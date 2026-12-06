@@ -408,7 +408,7 @@ describe('VideoService', () => {
       expect(result).toEqual({ updated: 0 })
     })
 
-    it('rejects videos, updates validationLog and notifies submitter with reason', async () => {
+    it('rejects videos, updates validationLog and notifies submitter in-app without sending email', async () => {
       const video = {
         id: 'vid-1',
         title: 'Vidéo Test',
@@ -416,9 +416,6 @@ describe('VideoService', () => {
         validationLog: null,
       }
       prisma.video.findMany.mockResolvedValue([video])
-      prisma.user.findMany.mockResolvedValue([
-        { id: 'user-submitter-1', email: 'parent@nourplay.test', locale: 'fr' },
-      ])
       prisma.video.update.mockResolvedValue({ id: 'vid-1', validationStatus: 'REJECTED' })
 
       const result = await service.bulkUpdateStatus(['vid-1'], 'REJECT', 'Contenu trop violent')
@@ -431,13 +428,7 @@ describe('VideoService', () => {
           validationLog: { rejectionReason: 'Contenu trop violent' },
         },
       })
-      expect(email.sendVideoReviewEmail).toHaveBeenCalledWith(
-        'parent@nourplay.test',
-        'Vidéo Test',
-        'reject',
-        'Contenu trop violent',
-        'fr',
-      )
+      expect(email.sendVideoReviewEmail).not.toHaveBeenCalled()
       expect(prisma.notification.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: 'user-submitter-1',

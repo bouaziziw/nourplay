@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { NotFoundException, BadRequestException } from '@nestjs/common'
 import { ModerationService } from './moderation.service'
 import { ReviewAction } from './dto/review-video.dto'
 import { VideoValidationStatus } from '@nourplay/db'
@@ -101,18 +101,12 @@ describe('ModerationService', () => {
       expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.approve' }))
     })
 
-    it('does not fail the review when rejection email delivery is unavailable', async () => {
+    it('does not send email on rejection (temporarily disabled) while keeping in-app notification', async () => {
       prisma.video.findUnique.mockResolvedValue({
         ...pendingVideo,
         submittedById: 'submitter-1',
       })
       prisma.video.updateMany.mockResolvedValue({ count: 1 })
-      prisma.user.findUnique.mockResolvedValue({
-        email: 'parent@example.test',
-        locale: 'fr',
-      })
-      email.sendVideoReviewEmail.mockRejectedValue(new Error('RESEND_API_KEY manquant'))
-      const loggerError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
       const result = await service.reviewVideo(ACTOR.id, ACTOR.role, 'v1', {
         action: ReviewAction.REJECT,
@@ -120,11 +114,19 @@ describe('ModerationService', () => {
       })
       await new Promise(resolve => setImmediate(resolve))
 
-      expect(loggerError).toHaveBeenCalledWith(
-        expect.stringContaining('Failed to send video review email'),
-        expect.anything(),
+      expect(email.sendVideoReviewEmail).not.toHaveBeenCalled()
+      expect(prisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'submitter-1',
+            type: 'VIDEO_REJECTED',
+            payload: expect.objectContaining({
+              videoId: 'v1',
+              reason: 'Contenu inapproprié',
+            }),
+          }),
+        }),
       )
-      loggerError.mockRestore()
       expect(result.validationStatus).toBe('REJECTED')
       expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'video.reject' }))
     })

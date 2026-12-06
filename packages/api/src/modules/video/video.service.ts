@@ -603,15 +603,6 @@ export class VideoService implements OnModuleInit {
       },
     })
 
-    const submitterIds = videos.map(v => v.submittedById).filter((id): id is string => Boolean(id))
-    const submitters = submitterIds.length > 0
-      ? await this.prisma.user.findMany({
-          where: { id: { in: submitterIds } },
-          select: { id: true, email: true, locale: true },
-        })
-      : []
-    const submitterMap = new Map(submitters.map(s => [s.id, s]))
-
     let updatedCount = 0
     for (const video of videos) {
       const data: Record<string, unknown> = {
@@ -628,25 +619,8 @@ export class VideoService implements OnModuleInit {
       updatedCount++
 
       if (video.submittedById) {
-        const submitter = submitterMap.get(video.submittedById)
+        // Emails temporarily disabled on video review (approved / rejected)
         const reasonToSend = action === 'REJECT' ? finalReason : undefined
-
-        if (action === 'REJECT' && submitter?.email && this.email) {
-          void this.email
-            .sendVideoReviewEmail(
-              submitter.email,
-              video.title,
-              'reject',
-              reasonToSend,
-              submitter.locale,
-            )
-            .catch(error => {
-              this.logger.error(
-                `Failed to send bulk review email for video ${video.id}`,
-                error instanceof Error ? error.stack : String(error),
-              )
-            })
-        }
 
         const notifType = action === 'APPROVE' ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
         const notifPayload = {

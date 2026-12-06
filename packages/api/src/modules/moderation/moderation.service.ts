@@ -109,49 +109,33 @@ export class ModerationService {
     }
     const updated = { ...video, validationStatus: newStatus }
 
-    // Notify the submitter by in-app/push notification (emails disabled temporarily on approval)
+    // Notify the submitter by in-app/push notification (emails disabled temporarily on video review: approved / rejected)
     if (video.submittedById) {
-      const submitter = await this.prisma.user.findUnique({
-        where: { id: video.submittedById },
-        select: { email: true, locale: true },
-      })
-      if (submitter) {
-        if (dto.action === ReviewAction.REJECT) {
-          void this.email
-            .sendVideoReviewEmail(submitter.email, video.title, 'reject', dto.reason, submitter.locale)
-            .catch(error => {
-              this.logger.error(
-                `Failed to send video review email for video ${videoId}`,
-                error instanceof Error ? error.stack : String(error),
-              )
-            })
-        }
-        const notifType = dto.action === ReviewAction.APPROVE ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
-        const notifPayload = {
-          videoId,
-          videoTitle: video.title,
-          ...(dto.reason && { reason: dto.reason }),
-        }
-        const notifPromise = this.notificationService
-          ? this.notificationService.create({
+      const notifType = dto.action === ReviewAction.APPROVE ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
+      const notifPayload = {
+        videoId,
+        videoTitle: video.title,
+        ...(dto.reason && { reason: dto.reason }),
+      }
+      const notifPromise = this.notificationService
+        ? this.notificationService.create({
+            userId: video.submittedById,
+            type: notifType,
+            payload: notifPayload,
+          })
+        : this.prisma.notification.create({
+            data: {
               userId: video.submittedById,
               type: notifType,
-              payload: notifPayload,
-            })
-          : this.prisma.notification.create({
-              data: {
-                userId: video.submittedById,
-                type: notifType,
-                payload: notifPayload as Prisma.InputJsonValue,
-              },
-            })
-        void notifPromise.catch(error => {
-          this.logger.error(
-            `Failed to create video review notification for video ${videoId}`,
-            error instanceof Error ? error.stack : String(error),
-          )
-        })
-      }
+              payload: notifPayload as Prisma.InputJsonValue,
+            },
+          })
+      void notifPromise.catch(error => {
+        this.logger.error(
+          `Failed to create video review notification for video ${videoId}`,
+          error instanceof Error ? error.stack : String(error),
+        )
+      })
     }
 
     // On approval, broadcast "new content" notification to relevant parents

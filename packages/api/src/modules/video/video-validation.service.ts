@@ -612,32 +612,11 @@ export class VideoValidationService {
       },
     })
 
-    // Si la vidéo a été soumise par un utilisateur, le notifier par email + notification in-app
+    // Si la vidéo a été soumise par un utilisateur, le notifier par notification in-app/push
+    // (emails désactivés temporairement lors de la vérification vidéo : approuvée / refusée)
     if (video.submittedById && (result.status === 'APPROVED' || result.status === 'REJECTED')) {
       const isApproved = result.status === 'APPROVED'
       const reason = isApproved ? undefined : extractRejectionReason(result.log)
-
-      const submitter = await this.prisma.user.findUnique({
-        where: { id: video.submittedById },
-        select: { email: true, locale: true },
-      })
-
-      if (!isApproved && submitter?.email && this.email) {
-        void this.email
-          .sendVideoReviewEmail(
-            submitter.email,
-            video.title,
-            'reject',
-            reason,
-            submitter.locale,
-          )
-          .catch(error => {
-            this.logger.error(
-              `Failed to send auto-validation review email for video ${videoId}`,
-              error instanceof Error ? error.stack : String(error),
-            )
-          })
-      }
 
       const notifType = isApproved ? 'VIDEO_APPROVED' : 'VIDEO_REJECTED'
       const notifPayload = {
@@ -792,27 +771,7 @@ export class VideoValidationService {
               })
 
               if (video.submittedById) {
-                const submitter = await this.prisma.user.findUnique({
-                  where: { id: video.submittedById },
-                  select: { email: true, locale: true },
-                })
-                if (submitter?.email && this.email) {
-                  void this.email
-                    .sendVideoReviewEmail(
-                      submitter.email,
-                      video.title,
-                      'reject',
-                      sanitizeReason,
-                      submitter.locale,
-                    )
-                    .catch(error => {
-                      this.logger.error(
-                        `Failed to send sanitization rejection email for video ${video.id}`,
-                        error instanceof Error ? error.stack : String(error),
-                      )
-                    })
-                }
-
+                // Emails temporarily disabled for video review (approved / rejected)
                 void this.prisma.notification
                   .create({
                     data: {
