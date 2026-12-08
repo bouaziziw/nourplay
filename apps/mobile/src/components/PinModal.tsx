@@ -1,11 +1,13 @@
 import React, { useState, useRef } from 'react'
 import {
-  Modal, View, Text, TextInput,
+  Modal, View, Text,
   StyleSheet, ActivityIndicator, TouchableWithoutFeedback,
 } from 'react-native'
 import type { TextInputInstance } from 'react-native'
 import { ApiError } from '../api'
 import { TvFocusable } from './TvFocusable'
+import { TvTextInput } from './TvTextInput'
+import { TV_THEME } from '../utils/tv'
 
 interface Props {
   visible: boolean
@@ -69,7 +71,7 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
             </View>
           ) : null}
 
-          <TextInput
+          <TvTextInput
             ref={inputRef}
             style={styles.pinInput}
             value={pin}
@@ -81,11 +83,14 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
             placeholder="• • • •"
             placeholderTextColor="#64748b"
             autoFocus
+            focusColor={TV_THEME.focusAccent}
             onSubmitEditing={handleSubmit}
           />
 
           <TvFocusable
             style={[styles.btn, (loading || pin.length < 4) && styles.btnDisabled]}
+            focusColor={TV_THEME.gold}
+            focusScale={1.05}
             onPress={handleSubmit}
             disabled={loading || pin.length < 4}
           >
@@ -95,7 +100,7 @@ export function PinModal({ visible, profileName, onSubmit, onClose }: Props) {
             }
           </TvFocusable>
 
-          <TvFocusable onPress={handleClose} style={styles.cancelBtn}>
+          <TvFocusable onPress={handleClose} focusColor={TV_THEME.focusAccent} focusScale={1.05} style={styles.cancelBtn}>
             <Text style={styles.cancelText}>Annuler</Text>
           </TvFocusable>
         </View>

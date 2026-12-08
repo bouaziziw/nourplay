@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, StyleSheet,
+  View, Text, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Linking,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -10,6 +10,7 @@ import { api } from '../api'
 import { Logo } from '../components/Logo'
 import { PasswordInput } from '../components/PasswordInput'
 import { TvFocusable } from '../components/TvFocusable'
+import { TvTextInput } from '../components/TvTextInput'
 import { TV_THEME } from '../utils/tv'
 import { getAuthErrorMessage, getPasswordStrength, isStrongPassword, isValidEmail } from '../utils/authError'
 
@@ -162,7 +163,7 @@ export default function RegisterScreen({ navigation }: Props) {
                 </View>
 
                 <Text style={styles.label}>Adresse email</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
@@ -172,6 +173,7 @@ export default function RegisterScreen({ navigation }: Props) {
                   textContentType="emailAddress"
                   placeholder="vous@exemple.com"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                 />
 
                 <Text style={styles.label}>Mot de passe</Text>

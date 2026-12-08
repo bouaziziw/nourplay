@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, FlatList, StyleSheet,
-  ActivityIndicator, Platform,
+  ActivityIndicator, findNodeHandle,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -30,6 +30,8 @@ interface VideoCardProps {
   isTV: boolean
   tvCardWidth: number
   tvTitleSize: number
+  nextFocusUpHandle?: number
+  onRegisterFirstCard?: (node: View | null) => void
   onPressVideo: (videoId: string) => void
   onFocusCard: (index: number) => void
 }
@@ -40,18 +42,21 @@ const VideoCardItem = memo(function VideoCardItem({
   isTV,
   tvCardWidth,
   tvTitleSize,
+  nextFocusUpHandle,
+  onRegisterFirstCard,
   onPressVideo,
   onFocusCard,
 }: VideoCardProps) {
   return (
     <TvFocusable
+      ref={index === 0 ? onRegisterFirstCard : undefined}
       style={[
-        styles.card,
-        isTV && styles.tvCard,
-        isTV && { width: tvCardWidth },
+        isTV ? styles.tvCard : styles.card,
+        isTV && { width: tvCardWidth, flexGrow: 0, flexShrink: 0 },
       ]}
       focusScale={1.05}
       focusColor={TV_THEME.focusBorder}
+      nextFocusUp={nextFocusUpHandle}
       onFocus={() => onFocusCard(index)}
       onPress={() => onPressVideo(pv.video.id)}
     >
@@ -59,6 +64,7 @@ const VideoCardItem = memo(function VideoCardItem({
         {pv.video.thumbnailUrl ? (
           <OptimizedImage
             uri={pv.video.thumbnailUrl}
+            variant="card"
             style={styles.thumb}
             recyclingKey={pv.video.id}
           />
@@ -103,6 +109,10 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   const tvMetrics = useTvLayoutMetrics()
   const listRef = useRef<FlatList<PlaylistVideo> | null>(null)
 
+  const [backHandle, setBackHandle] = useState<number | undefined>(undefined)
+  const [playAllHandle, setPlayAllHandle] = useState<number | undefined>(undefined)
+  const [firstCardHandle, setFirstCardHandle] = useState<number | undefined>(undefined)
+
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
   const [totalVideos, setTotalVideos] = useState(0)
   const [page, setPage] = useState(1)
@@ -127,6 +137,24 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
     [isTV, tvMetrics],
   )
   const hasMore = page < pages
+
+  const setBackNode = useCallback((node: View | null) => {
+    const h = node ? findNodeHandle(node) : null
+    const next = typeof h === 'number' ? h : undefined
+    setBackHandle((prev) => (prev === next ? prev : next))
+  }, [])
+
+  const setPlayAllNode = useCallback((node: View | null) => {
+    const h = node ? findNodeHandle(node) : null
+    const next = typeof h === 'number' ? h : undefined
+    setPlayAllHandle((prev) => (prev === next ? prev : next))
+  }, [])
+
+  const setFirstCardNode = useCallback((node: View | null) => {
+    const h = node ? findNodeHandle(node) : null
+    const next = typeof h === 'number' ? h : undefined
+    setFirstCardHandle((prev) => (prev === next ? prev : next))
+  }, [])
 
   const filterApproved = useCallback((items: PlaylistVideo[]) => {
     return items.filter((pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED')
@@ -186,11 +214,19 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
     [navigation, playlistId],
   )
 
+  const handleFocusHeader = useCallback(() => {
+    try {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true })
+    } catch {
+      // Ignore before layout
+    }
+  }, [])
+
   const handleFocusCard = useCallback(
     (index: number) => {
       const rowIndex = Math.floor(index / columns)
       try {
-        listRef.current?.scrollToIndex({ index: rowIndex, animated: true, viewPosition: 0.25 })
+        listRef.current?.scrollToIndex({ index: rowIndex, animated: true, viewPosition: 0.28 })
       } catch {
         // Ignore if index not measured yet
       }
@@ -214,11 +250,23 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
         isTV={isTV}
         tvCardWidth={tvCardWidth}
         tvTitleSize={tvMetrics.cardTitleSize}
+        nextFocusUpHandle={index < columns ? (playAllHandle ?? backHandle) : undefined}
+        onRegisterFirstCard={index === 0 ? setFirstCardNode : undefined}
         onPressVideo={handlePressVideo}
         onFocusCard={handleFocusCard}
       />
     ),
-    [isTV, tvCardWidth, tvMetrics.cardTitleSize, handlePressVideo, handleFocusCard],
+    [
+      isTV,
+      tvCardWidth,
+      tvMetrics.cardTitleSize,
+      columns,
+      playAllHandle,
+      backHandle,
+      setFirstCardNode,
+      handlePressVideo,
+      handleFocusCard,
+    ],
   )
 
   if (loading) {
@@ -233,57 +281,72 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
   }
 
   const heroBackdrop = videos[0]?.video.thumbnailUrl
+  const tvPosterWidth = Math.round(280 * Math.min(tvMetrics.scale, 1.45))
 
   const heroBannerBlock = (
     <View
       style={[
         styles.heroBanner,
-        isTV && [
-          styles.tvHeroBanner,
-          { minHeight: Math.round(Math.min(Math.max(tvMetrics.height * 0.3, 190), 340)) },
-        ],
+        isTV && styles.tvHeroBanner,
       ]}
     >
       {isTV && heroBackdrop ? (
         <>
-          <OptimizedImage uri={heroBackdrop} priority="high" style={StyleSheet.absoluteFill} />
+          <OptimizedImage uri={heroBackdrop} variant="hero" priority="high" style={StyleSheet.absoluteFill} />
           <View style={styles.tvHeroScrim} pointerEvents="none" />
-          <View style={styles.tvHeroScrimLeft} pointerEvents="none" />
         </>
       ) : null}
-      <View style={[styles.heroContent, { zIndex: 2 }]}>
-        <View style={styles.heroTopBadges}>
-          <View style={[styles.channelPill, isTV && styles.tvChannelPill]}>
-            <Text style={styles.channelEmoji}>{theme.emoji}</Text>
-            <Text style={[styles.channelLabel, isTV && { color: '#bae6fd', fontSize: 13 }]}>{theme.channelLabel}</Text>
+
+      <View style={[styles.heroRow, !isTV && { display: 'flex' }]}>
+        <View style={[styles.heroContent, { zIndex: 2, flex: isTV ? 1 : undefined }]}>
+          <View style={styles.heroTopBadges}>
+            <View style={[styles.channelPill, isTV && styles.tvChannelPill]}>
+              <Text style={styles.channelEmoji}>{theme.emoji}</Text>
+              <Text style={[styles.channelLabel, isTV && { color: '#bae6fd', fontSize: 13 }]}>{theme.channelLabel}</Text>
+            </View>
+            <View style={styles.heroCountBadge}>
+              <Text style={styles.heroCount}>
+                🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
+              </Text>
+            </View>
           </View>
-          <View style={styles.heroCountBadge}>
-            <Text style={styles.heroCount}>
-              🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
+
+          <Text style={[styles.heroTitle, isTV && { fontSize: tvMetrics.heroTitleSize * 0.9 }]} numberOfLines={2}>
+            {playlistName}
+          </Text>
+          {isTV && cleanDescription ? (
+            <Text style={[styles.tvHeroDesc, { fontSize: tvMetrics.heroBodySize }]} numberOfLines={2}>
+              {cleanDescription}
             </Text>
-          </View>
+          ) : null}
+
+          {videos.length > 0 ? (
+            <TvFocusable
+              ref={isTV ? setPlayAllNode : undefined}
+              onPress={handlePlayAll}
+              onFocus={isTV ? handleFocusHeader : undefined}
+              nextFocusUp={backHandle}
+              nextFocusDown={firstCardHandle}
+              style={[styles.playAllButton, isTV && styles.tvPlayAllButton]}
+              focusColor={TV_THEME.focusBorder}
+              focusScale={1.06}
+              hasTVPreferredFocus
+            >
+              <Text style={styles.playAllIcon}>▶</Text>
+              <Text style={[styles.playAllText, isTV && styles.tvPlayAllText]}>Tout regarder</Text>
+            </TvFocusable>
+          ) : null}
         </View>
 
-        <Text style={[styles.heroTitle, isTV && { fontSize: tvMetrics.heroTitleSize * 0.92 }]} numberOfLines={2}>
-          {playlistName}
-        </Text>
-        {isTV && cleanDescription ? (
-          <Text style={[styles.tvHeroDesc, { fontSize: tvMetrics.heroBodySize }]} numberOfLines={2}>
-            {cleanDescription}
-          </Text>
-        ) : null}
-
-        {videos.length > 0 ? (
-          <TvFocusable
-            onPress={handlePlayAll}
-            style={[styles.playAllButton, isTV && styles.tvPlayAllButton]}
-            focusColor={TV_THEME.gold}
-            focusScale={1.06}
-            hasTVPreferredFocus
-          >
-            <Text style={styles.playAllIcon}>▶</Text>
-            <Text style={[styles.playAllText, isTV && styles.tvPlayAllText]}>Tout regarder</Text>
-          </TvFocusable>
+        {isTV && heroBackdrop ? (
+          <View style={[styles.tvHeroPosterFrame, { width: tvPosterWidth }]}>
+            <OptimizedImage
+              uri={heroBackdrop}
+              variant="card"
+              priority="high"
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
         ) : null}
       </View>
     </View>
@@ -306,7 +369,10 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
           ]}
         >
           <TvFocusable
+            ref={isTV ? setBackNode : undefined}
             onPress={() => navigation.goBack()}
+            onFocus={isTV ? handleFocusHeader : undefined}
+            nextFocusDown={playAllHandle ?? firstCardHandle}
             style={[styles.backButton, isTV && styles.tvBackButton]}
             focusColor={TV_THEME.focusAccent}
             hasTVPreferredFocus={videos.length === 0}
@@ -352,12 +418,21 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
             key={`playlist-cols-${columns}`}
             data={videos}
             keyExtractor={(pv) => pv.video.id}
-            ListHeaderComponent={isTV ? <View style={styles.tvListHeader}>{heroBannerBlock}</View> : undefined}
+            ListHeaderComponent={
+              isTV ? (
+                <View style={styles.tvListHeader}>
+                  {heroBannerBlock}
+                  <Text style={[styles.tvEpisodesHeading, { fontSize: tvMetrics.sectionTitleSize }]}>
+                    📺 Épisodes ({totalVideos})
+                  </Text>
+                </View>
+              ) : undefined
+            }
             contentContainerStyle={[
               styles.list,
               isTV && {
                 paddingHorizontal: tvMetrics.overscanX,
-                paddingBottom: tvMetrics.overscanY * 1.5,
+                paddingBottom: tvMetrics.overscanY * 1.6,
                 paddingTop: 8,
               },
             ]}
@@ -372,7 +447,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
             initialNumToRender={isTV ? 8 : 10}
             maxToRenderPerBatch={isTV ? 8 : 10}
             windowSize={5}
-            removeClippedSubviews={Platform.OS === 'android'}
+            removeClippedSubviews={false}
             onScrollToIndexFailed={() => {}}
             ListFooterComponent={
               loadingMore || hasMore ? (
@@ -450,8 +525,14 @@ const styles = StyleSheet.create({
   channelLabel: { fontSize: 12, fontWeight: '800', color: '#1c90d8' },
 
   tvListHeader: {
-    marginBottom: 20,
+    marginBottom: 16,
     marginTop: 8,
+    gap: 18,
+  },
+  tvEpisodesHeading: {
+    color: TV_THEME.textPrimary,
+    fontWeight: '900',
+    letterSpacing: -0.3,
   },
   heroBanner: {
     padding: 20,
@@ -464,28 +545,35 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   tvHeroBanner: {
-    padding: 28,
+    padding: 24,
     marginHorizontal: 0,
     marginTop: 0,
     marginBottom: 0,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: TV_THEME.borderStrong,
-    justifyContent: 'flex-end',
+    backgroundColor: TV_THEME.bgElevated,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 24,
+  },
+  tvHeroPosterFrame: {
+    aspectRatio: 16 / 9,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: TV_THEME.borderStrong,
+    backgroundColor: '#0f172a',
+    zIndex: 2,
   },
   tvHeroScrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(9, 13, 22, 0.68)',
+    backgroundColor: 'rgba(9, 13, 22, 0.84)',
   },
-  tvHeroScrimLeft: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: '65%',
-    backgroundColor: 'rgba(9, 13, 22, 0.55)',
-  },
-  heroContent: { alignItems: 'flex-start', maxWidth: 760 },
+  heroContent: { alignItems: 'flex-start', maxWidth: 720 },
   heroTopBadges: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -521,7 +609,7 @@ const styles = StyleSheet.create({
     backgroundColor: TV_THEME.gold,
     paddingHorizontal: 26,
     paddingVertical: 13,
-    borderRadius: 12,
+    borderRadius: 14,
   },
   playAllIcon: { fontSize: 15, color: '#090D16', fontWeight: '900' },
   playAllText: { fontSize: 14, fontWeight: '900', color: '#090D16' },
@@ -543,6 +631,7 @@ const styles = StyleSheet.create({
     borderColor: TV_THEME.border,
     borderWidth: 2,
     borderRadius: 16,
+    overflow: 'hidden',
   },
   thumbWrapper: { width: '100%', aspectRatio: 16 / 9, position: 'relative' },
   thumb: { width: '100%', height: '100%' },
@@ -565,9 +654,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(9, 13, 22, 0.82)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.45)',
+    backgroundColor: 'rgba(9, 13, 22, 0.85)',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.55)',
   },
   playBtnIcon: { color: '#ffffff', fontSize: 14, marginLeft: 2 },
   positionBadge: {
@@ -593,7 +682,7 @@ const styles = StyleSheet.create({
   },
   durationText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   info: { padding: 10 },
-  tvInfo: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 64, justifyContent: 'center' },
+  tvInfo: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 66, justifyContent: 'center' },
   videoTitle: { fontSize: 13, fontWeight: '700', color: '#000000', lineHeight: 18 },
   tvVideoTitle: { lineHeight: 21, color: TV_THEME.textPrimary, fontWeight: '800' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },

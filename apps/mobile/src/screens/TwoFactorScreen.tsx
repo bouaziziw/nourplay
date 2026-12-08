@@ -1,11 +1,12 @@
 import React, { useContext, useState } from 'react'
 import {
-  View, Text, TextInput, StyleSheet, ActivityIndicator,
+  View, Text, StyleSheet, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import { TvFocusable } from '../components/TvFocusable'
+import { TvTextInput } from '../components/TvTextInput'
 import { TV_THEME, useIsTV } from '../utils/tv'
 import type { RootStackParamList } from '../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../utils/authError'
@@ -48,7 +49,7 @@ export default function TwoFactorScreen({ route, navigation }: Props) {
           </View>
         ) : null}
 
-        <TextInput
+        <TvTextInput
           style={styles.codeInput}
           value={code}
           onChangeText={setCode}
@@ -58,6 +59,7 @@ export default function TwoFactorScreen({ route, navigation }: Props) {
           placeholder="000000"
           placeholderTextColor="#9ca3af"
           autoFocus
+          focusColor={TV_THEME.focusAccent}
           onSubmitEditing={handleVerify}
         />
 

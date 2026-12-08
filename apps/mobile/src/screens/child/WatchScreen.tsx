@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, FlatList,
-  ActivityIndicator, Platform, BackHandler,
+  ActivityIndicator, Platform, BackHandler, StatusBar,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
@@ -58,7 +58,7 @@ const CarouselThumbCard = memo(function CarouselThumbCard({
     >
       <View style={styles.thumbBox}>
         {item.video.thumbnailUrl ? (
-          <OptimizedImage uri={item.video.thumbnailUrl} style={styles.thumbImg} recyclingKey={item.video.id} />
+          <OptimizedImage uri={item.video.thumbnailUrl} variant="card" style={styles.thumbImg} recyclingKey={item.video.id} />
         ) : (
           <View style={styles.thumbPlaceholder}>
             <Text style={{ fontSize: 24 }}>🎥</Text>
@@ -103,7 +103,11 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [loadError, setLoadError] = useState('')
   const [isLoved, setIsLoved] = useState(false)
   const [favoriteLoading, setFavoriteLoading] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isTV)
+
+  useEffect(() => {
+    setIsFullscreen(isTV)
+  }, [videoId, isTV])
 
   useEffect(() => {
     navigation.setOptions({ headerShown: false })
@@ -320,6 +324,8 @@ export default function WatchScreen({ route, navigation }: Props) {
       ]}
       edges={isFullscreen ? [] : ['top', 'bottom']}
     >
+      <StatusBar hidden={isFullscreen} />
+
       {!isFullscreen ? (
         <View
           style={[
@@ -330,7 +336,12 @@ export default function WatchScreen({ route, navigation }: Props) {
             ],
           ]}
         >
-          <TvFocusable onPress={() => navigation.goBack()} style={[styles.backBtn, isTV && styles.tvBackBtn]}>
+          <TvFocusable
+            onPress={() => navigation.goBack()}
+            focusColor={TV_THEME.focusAccent}
+            focusScale={1.06}
+            style={[styles.backBtn, isTV && styles.tvBackBtn]}
+          >
             <Text style={[styles.backBtnIcon, isTV && { color: TV_THEME.accent }]}>‹</Text>
             <Text style={[styles.backBtnText, isTV && { color: TV_THEME.textPrimary, fontSize: 15 }]}>Retour</Text>
           </TvFocusable>
@@ -346,116 +357,129 @@ export default function WatchScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
-      <ScrollView
-        contentContainerStyle={[
-          isFullscreen ? styles.scrollFullscreen : styles.scroll,
-          !isFullscreen && isTV && {
-            paddingHorizontal: tvMetrics.overscanX,
-            paddingBottom: tvMetrics.overscanY,
-            gap: 18,
-          },
+      {/* Dedicated player stage outside ScrollView so fullscreen surface never freezes or overflows */}
+      <View
+        style={[
+          styles.playerStage,
+          !isFullscreen && styles.playerCard,
+          !isFullscreen && isTV && [
+            styles.playerCardTV,
+            {
+              maxWidth: Math.min(
+                tvMetrics.width - tvMetrics.overscanX * 2,
+                Math.round(tvMetrics.height * 0.45 * (16 / 9)),
+                860,
+              ),
+            },
+          ],
+          !isFullscreen && !isTV && styles.playerCardMobileMargin,
+          isFullscreen && styles.playerCardFullscreen,
         ]}
-        scrollEnabled={!isFullscreen}
-        showsVerticalScrollIndicator={false}
       >
-        {/* Main 16:9 Video Player */}
-        <View
-          style={[
-            styles.playerCard,
-            isTV && [styles.playerCardTV, { maxWidth: Math.min(tvMetrics.width - tvMetrics.overscanX * 2, 1280) }],
-            isFullscreen && styles.playerCardFullscreen,
+        <VideoPlayer
+          key={videoId}
+          embedUrl={video.embedUrl}
+          title={video.title}
+          onWatched={handleWatched}
+          onNext={nextVideo && playlistId ? () => handleSelectVideo(nextVideo.id) : undefined}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
+        />
+      </View>
+
+      {!isFullscreen ? (
+        <ScrollView
+          style={styles.detailsScroll}
+          contentContainerStyle={[
+            styles.scroll,
+            isTV && {
+              paddingHorizontal: tvMetrics.overscanX,
+              paddingBottom: tvMetrics.overscanY,
+              gap: 18,
+            },
           ]}
+          showsVerticalScrollIndicator={false}
         >
-          <VideoPlayer
-            key={videoId}
-            embedUrl={video.embedUrl}
-            title={video.title}
-            onWatched={handleWatched}
-            onNext={nextVideo && playlistId ? () => handleSelectVideo(nextVideo.id) : undefined}
-            isFullscreen={isFullscreen}
-            onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
-          />
-        </View>
-
-        {!isFullscreen ? (
-          <>
-            <View style={[styles.infoCard, isTV && styles.tvInfoCard]}>
-              <View style={styles.titleRow}>
-                <Text style={[styles.videoTitle, isTV && styles.tvVideoTitle]}>{video.title}</Text>
-                <TvFocusable
-                  onPress={() => { void handleToggleFavorite() }}
-                  style={[styles.loveBtn, isLoved && styles.loveBtnActive]}
-                >
-                  <Text style={styles.loveEmoji}>{isLoved ? '❤️' : '🤍'}</Text>
-                  <Text style={[styles.loveText, isLoved && styles.loveTextActive]}>
-                    {isLoved ? 'J\'adore !' : 'J\'aime'}
-                  </Text>
-                </TvFocusable>
-              </View>
-            </View>
-
-            {nextVideo && playlistId ? (
+          <View style={[styles.infoCard, isTV && styles.tvInfoCard]}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.videoTitle, isTV && styles.tvVideoTitle]}>{video.title}</Text>
               <TvFocusable
-                style={[styles.nextBigButton, isTV && styles.tvNextBigButton]}
-                onPress={() => handleSelectVideo(nextVideo.id)}
+                onPress={() => { void handleToggleFavorite() }}
+                focusColor={TV_THEME.gold}
+                focusScale={1.06}
+                style={[styles.loveBtn, isLoved && styles.loveBtnActive]}
               >
-                <View style={styles.nextBigIconBox}>
-                  <Text style={styles.nextBigIcon}>⏭️</Text>
-                </View>
-                <View style={styles.nextBigTextBox}>
-                  <Text style={[styles.nextBigLabel, isTV && { color: TV_THEME.accent }]}>Vidéo suivante</Text>
-                  <Text style={[styles.nextBigTitle, isTV && { color: TV_THEME.textPrimary, fontSize: 17 }]} numberOfLines={1}>
-                    {nextVideo.title}
-                  </Text>
-                </View>
-                <Text style={[styles.nextBigArrow, isTV && { color: TV_THEME.accent }]}>›</Text>
+                <Text style={styles.loveEmoji}>{isLoved ? '❤️' : '🤍'}</Text>
+                <Text style={[styles.loveText, isLoved && styles.loveTextActive]}>
+                  {isLoved ? 'J\'adore !' : 'J\'aime'}
+                </Text>
               </TvFocusable>
-            ) : null}
+            </View>
+          </View>
 
-            {sorted.length > 1 ? (
-              <View style={[styles.carouselSection, isTV && styles.tvCarouselSection]}>
-                <View style={styles.carouselHeader}>
-                  <Text style={[styles.carouselTitle, isTV && { color: TV_THEME.textPrimary, fontSize: 18 }]}>
-                    Toutes les vidéos ({sorted.length})
-                  </Text>
-                  <Text style={[styles.carouselCounter, isTV && { color: TV_THEME.accent, fontSize: 14 }]}>
-                    {currentIdx + 1} / {sorted.length}
-                  </Text>
-                </View>
-
-                <FlatList
-                  ref={carouselRef}
-                  data={sorted}
-                  horizontal
-                  keyExtractor={(item) => item.video.id}
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.carouselScroll}
-                  ItemSeparatorComponent={() => <View style={{ width: THUMB_CARD_GAP }} />}
-                  initialNumToRender={5}
-                  maxToRenderPerBatch={5}
-                  windowSize={5}
-                  removeClippedSubviews={Platform.OS === 'android'}
-                  getItemLayout={(_, index) => ({
-                    length: THUMB_CARD_WIDTH + THUMB_CARD_GAP,
-                    offset: (THUMB_CARD_WIDTH + THUMB_CARD_GAP) * index,
-                    index,
-                  })}
-                  renderItem={({ item, index }) => (
-                    <CarouselThumbCard
-                      item={item}
-                      index={index}
-                      isActive={item.video.id === videoId}
-                      isTV={isTV}
-                      onSelect={handleSelectVideo}
-                      onFocusItem={handleFocusCarouselItem}
-                    />
-                  )}
-                />
+          {nextVideo && playlistId ? (
+            <TvFocusable
+              style={[styles.nextBigButton, isTV && styles.tvNextBigButton]}
+              focusColor={TV_THEME.gold}
+              focusScale={1.03}
+              onPress={() => handleSelectVideo(nextVideo.id)}
+            >
+              <View style={styles.nextBigIconBox}>
+                <Text style={styles.nextBigIcon}>⏭️</Text>
               </View>
-            ) : null}
-          </>
-        ) : null}
-      </ScrollView>
+              <View style={styles.nextBigTextBox}>
+                <Text style={[styles.nextBigLabel, isTV && { color: TV_THEME.accent }]}>Vidéo suivante</Text>
+                <Text style={[styles.nextBigTitle, isTV && { color: TV_THEME.textPrimary, fontSize: 17 }]} numberOfLines={1}>
+                  {nextVideo.title}
+                </Text>
+              </View>
+              <Text style={[styles.nextBigArrow, isTV && { color: TV_THEME.accent }]}>›</Text>
+            </TvFocusable>
+          ) : null}
+
+          {sorted.length > 1 ? (
+            <View style={[styles.carouselSection, isTV && styles.tvCarouselSection]}>
+              <View style={styles.carouselHeader}>
+                <Text style={[styles.carouselTitle, isTV && { color: TV_THEME.textPrimary, fontSize: 18 }]}>
+                  Toutes les vidéos ({sorted.length})
+                </Text>
+                <Text style={[styles.carouselCounter, isTV && { color: TV_THEME.accent, fontSize: 14 }]}>
+                  {currentIdx + 1} / {sorted.length}
+                </Text>
+              </View>
+
+              <FlatList
+                ref={carouselRef}
+                data={sorted}
+                horizontal
+                keyExtractor={(item) => item.video.id}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.carouselScroll}
+                ItemSeparatorComponent={() => <View style={{ width: THUMB_CARD_GAP }} />}
+                initialNumToRender={5}
+                maxToRenderPerBatch={5}
+                windowSize={5}
+                removeClippedSubviews={false}
+                getItemLayout={(_, index) => ({
+                  length: THUMB_CARD_WIDTH + THUMB_CARD_GAP,
+                  offset: (THUMB_CARD_WIDTH + THUMB_CARD_GAP) * index,
+                  index,
+                })}
+                renderItem={({ item, index }) => (
+                  <CarouselThumbCard
+                    item={item}
+                    index={index}
+                    isActive={item.video.id === videoId}
+                    isTV={isTV}
+                    onSelect={handleSelectVideo}
+                    onFocusItem={handleFocusCarouselItem}
+                  />
+                )}
+              />
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : null}
     </SafeAreaView>
   )
 }
@@ -526,26 +550,40 @@ const styles = StyleSheet.create({
   playlistBadgeEmoji: { fontSize: 14 },
   playlistBadgeName: { fontSize: 12, fontWeight: '800', color: '#1c90d8' },
 
+  detailsScroll: { flex: 1 },
   scroll: { padding: 14, gap: 14, paddingBottom: 32 },
-  scrollFullscreen: { padding: 0, flex: 1 },
+  playerStage: {
+    width: '100%',
+    backgroundColor: '#000000',
+  },
   playerCard: {
     borderRadius: 20,
     overflow: 'hidden',
     backgroundColor: '#000000',
+  },
+  playerCardMobileMargin: {
+    marginHorizontal: 14,
+    marginTop: 12,
+    width: undefined,
   },
   playerCardTV: {
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: TV_THEME.border,
-    maxWidth: 1080,
+    maxWidth: 920,
     width: '100%',
     alignSelf: 'center',
+    marginTop: 10,
   },
   playerCardFullscreen: {
     borderRadius: 0,
+    borderWidth: 0,
     maxWidth: undefined,
+    width: '100%',
+    height: '100%',
     flex: 1,
+    overflow: 'hidden',
   },
   infoCard: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',

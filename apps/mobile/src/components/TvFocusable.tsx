@@ -1,19 +1,27 @@
-import React, { useState, useCallback, useRef, useMemo } from 'react'
+import React, {
+  forwardRef,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   Animated,
-  TouchableOpacity,
+  Pressable,
   StyleSheet,
   View,
-  type TouchableOpacityProps,
-  type StyleProp,
-  type ViewStyle,
   type NativeSyntheticEvent,
+  type PressableProps,
+  type StyleProp,
   type TargetedEvent,
+  type ViewStyle,
 } from 'react-native'
 import { isTVDevice, TV_THEME } from '../utils/tv'
 
-export interface TvFocusableProps extends TouchableOpacityProps {
+export interface TvFocusableProps extends Omit<PressableProps, 'style' | 'children'> {
   children: React.ReactNode
+  style?: StyleProp<ViewStyle>
   /** Extra style applied only while focused on TV */
   focusStyle?: StyleProp<ViewStyle>
   /** Border highlight color when focused (defaults to high-contrast white on dark TV) */
@@ -22,6 +30,16 @@ export interface TvFocusableProps extends TouchableOpacityProps {
   focusScale?: number
   /** Disable border ring when custom focus styling is rendered inside */
   hideFocusBorder?: boolean
+  /** Touch feedback opacity on mobile presses (defaults to 0.85) */
+  activeOpacity?: number
+  /** Android/Apple TV preferred initial focus */
+  hasTVPreferredFocus?: boolean
+  /** Native Android D-pad focus overrides */
+  nextFocusUp?: number
+  nextFocusDown?: number
+  nextFocusLeft?: number
+  nextFocusRight?: number
+  nextFocusForward?: number
 }
 
 const OUTER_LAYOUT_KEYS = new Set([
@@ -86,26 +104,34 @@ function splitLayoutAndVisualStyle(styleProp: StyleProp<ViewStyle>): {
 }
 
 /**
- * Drop-in TouchableOpacity replacement with smooth 60fps D-pad focus visuals on Android TV
- * (native-driver zoom animation, non-shifting focus ring, high-contrast border) while keeping mobile touch identical.
+ * Drop-in interactive wrapper built on Pressable (not TouchableOpacity, which strips
+ * onFocus/onBlur in React Native 0.88+) so D-pad focus rings, scale animation,
+ * elevation glow, and nextFocus* overrides work reliably on Android TV / Google TV
+ * while keeping mobile touch behavior identical.
  */
-export function TvFocusable({
-  children,
-  style,
-  focusStyle,
-  focusColor = TV_THEME.focusBorder,
-  focusScale = 1.05,
-  hideFocusBorder = false,
-  onFocus,
-  onBlur,
-  focusable = true,
-  activeOpacity = 0.85,
-  disabled,
-  ...rest
-}: TvFocusableProps) {
+export const TvFocusable = forwardRef<View, TvFocusableProps>(function TvFocusable(
+  {
+    children,
+    style,
+    focusStyle,
+    focusColor = TV_THEME.focusBorder,
+    focusScale = 1.05,
+    hideFocusBorder = false,
+    onFocus,
+    onBlur,
+    focusable = true,
+    activeOpacity = 0.85,
+    disabled,
+    ...rest
+  },
+  forwardedRef,
+) {
   const [focused, setFocused] = useState(false)
   const isTV = isTVDevice()
   const scaleAnim = useRef(new Animated.Value(1)).current
+  const innerRef = useRef<React.ComponentRef<typeof Pressable> | null>(null)
+
+  useImperativeHandle(forwardedRef, () => innerRef.current as unknown as View, [])
 
   const handleFocus = useCallback(
     (e: NativeSyntheticEvent<TargetedEvent>) => {
@@ -113,7 +139,7 @@ export function TvFocusable({
       if (isTV && !disabled) {
         Animated.timing(scaleAnim, {
           toValue: focusScale,
-          duration: 95,
+          duration: 90,
           useNativeDriver: true,
         }).start()
       }
@@ -128,7 +154,7 @@ export function TvFocusable({
       if (isTV) {
         Animated.timing(scaleAnim, {
           toValue: 1,
-          duration: 85,
+          duration: 80,
           useNativeDriver: true,
         }).start()
       }
@@ -138,7 +164,7 @@ export function TvFocusable({
   )
 
   const { outerStyle, innerStyle, fillsContainerWidth } = useMemo(
-    () => splitLayoutAndVisualStyle(style as StyleProp<ViewStyle>),
+    () => splitLayoutAndVisualStyle(style),
     [style],
   )
 
@@ -150,19 +176,25 @@ export function TvFocusable({
       style={[
         outerStyle,
         isTV && { transform: [{ scale: scaleAnim }] },
-        showFocus && styles.focusedContainer,
+        showFocus && [
+          styles.focusedContainer,
+          {
+            shadowColor: focusColor,
+          },
+        ],
       ]}
     >
-      <TouchableOpacity
+      <Pressable
+        ref={innerRef}
         {...rest}
         disabled={disabled}
         focusable={disabled ? false : focusable}
-        activeOpacity={activeOpacity}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        style={[
+        style={({ pressed }) => [
           innerStyle,
           fillsContainerWidth && styles.fillWidth,
+          pressed && !disabled && { opacity: activeOpacity },
           showFocus && focusStyle,
         ]}
       >
@@ -180,20 +212,25 @@ export function TvFocusable({
             ]}
           />
         ) : null}
-      </TouchableOpacity>
+      </Pressable>
     </Animated.View>
   )
-}
+})
 
 const styles = StyleSheet.create({
   fillWidth: {
     width: '100%',
   },
   focusedContainer: {
-    zIndex: 20,
+    zIndex: 25,
+    shadowOpacity: 0.72,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 16,
   },
   focusRing: {
-    borderWidth: 3.5,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    zIndex: 50,
+    borderWidth: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
   },
 })

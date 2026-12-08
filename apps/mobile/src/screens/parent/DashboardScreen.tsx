@@ -129,6 +129,7 @@ export default function DashboardScreen() {
           data={profiles}
           keyExtractor={p => p.id}
           numColumns={metrics.profileColumns}
+          removeClippedSubviews={false}
           contentContainerStyle={[styles.grid, metrics.isCompact && styles.gridCompact]}
           columnWrapperStyle={styles.row}
           renderItem={({ item: p, index }) => {

@@ -175,4 +175,29 @@ describe('PlaylistImportService', () => {
     expect(completed?.processedVideos).toBe(60)
     expect(completed?.importedVideos).toBe(60)
   })
+
+  it('advances serverless inline batches across startImportJob and getJobStatus when no worker is active', async () => {
+    const prevNodeEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const started = await service.startImportJob(
+        'user-1',
+        'pl-1',
+        'https://www.youtube.com/playlist?list=PL1234567890',
+        25,
+      )
+      // Initial step processes 2 batches (50 / 60 videos) inline before flushing response
+      expect(started.status).toBe(PlaylistImportStatus.PROCESSING)
+      expect(started.processedVideos).toBe(50)
+      expect(started.importedVideos).toBe(50)
+
+      // Next poll completes remaining 10 videos
+      const polled = await service.getJobStatus('user-1', started.id)
+      expect(polled.status).toBe(PlaylistImportStatus.COMPLETED)
+      expect(polled.processedVideos).toBe(60)
+      expect(polled.importedVideos).toBe(60)
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv
+    }
+  })
 })

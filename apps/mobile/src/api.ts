@@ -1,4 +1,9 @@
 import Constants from 'expo-constants'
+import * as SecureStore from 'expo-secure-store'
+import { normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
+
+export const TOKEN_KEY = 'nourplay_access_token'
+export const REFRESH_KEY = 'nourplay_refresh_token'
 
 const metroHost = Constants.expoConfig?.hostUri?.replace(/:\d+$/, '')
 const API_URL = process.env.EXPO_PUBLIC_API_URL
@@ -11,7 +16,101 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+let activeRefreshPromise: Promise<string | null> | null = null
+let onTokenUpdateCallback: ((token: string) => void) | null = null
+let onSessionExpiredCallback: (() => void) | null = null
+
+export function setMobileAuthCallbacks(callbacks: {
+  onTokenUpdate?: (token: string) => void
+  onSessionExpired?: () => void
+} | null) {
+  onTokenUpdateCallback = callbacks?.onTokenUpdate ?? null
+  onSessionExpiredCallback = callbacks?.onSessionExpired ?? null
+}
+
+/**
+ * Performs a single-flight refresh token rotation shared across all API calls,
+ * background timers, and foreground app resumes.
+ */
+export async function refreshMobileAccessToken(): Promise<string | null> {
+  if (activeRefreshPromise) return activeRefreshPromise
+  activeRefreshPromise = (async () => {
+    try {
+      const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY)
+      if (!refreshToken) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+        onSessionExpiredCallback?.()
+        return null
+      }
+
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 15000)
+      let res: Response
+      try {
+        res = await fetch(`${API_URL}/auth/refresh`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `refresh_token=${refreshToken}`,
+            'X-Refresh-Token': refreshToken,
+          },
+          body: JSON.stringify({ refreshToken }),
+        })
+      } finally {
+        clearTimeout(timeoutId)
+      }
+
+      if (!res.ok || res.status === 204) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        onSessionExpiredCallback?.()
+        return null
+      }
+
+      const data = await res.json().catch(() => null) as { accessToken?: string; refreshToken?: string } | null
+      if (!data?.accessToken) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        onSessionExpiredCallback?.()
+        return null
+      }
+
+      await SecureStore.setItemAsync(TOKEN_KEY, data.accessToken)
+      if (data.refreshToken) {
+        await SecureStore.setItemAsync(REFRESH_KEY, data.refreshToken)
+      }
+      onTokenUpdateCallback?.(data.accessToken)
+      return data.accessToken
+    } catch {
+      return null
+    } finally {
+      activeRefreshPromise = null
+    }
+  })()
+  return activeRefreshPromise
+}
+
+function getHeaderValue(headers: RequestInit['headers'], name: string): string | undefined {
+  if (!headers) return undefined
+  const lower = name.toLowerCase()
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    return headers.get(name) ?? undefined
+  }
+  if (Array.isArray(headers)) {
+    const found = headers.find(([k]) => k.toLowerCase() === lower)
+    return found?.[1]
+  }
+  const record = headers as Record<string, string>
+  const entry = Object.entries(record).find(([k]) => k.toLowerCase() === lower)
+  return entry?.[1]
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+  isRetry = false,
+): Promise<T> {
   const { timeoutMs = 15000, ...fetchInit } = init
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
@@ -23,8 +122,22 @@ async function request<T>(path: string, init: RequestInit & { timeoutMs?: number
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as { message?: string | string[] }
-      const msg = Array.isArray(body.message) ? body.message.join('\n') : body.message
-      throw new ApiError(res.status, msg ?? res.statusText)
+      const msg = normalizeApiErrorMessage(res.status, body.message, res.statusText)
+      const authHeader = getHeaderValue(fetchInit.headers, 'Authorization')
+      const hasBearer = Boolean(authHeader?.startsWith('Bearer '))
+
+      if (!isRetry && shouldAttemptTokenRefresh(res.status, path, hasBearer, msg)) {
+        const newToken = await refreshMobileAccessToken()
+        if (newToken) {
+          const nextHeaders = {
+            ...(fetchInit.headers as Record<string, string> | undefined),
+            Authorization: `Bearer ${newToken}`,
+          }
+          return request<T>(path, { ...init, headers: nextHeaders }, true)
+        }
+      }
+
+      throw new ApiError(res.status, msg)
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>

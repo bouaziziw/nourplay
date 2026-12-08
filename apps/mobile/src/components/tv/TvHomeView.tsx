@@ -3,11 +3,10 @@ import {
   View,
   Text,
   FlatList,
-  ScrollView,
   StyleSheet,
   ActivityIndicator,
   BackHandler,
-  Platform,
+  findNodeHandle,
 } from 'react-native'
 import type {
   InProgressItem,
@@ -22,7 +21,7 @@ import { TV_THEME, useTvLayoutMetrics } from '../../utils/tv'
 import { computeTvGridCardWidth } from '../../utils/tvLayout'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage, prefetchImages } from '../OptimizedImage'
-import { TvSidebar, type TvTabKey } from './TvSidebar'
+import { TvSidebar, type TvSidebarHandle, type TvTabKey } from './TvSidebar'
 import { TvHeroBanner } from './TvHeroBanner'
 import { TvInfoModal } from './TvInfoModal'
 import { TvContentRow, type TvRowItem } from './TvContentRow'
@@ -40,6 +39,14 @@ function formatDuration(sec?: number | null): string | undefined {
   return m > 0 ? `${m} min` : `${sec}s`
 }
 
+function focusNativeView(node: View | null | undefined): void {
+  try {
+    ;(node as unknown as { focus?: () => void } | null)?.focus?.()
+  } catch {
+    // Ignore if unmounted
+  }
+}
+
 interface HomeRowSection {
   key: string
   title: string
@@ -55,6 +62,7 @@ interface GridCardItem {
   badgeText?: string
   fallbackColor: string
   fallbackEmoji: string
+  accentColor: string
   onPress: () => void
 }
 
@@ -100,17 +108,50 @@ export function TvHomeView({
   const metrics = useTvLayoutMetrics()
   const homeListRef = useRef<FlatList<HomeRowSection> | null>(null)
   const gridListRef = useRef<FlatList<GridCardItem> | null>(null)
+  const sidebarRef = useRef<TvSidebarHandle | null>(null)
+  const contentEntryRef = useRef<View | null>(null)
+  const inMenuRef = useRef(false)
+  const pendingFocusContentRef = useRef(false)
 
   const [activeTab, setActiveTab] = useState<TvTabKey>('home')
   const [infoVisible, setInfoVisible] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [selectedLang, setSelectedLang] = useState<string>('all')
+  const [menuNodeHandle, setMenuNodeHandle] = useState<number | undefined>(undefined)
+  const [contentNodeHandle, setContentNodeHandle] = useState<number | undefined>(undefined)
+  const [rowHandles, setRowHandles] = useState<Record<number, number | undefined>>({})
 
-  // Handle remote Back: close info modal or return to Home tab
+  const syncMenuHandle = useCallback(() => {
+    const handle = sidebarRef.current?.getActiveTabNodeHandle()
+    setMenuNodeHandle((prev) => (prev === handle ? prev : handle))
+  }, [])
+
+  const setContentEntryNode = useCallback((node: View | null) => {
+    contentEntryRef.current = node
+    const handle = node ? findNodeHandle(node) : null
+    const next = typeof handle === 'number' ? handle : undefined
+    setContentNodeHandle((prev) => (prev === next ? prev : next))
+    if (node && pendingFocusContentRef.current) {
+      pendingFocusContentRef.current = false
+      requestAnimationFrame(() => focusNativeView(node))
+    }
+  }, [])
+
+  useEffect(() => {
+    const id = requestAnimationFrame(syncMenuHandle)
+    return () => cancelAnimationFrame(id)
+  }, [activeTab, loading, syncMenuHandle])
+
+  // Remote Back: 1) Close modal, 2) If in content -> jump to left menu, 3) If in menu sub-tab -> Home, 4) Exit
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (infoVisible) {
         setInfoVisible(false)
+        return true
+      }
+      if (!inMenuRef.current) {
+        inMenuRef.current = true
+        sidebarRef.current?.focusActiveTab()
         return true
       }
       if (activeTab !== 'home') {
@@ -229,6 +270,7 @@ export function TvHomeView({
         subtitle: `Reprendre à ${Math.floor(item.positionSec / 60)}m`,
         thumbnailUrl: item.video.thumbnailUrl,
         badgeText: formatDuration(item.video.durationSec),
+        accentColor: TV_THEME.gold,
         progressPct: pct,
       }
     })
@@ -242,6 +284,7 @@ export function TvHomeView({
       subtitle: v.playlistName || (v.language ? v.language.toUpperCase() : 'Vidéo validée'),
       thumbnailUrl: v.thumbnailUrl,
       badgeText: formatDuration(v.durationSec),
+      accentColor: '#34D399',
     }))
   }, [approvedVideos])
 
@@ -259,6 +302,7 @@ export function TvHomeView({
         badgeText: `${count} vidéo${count !== 1 ? 's' : ''}`,
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
         fallbackEmoji: theme.emoji,
+        accentColor: theme.accentColor,
       }
     })
   }, [])
@@ -275,6 +319,7 @@ export function TvHomeView({
       subtitle: 'Favori',
       thumbnailUrl: fav.video.thumbnailUrl,
       badgeText: formatDuration(fav.video.durationSec),
+      accentColor: '#FB7185',
     }))
   }, [favorites])
 
@@ -334,9 +379,39 @@ export function TvHomeView({
   )
 
   const handleSelectTab = useCallback((tab: TvTabKey) => {
+    pendingFocusContentRef.current = true
+    setRowHandles({})
     setActiveTab(tab)
     homeListRef.current?.scrollToOffset({ offset: 0, animated: false })
     gridListRef.current?.scrollToOffset({ offset: 0, animated: false })
+    requestAnimationFrame(() => {
+      if (pendingFocusContentRef.current && contentEntryRef.current) {
+        pendingFocusContentRef.current = false
+        focusNativeView(contentEntryRef.current)
+      }
+    })
+  }, [])
+
+  const handleMenuFocusChange = useCallback((inMenu: boolean) => {
+    inMenuRef.current = inMenu
+  }, [])
+
+  const handleFocusBanner = useCallback(() => {
+    inMenuRef.current = false
+    homeListRef.current?.scrollToOffset({ offset: 0, animated: true })
+  }, [])
+
+  const handleRegisterRowHandle = useCallback((rowIndex: number, handle: number | undefined) => {
+    setRowHandles((prev) => (prev[rowIndex] === handle ? prev : { ...prev, [rowIndex]: handle }))
+  }, [])
+
+  const handleFocusRow = useCallback((rowIndex: number) => {
+    inMenuRef.current = false
+    try {
+      homeListRef.current?.scrollToIndex({ index: rowIndex, animated: true, viewPosition: 0.14 })
+    } catch {
+      // Ignore before layout
+    }
   }, [])
 
   // Filtered grids for Playlists / Videos tabs
@@ -369,6 +444,7 @@ export function TvHomeView({
           badgeText: `${count} vidéo${count !== 1 ? 's' : ''}`,
           fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
           fallbackEmoji: theme.emoji,
+          accentColor: theme.accentColor,
           onPress: () => onOpenPlaylist(pl.id, pl.name),
         }
       })
@@ -383,6 +459,7 @@ export function TvHomeView({
         badgeText: formatDuration(v.durationSec),
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
         fallbackEmoji: '🎥',
+        accentColor: '#34D399',
         onPress: () => onPlayVideo(v.id, v.playlistId, v),
       }))
     }
@@ -396,6 +473,7 @@ export function TvHomeView({
         badgeText: formatDuration(fav.video.durationSec),
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
         fallbackEmoji: '❤️',
+        accentColor: '#FB7185',
         onPress: () => onPlayVideo(fav.video.id, videoMap.get(fav.video.id)?.playlistId, fav.video),
       }))
     }
@@ -409,51 +487,72 @@ export function TvHomeView({
         badgeText: h.completed ? '✓ Terminé' : 'Revoir',
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
         fallbackEmoji: '📺',
+        accentColor: TV_THEME.gold,
         onPress: () => onPlayVideo(h.video.id, mapped?.playlistId, mapped),
       }
     })
   }, [activeTab, filteredPlaylists, filteredVideos, favorites, history, onOpenPlaylist, onPlayVideo, videoMap])
 
+  const cols = metrics.gridColumns
+
   const renderGridCard = useCallback(
-    ({ item, index }: { item: GridCardItem; index: number }) => (
-      <TvFocusable
-        onPress={item.onPress}
-        hasTVPreferredFocus={index === 0 && (activeTab === 'favorites' || activeTab === 'history')}
-        focusScale={1.05}
-        focusColor={TV_THEME.focusBorder}
-        style={[styles.gridCard, { width: gridCardWidth }]}
-      >
-        <View style={[styles.gridThumb, { backgroundColor: item.fallbackColor }]}>
-          {item.thumbnailUrl ? (
-            <OptimizedImage uri={item.thumbnailUrl} style={StyleSheet.absoluteFill} recyclingKey={item.id} />
-          ) : (
-            <Text style={{ fontSize: 36 }}>{item.fallbackEmoji}</Text>
-          )}
-          {item.badgeText ? (
-            <View style={styles.gridBadge}>
-              <Text style={styles.gridBadgeText}>{item.badgeText}</Text>
+    ({ item, index }: { item: GridCardItem; index: number }) => {
+      const isLeftCol = index % cols === 0
+      const isFirstEntry = index === 0 && (activeTab === 'favorites' || activeTab === 'history')
+      return (
+        <TvFocusable
+          ref={isFirstEntry ? setContentEntryNode : undefined}
+          onPress={item.onPress}
+          onFocus={() => {
+            inMenuRef.current = false
+            const rowIdx = Math.floor(index / cols)
+            try {
+              gridListRef.current?.scrollToIndex({ index: rowIdx, animated: true, viewPosition: 0.2 })
+            } catch {
+              // Ignore before layout
+            }
+          }}
+          nextFocusLeft={isLeftCol ? menuNodeHandle : undefined}
+          hasTVPreferredFocus={isFirstEntry}
+          focusScale={1.05}
+          focusColor={TV_THEME.focusBorder}
+          style={[styles.gridCard, { width: gridCardWidth }]}
+        >
+          <View style={[styles.gridThumb, { backgroundColor: item.fallbackColor }]}>
+            {item.thumbnailUrl ? (
+              <OptimizedImage uri={item.thumbnailUrl} variant="card" style={StyleSheet.absoluteFill} recyclingKey={item.id} />
+            ) : (
+              <Text style={{ fontSize: 36 }}>{item.fallbackEmoji}</Text>
+            )}
+            <View style={styles.gridPlayPill} pointerEvents="none">
+              <Text style={styles.gridPlayIcon}>▶</Text>
             </View>
-          ) : null}
-        </View>
-        <View style={styles.gridMeta}>
-          <Text style={[styles.gridTitle, { fontSize: metrics.cardTitleSize }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          {item.subtitle ? (
-            <Text style={styles.gridSub} numberOfLines={1}>
-              {item.subtitle}
+            {item.badgeText ? (
+              <View style={styles.gridBadge}>
+                <Text style={styles.gridBadgeText}>{item.badgeText}</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.gridMeta}>
+            <View style={[styles.gridAccentBar, { backgroundColor: item.accentColor }]} />
+            <Text style={[styles.gridTitle, { fontSize: metrics.cardTitleSize }]} numberOfLines={2}>
+              {item.title}
             </Text>
-          ) : null}
-        </View>
-      </TvFocusable>
-    ),
-    [activeTab, gridCardWidth, metrics.cardTitleSize],
+            {item.subtitle ? (
+              <Text style={styles.gridSub} numberOfLines={1}>
+                {item.subtitle}
+              </Text>
+            ) : null}
+          </View>
+        </TvFocusable>
+      )
+    },
+    [activeTab, cols, gridCardWidth, menuNodeHandle, metrics.cardTitleSize, setContentEntryNode],
   )
 
   const renderGridTab = () => {
     const padX = metrics.overscanX
     const padY = metrics.overscanY
-    const cols = metrics.gridColumns
     const langs = [
       { id: 'all', label: '🌐 Toutes' },
       { id: 'fr', label: '🇫🇷 Français' },
@@ -486,11 +585,14 @@ export function TvHomeView({
         </Text>
 
         {activeTab === 'playlists' ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          <View style={styles.chipsWrap}>
             <TvFocusable
+              ref={setContentEntryNode}
               onPress={() => setSelectedCategory('all')}
+              onFocus={() => { inMenuRef.current = false }}
+              nextFocusLeft={menuNodeHandle}
               hasTVPreferredFocus
-              focusColor={TV_THEME.focusAccent}
+              focusColor={TV_THEME.focusBorder}
               style={[styles.chip, selectedCategory === 'all' && styles.chipActive]}
             >
               <Text style={[styles.chipText, selectedCategory === 'all' && styles.chipTextActive]}>
@@ -501,7 +603,8 @@ export function TvHomeView({
               <TvFocusable
                 key={cat.id}
                 onPress={() => setSelectedCategory(cat.id)}
-                focusColor={TV_THEME.focusAccent}
+                onFocus={() => { inMenuRef.current = false }}
+                focusColor={TV_THEME.focusBorder}
                 style={[styles.chip, selectedCategory === cat.id && styles.chipActive]}
               >
                 <Text style={[styles.chipText, selectedCategory === cat.id && styles.chipTextActive]}>
@@ -509,15 +612,18 @@ export function TvHomeView({
                 </Text>
               </TvFocusable>
             ))}
-          </ScrollView>
+          </View>
         ) : activeTab === 'videos' ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          <View style={styles.chipsWrap}>
             {langs.map((l, i) => (
               <TvFocusable
                 key={l.id}
+                ref={i === 0 ? setContentEntryNode : undefined}
                 onPress={() => setSelectedLang(l.id)}
+                onFocus={() => { inMenuRef.current = false }}
+                nextFocusLeft={i === 0 ? menuNodeHandle : undefined}
                 hasTVPreferredFocus={i === 0}
-                focusColor={TV_THEME.focusAccent}
+                focusColor={TV_THEME.focusBorder}
                 style={[styles.chip, selectedLang === l.id && styles.chipActive]}
               >
                 <Text style={[styles.chipText, selectedLang === l.id && styles.chipTextActive]}>
@@ -525,7 +631,7 @@ export function TvHomeView({
                 </Text>
               </TvFocusable>
             ))}
-          </ScrollView>
+          </View>
         ) : null}
       </View>
     )
@@ -543,9 +649,12 @@ export function TvHomeView({
             <Text style={styles.emptyText}>{emptyMessage}</Text>
             {(activeTab === 'favorites' || activeTab === 'history') ? (
               <TvFocusable
+                ref={setContentEntryNode}
                 style={styles.ctaBackBtn}
                 focusColor={TV_THEME.gold}
+                nextFocusLeft={menuNodeHandle}
                 hasTVPreferredFocus
+                onFocus={() => { inMenuRef.current = false }}
                 onPress={() => handleSelectTab('home')}
               >
                 <Text style={styles.ctaBackBtnText}>Découvrir l&apos;accueil</Text>
@@ -566,7 +675,8 @@ export function TvHomeView({
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
+        onScrollToIndexFailed={() => {}}
         renderItem={renderGridCard}
       />
     )
@@ -575,21 +685,28 @@ export function TvHomeView({
   const renderHomeSection = useCallback(
     ({ item, index }: { item: HomeRowSection; index: number }) => (
       <TvContentRow
+        rowIndex={index}
         title={item.title}
         emoji={item.emoji}
         items={item.items}
         metrics={metrics}
+        menuFocusHandle={menuNodeHandle}
+        nextFocusUpHandle={index === 0 ? contentNodeHandle : rowHandles[index - 1]}
+        nextFocusDownHandle={rowHandles[index + 1]}
+        onRegisterRowHandle={handleRegisterRowHandle}
         onPressItem={handleRowItemPress}
-        onFocusRow={() => {
-          try {
-            homeListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.12 })
-          } catch {
-            // Ignore before layout
-          }
-        }}
+        onFocusRow={handleFocusRow}
       />
     ),
-    [metrics, handleRowItemPress],
+    [
+      metrics,
+      menuNodeHandle,
+      contentNodeHandle,
+      rowHandles,
+      handleRegisterRowHandle,
+      handleRowItemPress,
+      handleFocusRow,
+    ],
   )
 
   const homeHeader = useMemo(() => {
@@ -603,6 +720,17 @@ export function TvHomeView({
           <Text style={[styles.emptyHomeSub, { fontSize: metrics.heroBodySize }]}>
             Un parent peut ajouter et valider des vidéos depuis le Mode Parent 🔒 dans le menu à gauche.
           </Text>
+          <TvFocusable
+            ref={setContentEntryNode}
+            style={styles.emptyParentCta}
+            focusColor={TV_THEME.gold}
+            nextFocusLeft={menuNodeHandle}
+            hasTVPreferredFocus
+            onFocus={() => { inMenuRef.current = false }}
+            onPress={onOpenParent}
+          >
+            <Text style={styles.emptyParentCtaText}>🔒 Ouvrir le Mode Parent</Text>
+          </TvFocusable>
         </View>
       )
     }
@@ -615,12 +743,17 @@ export function TvHomeView({
           description={featuredDesc}
           badgeLabel={featuredTheme.channelLabel}
           badgeEmoji={featuredTheme.emoji}
+          accentColor={featuredTheme.accentColor}
           backdropUri={featuredFirstVideo?.thumbnailUrl}
           metaItems={featuredMeta}
           metrics={metrics}
           onPlay={handlePlayFeatured}
           onMoreInfo={() => setInfoVisible(true)}
+          onFocusBanner={handleFocusBanner}
           hasPreferredFocus
+          playButtonRef={setContentEntryNode}
+          nextFocusLeftHandle={menuNodeHandle}
+          nextFocusDownHandle={rowHandles[0]}
         />
       </View>
     )
@@ -633,16 +766,24 @@ export function TvHomeView({
     featuredMeta,
     metrics,
     handlePlayFeatured,
+    handleFocusBanner,
+    setContentEntryNode,
+    menuNodeHandle,
+    rowHandles,
+    onOpenParent,
   ])
 
   return (
     <View style={styles.root}>
-      {/* Left Streaming Navigation Rail (fixed spacer + overlay expansion) */}
+      {/* Left Persistent Streaming Navigation Rail (icons + labels, non-overlapping) */}
       <TvSidebar
+        ref={sidebarRef}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onOpenProfiles={onOpenProfiles}
         onOpenParent={onOpenParent}
+        onMenuFocusChange={handleMenuFocusChange}
+        contentFocusHandle={contentNodeHandle}
         metrics={metrics}
         session={session}
         onTimerExpire={onTimerExpire}
@@ -659,8 +800,11 @@ export function TvHomeView({
           <View style={styles.center}>
             <Text style={styles.errorText}>{loadError}</Text>
             <TvFocusable
+              ref={setContentEntryNode}
               style={styles.retryBtn}
               focusColor={TV_THEME.gold}
+              nextFocusLeft={menuNodeHandle}
+              onFocus={() => { inMenuRef.current = false }}
               onPress={onRetry}
               hasTVPreferredFocus
             >
@@ -680,7 +824,7 @@ export function TvHomeView({
             initialNumToRender={3}
             maxToRenderPerBatch={3}
             windowSize={5}
-            removeClippedSubviews={Platform.OS === 'android'}
+            removeClippedSubviews={false}
             onScrollToIndexFailed={() => {}}
             renderItem={renderHomeSection}
           />
@@ -753,7 +897,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: TV_THEME.borderStrong,
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
   emptyHomeEmoji: {
     fontSize: 52,
@@ -768,14 +912,27 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 580,
   },
+  emptyParentCta: {
+    marginTop: 8,
+    backgroundColor: TV_THEME.gold,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  emptyParentCtaText: {
+    color: TV_THEME.primaryText,
+    fontSize: 16,
+    fontWeight: '900',
+  },
   tabHeading: {
     color: TV_THEME.textPrimary,
     fontWeight: '900',
-    marginBottom: 18,
+    marginBottom: 16,
   },
-  chipsRow: {
-    gap: 12,
-    paddingVertical: 6,
+  chipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: 22,
   },
   chip: {
@@ -783,16 +940,16 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: TV_THEME.border,
     borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   chipActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.24)',
+    backgroundColor: 'rgba(56, 189, 248, 0.25)',
     borderColor: TV_THEME.accent,
   },
   chipText: {
     color: TV_THEME.textSecondary,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
   chipTextActive: {
@@ -814,14 +971,34 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
+  gridPlayPill: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(9, 13, 22, 0.85)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridPlayIcon: {
+    color: '#ffffff',
+    fontSize: 12,
+    marginLeft: 2,
+  },
   gridBadge: {
     position: 'absolute',
     top: 8,
     right: 8,
     backgroundColor: 'rgba(9, 13, 22, 0.86)',
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   gridBadgeText: {
     color: TV_THEME.textPrimary,
@@ -830,16 +1007,26 @@ const styles = StyleSheet.create({
   },
   gridMeta: {
     padding: 13,
-    minHeight: 68,
+    minHeight: 70,
     justifyContent: 'center',
+    position: 'relative',
+  },
+  gridAccentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 13,
+    width: 28,
+    height: 3,
+    borderRadius: 2,
   },
   gridTitle: {
     color: TV_THEME.textPrimary,
     fontWeight: '800',
+    marginTop: 2,
   },
   gridSub: {
-    color: TV_THEME.textMuted,
-    fontSize: 13,
+    color: TV_THEME.textSecondary,
+    fontSize: 12,
     fontWeight: '600',
     marginTop: 4,
   },

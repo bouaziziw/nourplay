@@ -9,9 +9,9 @@ export const TV_THEME = {
   bgElevated: '#101726',
   surface: '#162033',
   surfaceMuted: '#1E293B',
-  sidebarBg: 'rgba(10, 15, 26, 0.96)',
-  border: 'rgba(255, 255, 255, 0.12)',
-  borderStrong: 'rgba(255, 255, 255, 0.22)',
+  sidebarBg: '#0B1120',
+  border: 'rgba(255, 255, 255, 0.14)',
+  borderStrong: 'rgba(255, 255, 255, 0.26)',
   focusBorder: '#FFFFFF',
   focusAccent: '#38BDF8',
   accent: '#38BDF8',
@@ -35,6 +35,7 @@ export interface TvLayoutMetrics {
   scale: number
   overscanX: number
   overscanY: number
+  sidebarWidth: number
   sidebarCollapsedWidth: number
   sidebarExpandedWidth: number
   cardWidth: number
@@ -63,18 +64,20 @@ export function computeTvLayoutMetrics(width: number, height: number): TvLayoutM
   }
 
   // Baseline 960dp (standard Android TV 1080p at density 2x) -> scale 1.0
-  // 1920dp -> ~1.35, 3840dp -> ~1.9
+  // 1920dp -> 2.0, 3840dp -> 2.0
   const rawScale = safeW / 960
   const scale = Number(Math.min(Math.max(rawScale, 1), 2.0).toFixed(2))
 
-  const overscanX = Math.round(Math.max(44, safeW * 0.042))
+  const overscanX = Math.round(Math.max(40, safeW * 0.042))
   const overscanY = Math.round(Math.max(24, safeH * 0.042))
 
-  const sidebarCollapsedWidth = Math.round(74 * Math.min(scale, 1.5))
-  const sidebarExpandedWidth = Math.round(212 * Math.min(scale, 1.5))
+  // Persistent non-overlapping sidebar width (shows icons + labels clearly)
+  const sidebarWidth = Math.round(168 * Math.min(scale, 1.6))
+  const sidebarCollapsedWidth = sidebarWidth
+  const sidebarExpandedWidth = Math.round(sidebarWidth * 1.15)
 
   const cardWidth = Math.round(236 * Math.min(scale, 1.65))
-  const cardGap = Math.round(18 * Math.min(scale, 1.5))
+  const cardGap = Math.round(16 * Math.min(scale, 1.5))
   const heroHeight = Math.round(Math.min(Math.max(safeH * 0.56, 310), 740))
 
   const heroTitleSize = Math.round(32 * Math.min(scale, 1.55))
@@ -91,6 +94,7 @@ export function computeTvLayoutMetrics(width: number, height: number): TvLayoutM
     scale,
     overscanX,
     overscanY,
+    sidebarWidth,
     sidebarCollapsedWidth,
     sidebarExpandedWidth,
     cardWidth,
@@ -112,7 +116,7 @@ export function computeTvGridCardWidth(
   metrics: TvLayoutMetrics,
   options?: { withSidebar?: boolean },
 ): number {
-  const sidebarW = options?.withSidebar ? metrics.sidebarCollapsedWidth : 0
+  const sidebarW = options?.withSidebar ? metrics.sidebarWidth : 0
   const availableW = Math.max(320, metrics.width - sidebarW - metrics.overscanX * 2)
   const totalGaps = metrics.cardGap * (metrics.gridColumns - 1)
   return Math.floor((availableW - totalGaps) / metrics.gridColumns)

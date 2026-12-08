@@ -1,13 +1,16 @@
 import React, { useCallback, useContext, useEffect, useState } from 'react'
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView,
-  StyleSheet, Switch, Text, TextInput, TouchableOpacity, View,
+  StyleSheet, Switch, Text, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
 import { api, VideoFavorite, WatchHistoryItem } from '../../api'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TvTextInput } from '../../components/TvTextInput'
+import { TV_THEME } from '../../utils/tv'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 
@@ -339,13 +342,14 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
             <Text style={styles.sectionTitle}>Informations du profil</Text>
 
             <Text style={styles.label}>Prénom / Nom affiché</Text>
-            <TextInput
+            <TvTextInput
               style={styles.input}
               value={displayName}
               onChangeText={setDisplayName}
               maxLength={30}
               placeholder="Ex : Lila"
               placeholderTextColor="#9ca3af"
+              focusColor={TV_THEME.brandBlue}
             />
 
             <Text style={styles.label}>Tranche d&apos;âge</Text>
@@ -353,14 +357,15 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
               {AGE_GROUPS.map(g => {
                 const active = ageGroup === g.value
                 return (
-                  <TouchableOpacity
+                  <TvFocusable
                     key={g.value}
+                    focusColor={TV_THEME.brandBlue}
                     style={[styles.ageChip, active && styles.ageChipActive]}
                     onPress={() => setAgeGroup(g.value)}
                     activeOpacity={0.8}
                   >
                     <Text style={[styles.ageChipText, active && styles.ageChipTextActive]}>{g.label}</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 )
               })}
             </View>
@@ -370,7 +375,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                 <View style={styles.rowTwo}>
                   <View style={styles.halfCol}>
                     <Text style={styles.label}>Code PIN</Text>
-                    <TextInput
+                    <TvTextInput
                       style={styles.input}
                       value={pin}
                       onChangeText={t => setPin(t.replace(/\D/g, ''))}
@@ -379,11 +384,12 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       maxLength={6}
                       placeholder="4–6 chiffres"
                       placeholderTextColor="#9ca3af"
+                      focusColor={TV_THEME.brandBlue}
                     />
                   </View>
                   <View style={styles.halfCol}>
                     <Text style={styles.label}>Confirmer PIN</Text>
-                    <TextInput
+                    <TvTextInput
                       style={styles.input}
                       value={pinConfirm}
                       onChangeText={t => setPinConfirm(t.replace(/\D/g, ''))}
@@ -392,6 +398,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       maxLength={6}
                       placeholder="Répéter"
                       placeholderTextColor="#9ca3af"
+                      focusColor={TV_THEME.brandBlue}
                     />
                   </View>
                 </View>
@@ -415,7 +422,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
               <View style={styles.rowTwo}>
                 <View style={styles.halfCol}>
                   <Text style={styles.label}>Max / jour (min)</Text>
-                  <TextInput
+                  <TvTextInput
                     style={styles.input}
                     value={dailyLimitMin}
                     onChangeText={t => setDailyLimitMin(t.replace(/\D/g, ''))}
@@ -423,11 +430,12 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     maxLength={3}
                     placeholder="Ex : 60"
                     placeholderTextColor="#9ca3af"
+                    focusColor={TV_THEME.brandBlue}
                   />
                 </View>
                 <View style={styles.halfCol}>
                   <Text style={styles.label}>Max / session (min)</Text>
-                  <TextInput
+                  <TvTextInput
                     style={styles.input}
                     value={sessionLimitMin}
                     onChangeText={t => setSessionLimitMin(t.replace(/\D/g, ''))}
@@ -435,6 +443,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     maxLength={3}
                     placeholder="Ex : 30"
                     placeholderTextColor="#9ca3af"
+                    focusColor={TV_THEME.brandBlue}
                   />
                 </View>
               </View>
@@ -456,24 +465,26 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
             <View style={styles.rowTwo}>
               <View style={styles.halfCol}>
                 <Text style={styles.label}>Coucher début (HH:MM)</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={bedtimeStart}
                   onChangeText={setBedtimeStart}
                   maxLength={5}
                   placeholder="20:30"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
               </View>
               <View style={styles.halfCol}>
                 <Text style={styles.label}>Coucher fin (HH:MM)</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={bedtimeEnd}
                   onChangeText={setBedtimeEnd}
                   maxLength={5}
                   placeholder="07:00"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
               </View>
             </View>
@@ -481,7 +492,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
             <View style={styles.rowTwo}>
               <View style={styles.halfCol}>
                 <Text style={styles.label}>Pause toutes les (min)</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={breakIntervalMin}
                   onChangeText={t => setBreakIntervalMin(t.replace(/\D/g, ''))}
@@ -489,11 +500,12 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   maxLength={3}
                   placeholder="Ex : 30"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
               </View>
               <View style={styles.halfCol}>
                 <Text style={styles.label}>Durée pause (min)</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={breakDurationMin}
                   onChangeText={t => setBreakDurationMin(t.replace(/\D/g, ''))}
@@ -501,12 +513,14 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   maxLength={2}
                   placeholder="Ex : 5"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
               </View>
             </View>
 
-            <TouchableOpacity
+            <TvFocusable
               style={[styles.primaryBtn, saving && styles.disabledBtn]}
+              focusColor={TV_THEME.gold}
               onPress={handleSave}
               disabled={saving}
               activeOpacity={0.85}
@@ -514,7 +528,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
               {saving
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={styles.primaryBtnText}>{isEditing ? 'Enregistrer les modifications' : 'Créer le profil'}</Text>}
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
 
           {isEditing && (
@@ -526,12 +540,13 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     ? 'Le visionnage est actuellement bloqué pour cet enfant.'
                     : 'Le visionnage est autorisé selon les limites configurées.'}
                 </Text>
-                <TouchableOpacity
+                <TvFocusable
                   style={[
                     styles.blockBtn,
                     isViewingBlocked ? styles.unblockBtn : styles.blockBtnWarn,
                     blockingLoading && styles.disabledBtn,
                   ]}
+                  focusColor={TV_THEME.brandBlue}
                   onPress={handleToggleViewingBlock}
                   disabled={blockingLoading}
                   activeOpacity={0.85}
@@ -543,10 +558,11 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       {isViewingBlocked ? '▶ Réactiver le visionnage' : '⏸️ Bloquer le visionnage'}
                     </Text>
                   )}
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.secondaryBtn, { marginTop: 10 }, reactivating && styles.disabledBtn]}
+                  focusColor={TV_THEME.brandBlue}
                   onPress={handleReactivate}
                   disabled={reactivating}
                   activeOpacity={0.85}
@@ -554,10 +570,11 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   {reactivating
                     ? <ActivityIndicator color="#0369a1" />
                     : <Text style={styles.secondaryBtnText}>🔄 Réinitialiser le temps du jour</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.secondaryBtn, { marginTop: 10, borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
+                  focusColor={TV_THEME.danger}
                   onPress={() => {
                     if (!auth?.token || !profileId) return
                     void api.users.remoteStopSession(auth.token, profileId)
@@ -570,7 +587,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   activeOpacity={0.85}
                 >
                   <Text style={[styles.secondaryBtnText, { color: '#dc2626' }]}>⏹ Arrêt immédiat à distance</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
 
               <View style={styles.card}>
@@ -581,25 +598,28 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     { value: 'CHANNEL_WHITELIST', label: 'Chaîne autorisée' },
                     { value: 'CHANNEL_BLACKLIST', label: 'Chaîne bloquée' },
                   ].map(opt => (
-                    <TouchableOpacity
+                    <TvFocusable
                       key={opt.value}
+                      focusColor={TV_THEME.brandBlue}
                       style={[styles.ageChip, newBlockType === opt.value && styles.ageChipActive]}
                       onPress={() => setNewBlockType(opt.value)}
                     >
                       <Text style={[styles.ageChipText, newBlockType === opt.value && styles.ageChipTextActive]}>{opt.label}</Text>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   ))}
                 </View>
                 <View style={styles.rowTwo}>
-                  <TextInput
+                  <TvTextInput
                     style={[styles.input, { flex: 1, marginBottom: 0 }]}
                     value={newBlockValue}
                     onChangeText={setNewBlockValue}
                     placeholder="Mot-clé ou slug (ex: youtube)"
                     placeholderTextColor="#9ca3af"
+                    focusColor={TV_THEME.brandBlue}
                   />
-                  <TouchableOpacity
+                  <TvFocusable
                     style={[styles.primaryBtn, { marginTop: 0, paddingHorizontal: 16 }]}
+                    focusColor={TV_THEME.gold}
                     onPress={() => {
                       if (!auth?.token || !profileId || !newBlockValue.trim()) return
                       void api.users.createBlock(auth.token, { profileId, type: newBlockType, value: newBlockValue.trim() })
@@ -611,12 +631,13 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                     }}
                   >
                     <Text style={styles.primaryBtnText}>Ajouter</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 </View>
                 {blocks.map(b => (
                   <View key={b.id} style={styles.activityRow}>
                     <Text style={styles.activityTitle}>{b.type}: {b.value}</Text>
-                    <TouchableOpacity
+                    <TvFocusable
+                      focusColor={TV_THEME.danger}
                       onPress={() => {
                         if (!auth?.token) return
                         void api.users.deleteBlock(auth.token, b.id)
@@ -624,7 +645,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       }}
                     >
                       <Text style={styles.clearLink}>Supprimer</Text>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   </View>
                 ))}
               </View>
@@ -633,9 +654,9 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                 <View style={styles.historyHeader}>
                   <Text style={styles.sectionTitle}>Activité &amp; Favoris</Text>
                   {history.length > 0 && (
-                    <TouchableOpacity onPress={handleClearHistory} disabled={clearingHistory}>
+                    <TvFocusable focusColor={TV_THEME.danger} onPress={handleClearHistory} disabled={clearingHistory}>
                       <Text style={styles.clearLink}>{clearingHistory ? '…' : 'Effacer historique'}</Text>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   )}
                 </View>
                 <Text style={styles.activityStat}>
@@ -667,7 +688,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>PIN actuel</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={currentPin}
                   onChangeText={t => setCurrentPin(t.replace(/\D/g, ''))}
@@ -676,12 +697,13 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   maxLength={6}
                   placeholder="••••"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
 
                 <View style={styles.rowTwo}>
                   <View style={styles.halfCol}>
                     <Text style={styles.label}>Nouveau PIN</Text>
-                    <TextInput
+                    <TvTextInput
                       style={styles.input}
                       value={newPin}
                       onChangeText={t => setNewPin(t.replace(/\D/g, ''))}
@@ -690,11 +712,12 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       maxLength={6}
                       placeholder="4–6 chiffres"
                       placeholderTextColor="#9ca3af"
+                      focusColor={TV_THEME.brandBlue}
                     />
                   </View>
                   <View style={styles.halfCol}>
                     <Text style={styles.label}>Confirmer</Text>
-                    <TextInput
+                    <TvTextInput
                       style={styles.input}
                       value={confirmNewPin}
                       onChangeText={t => setConfirmNewPin(t.replace(/\D/g, ''))}
@@ -703,12 +726,14 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                       maxLength={6}
                       placeholder="Répéter"
                       placeholderTextColor="#9ca3af"
+                      focusColor={TV_THEME.brandBlue}
                     />
                   </View>
                 </View>
 
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.secondaryBtn, pinSaving && styles.disabledBtn]}
+                  focusColor={TV_THEME.brandBlue}
                   onPress={handleChangePin}
                   disabled={pinSaving}
                   activeOpacity={0.85}
@@ -716,7 +741,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   {pinSaving
                     ? <ActivityIndicator color="#0369a1" />
                     : <Text style={styles.secondaryBtnText}>Mettre à jour le PIN</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
 
               <View style={styles.dangerCard}>
@@ -724,8 +749,9 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                 <Text style={styles.dangerDesc}>
                   Supprimer ce profil effacera son accès depuis l&apos;espace enfant.
                 </Text>
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.deleteBtn, deleting && styles.disabledBtn]}
+                  focusColor={TV_THEME.danger}
                   onPress={confirmDelete}
                   disabled={deleting}
                   activeOpacity={0.85}
@@ -733,7 +759,7 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
                   {deleting
                     ? <ActivityIndicator color="#dc2626" />
                     : <Text style={styles.deleteBtnText}>🗑️ Supprimer ce profil</Text>}
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             </>
           )}

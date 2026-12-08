@@ -32,6 +32,15 @@ export interface PlaylistImportErrorItem {
 
 const IMPORT_JOB_CACHE_TTL = 3600
 const MAX_STORED_ERRORS = 100
+const INLINE_STEP_LOCK_TTL_SEC = 45
+const INLINE_INITIAL_BATCHES = 2
+const INLINE_POLL_BATCHES = 2
+const INLINE_STEP_BUDGET_MS = 9000
+
+export interface ProcessJobOptions {
+  maxBatches?: number
+  maxDurationMs?: number
+}
 
 @Injectable()
 export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
@@ -108,6 +117,53 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private hasActiveBackgroundWorker(): boolean {
+    return Boolean(this.importQueue && this.worker && this.redis?.status === 'ready')
+  }
+
+  private shouldProcessInlineInRequest(): boolean {
+    return process.env.NODE_ENV !== 'test' && !this.hasActiveBackgroundWorker()
+  }
+
+  private async acquireStepLock(jobId: string): Promise<string | null> {
+    if (this.activeLocalJobs.has(jobId)) return null
+    this.activeLocalJobs.add(jobId)
+
+    const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    if (this.redis?.status === 'ready') {
+      try {
+        const acquired = await this.redis.set(
+          `import_job_lock:${jobId}`,
+          token,
+          'EX',
+          INLINE_STEP_LOCK_TTL_SEC,
+          'NX',
+        )
+        if (!acquired) {
+          this.activeLocalJobs.delete(jobId)
+          return null
+        }
+      } catch {
+        // Fall back to process-local lock if Redis is unreachable
+      }
+    }
+    return token
+  }
+
+  private async releaseStepLock(jobId: string, token: string): Promise<void> {
+    this.activeLocalJobs.delete(jobId)
+    if (this.redis?.status === 'ready') {
+      try {
+        const current = await this.redis.get(`import_job_lock:${jobId}`)
+        if (current === token) {
+          await this.redis.del(`import_job_lock:${jobId}`)
+        }
+      } catch {
+        // Best-effort lock release
+      }
+    }
+  }
+
   async startImportJob(
     userId: string,
     playlistId: string,
@@ -130,12 +186,35 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     })
 
     await this.cacheJobSnapshot(job)
+
+    // On serverless (Vercel) or when no BullMQ worker is active, advance the first
+    // batches inline before flushing the response so execution is never frozen mid-job.
+    if (this.shouldProcessInlineInRequest()) {
+      const progressed = await this.runLockedStep(job.id, {
+        maxBatches: INLINE_INITIAL_BATCHES,
+        maxDurationMs: INLINE_STEP_BUDGET_MS,
+      })
+      return progressed ?? job
+    }
+
     await this.dispatchJob(job.id)
     return job
   }
 
+  private async runLockedStep(jobId: string, options?: ProcessJobOptions) {
+    const lockToken = await this.acquireStepLock(jobId)
+    if (!lockToken) {
+      return this.prisma.playlistImportJob.findUnique({ where: { id: jobId } })
+    }
+    try {
+      return await this.processJob(jobId, options)
+    } finally {
+      await this.releaseStepLock(jobId, lockToken)
+    }
+  }
+
   private async dispatchJob(jobId: string): Promise<void> {
-    if (this.importQueue && this.worker && this.redis?.status === 'ready') {
+    if (this.hasActiveBackgroundWorker() && this.importQueue) {
       try {
         await this.importQueue.add(
           'import-batch',
@@ -163,10 +242,19 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     })
   }
 
-  async processJob(jobId: string) {
+  async processJob(jobId: string, options?: ProcessJobOptions) {
+    const startedAt = Date.now()
+    const maxBatches = options?.maxBatches ?? Number.POSITIVE_INFINITY
+    const maxDurationMs = options?.maxDurationMs ?? Number.POSITIVE_INFINITY
+
     const job = await this.prisma.playlistImportJob.findUnique({ where: { id: jobId } })
     if (!job) return null
-    if (job.status === PlaylistImportStatus.CANCELLED || job.status === PlaylistImportStatus.PAUSED) {
+    if (
+      job.status === PlaylistImportStatus.CANCELLED
+      || job.status === PlaylistImportStatus.PAUSED
+      || job.status === PlaylistImportStatus.COMPLETED
+      || job.status === PlaylistImportStatus.FAILED
+    ) {
       return job
     }
 
@@ -232,7 +320,13 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     })
     let nextPosition = (maxPosAgg._max.position ?? -1) + 1
 
+    let batchesRun = 0
     for (let i = startOffset; i < totalVideos; i += batchSize) {
+      if (batchesRun >= maxBatches || (batchesRun > 0 && Date.now() - startedAt >= maxDurationMs)) {
+        return currentJob
+      }
+      batchesRun++
+
       // Check for pause / cancel before each batch
       const latestState = await this.prisma.playlistImportJob.findUnique({
         where: { id: jobId },
@@ -451,15 +545,55 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getJobStatus(userId: string, jobId: string) {
+    const inlineMode = this.shouldProcessInlineInRequest()
     const cached = await this.cache?.get<Record<string, unknown>>(`import_job:${jobId}`)
     if (cached && cached.userId === userId) {
-      return cached
+      const cachedStatus = cached.status as PlaylistImportStatus | undefined
+      if (
+        !inlineMode
+        || (cachedStatus !== PlaylistImportStatus.QUEUED && cachedStatus !== PlaylistImportStatus.PROCESSING)
+      ) {
+        return cached
+      }
     }
     const job = await this.prisma.playlistImportJob.findUnique({ where: { id: jobId } })
     if (!job) throw new NotFoundException('Tâche d’import introuvable')
     if (job.userId !== userId) throw new ForbiddenException()
+
+    if (
+      inlineMode
+      && (job.status === PlaylistImportStatus.QUEUED || job.status === PlaylistImportStatus.PROCESSING)
+    ) {
+      const progressed = await this.runLockedStep(job.id, {
+        maxBatches: INLINE_POLL_BATCHES,
+        maxDurationMs: INLINE_STEP_BUDGET_MS,
+      })
+      if (progressed) return progressed
+    }
+
     await this.cacheJobSnapshot(job)
     return job
+  }
+
+  async processPendingJobs(maxJobs = 3): Promise<number> {
+    if (this.hasActiveBackgroundWorker()) return 0
+    const pending = await this.prisma.playlistImportJob.findMany({
+      where: {
+        status: { in: [PlaylistImportStatus.QUEUED, PlaylistImportStatus.PROCESSING] },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: maxJobs,
+      select: { id: true },
+    })
+    let advanced = 0
+    for (const row of pending) {
+      const res = await this.runLockedStep(row.id, {
+        maxBatches: INLINE_POLL_BATCHES,
+        maxDurationMs: INLINE_STEP_BUDGET_MS,
+      })
+      if (res) advanced++
+    }
+    return advanced
   }
 
   async listJobsForPlaylist(userId: string, playlistId: string) {
@@ -513,6 +647,13 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
       data: { status: PlaylistImportStatus.QUEUED, lastError: null },
     })
     await this.cacheJobSnapshot(updated)
+    if (this.shouldProcessInlineInRequest()) {
+      const progressed = await this.runLockedStep(jobId, {
+        maxBatches: INLINE_INITIAL_BATCHES,
+        maxDurationMs: INLINE_STEP_BUDGET_MS,
+      })
+      return progressed ?? updated
+    }
     await this.dispatchJob(jobId)
     return updated
   }

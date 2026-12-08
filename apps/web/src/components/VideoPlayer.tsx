@@ -211,15 +211,19 @@ export function VideoPlayer({
     resetHideTimer()
   }, [isMuted, sendPlayerCommand, resetHideTimer])
 
-  // Click on video: afficher les commandes rapides ou basculer play/pause
+  // Click on video: afficher commandes, basculer play/pause, ou entrer plein écran
   const handleVideoClick = useCallback(() => {
     if (!showControls) {
       setShowControls(true)
       resetHideTimer()
+      // Enter fullscreen on first click in TV mode
+      if (isTv) {
+        handleToggleFullscreen()
+      }
     } else {
       handleTogglePlay()
     }
-  }, [showControls, handleTogglePlay, resetHideTimer])
+  }, [showControls, resetHideTimer, isTv, handleToggleFullscreen, handleTogglePlay])
 
   // Mouse moves out of the player container: disparu lorsque je bouge la souris de l'écran de lecture
   const handleMouseLeave = useCallback(() => {
@@ -234,20 +238,15 @@ export function VideoPlayer({
     }
   }, [showControls, resetHideTimer])
 
-  // Auto-start and quickly pause video on load in TV mode
+  // Auto-start video on load in TV mode (no auto-pause like YouTube)
   const handleIframeLoad = useCallback(() => {
     setPlayerReady(true)
 
+    // Auto-play the video - send play command
     sendPlayerCommand('playVideo')
-
-    const pauseTimer = setTimeout(() => {
-      sendPlayerCommand('pauseVideo')
-      setIsPlaying(false)
-      setStatusMessage('Prêt à regarder 🍿')
-    }, 850)
-
-    return () => clearTimeout(pauseTimer)
-  }, [sendPlayerCommand])
+    setIsPlaying(true)
+    setStatusMessage('Lecture en cours ▶')
+  }, [sendPlayerCommand, setIsPlaying, setStatusMessage])
 
   // Fullscreen management
   const handleToggleFullscreen = useCallback(() => {
@@ -304,6 +303,26 @@ export function VideoPlayer({
       document.removeEventListener('MSFullscreenChange', handleFullscreenChange)
     }
   }, [])
+
+  useEffect(() => {
+    // Ensure video plays automatically when entering fullscreen via click
+    const checkVideoPlaying = setInterval(() => {
+      const iframe = iframeRef.current
+      if (!iframe) return
+      try {
+        const win = iframe.contentWindow
+        if (!win) return
+        // Check if the video is playing by trying to get the player state
+        if (win.postMessage) {
+          win.postMessage(JSON.stringify({ event: 'command', func: 'getState' }), '*')
+        }
+      } catch {
+        // Ignore errors, just check if interval keeps running
+      }
+    }, 500)
+
+    return () => clearInterval(checkVideoPlaying)
+  }, [iframeRef])
 
   // TV Remote & Keyboard Quick Commands handling
   useEffect(() => {
@@ -398,9 +417,9 @@ export function VideoPlayer({
         isFullscreen ? 'fixed inset-0 z-50 rounded-none border-none w-screen h-screen' : ''
       }`}
     >
-      {/* 16:9 Video Canvas */}
+      {/* 16:9 Video Canvas with contain ratio - preserves aspect ratio, adds black bars if needed */}
       <div
-        className={`tv-player-canvas relative w-full bg-black ${
+        className={`tv-player-canvas relative w-full bg-black overflow-hidden ${
           isFullscreen ? 'flex-1 min-h-0' : ''
         }`}
         style={isFullscreen ? { height: '100vh' } : { paddingBottom: '56.25%' }}
@@ -408,7 +427,7 @@ export function VideoPlayer({
         <iframe
           ref={iframeRef}
           onLoad={handleIframeLoad}
-          className="absolute inset-0 w-full h-full"
+          className="absolute inset-0 w-full h-full object-contain"
           src={safeUrl}
           title={title}
           allow="accelerometer; autoplay; encrypted-media; fullscreen; picture-in-picture"

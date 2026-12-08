@@ -48,7 +48,7 @@ export function TvInfoModal({
           {/* Banner Visual */}
           <View style={styles.visualWrap}>
             {backdropUri ? (
-              <OptimizedImage uri={backdropUri} priority="high" style={StyleSheet.absoluteFill} />
+              <OptimizedImage uri={backdropUri} variant="hero" priority="high" style={StyleSheet.absoluteFill} />
             ) : (
               <View style={[StyleSheet.absoluteFill, styles.visualFallback]}>
                 <Text style={{ fontSize: 54 }}>{categoryEmoji}</Text>
@@ -100,6 +100,7 @@ export function TvInfoModal({
               }}
               hasTVPreferredFocus
               focusColor={TV_THEME.gold}
+              focusScale={1.06}
               style={styles.playBtn}
             >
               <Text style={styles.playBtnText}>▶ Lire maintenant</Text>
@@ -112,13 +113,19 @@ export function TvInfoModal({
                   onOpenPlaylist()
                 }}
                 focusColor={TV_THEME.focusAccent}
+                focusScale={1.06}
                 style={styles.secondaryBtn}
               >
                 <Text style={styles.secondaryBtnText}>📂 Voir les épisodes</Text>
               </TvFocusable>
             ) : null}
 
-            <TvFocusable onPress={onClose} focusColor={TV_THEME.focusAccent} style={styles.closeBtn}>
+            <TvFocusable
+              onPress={onClose}
+              focusColor={TV_THEME.focusBorder}
+              focusScale={1.06}
+              style={styles.closeBtn}
+            >
               <Text style={styles.closeBtnText}>Fermer</Text>
             </TvFocusable>
           </View>
@@ -271,10 +278,10 @@ const styles = StyleSheet.create({
     backgroundColor: TV_THEME.bg,
   },
   playBtn: {
-    backgroundColor: TV_THEME.primary,
+    backgroundColor: TV_THEME.gold,
     paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingVertical: 13,
+    borderRadius: 12,
   },
   playBtnText: {
     color: TV_THEME.primaryText,
@@ -286,8 +293,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: TV_THEME.borderStrong,
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingVertical: 13,
+    borderRadius: 12,
   },
   secondaryBtnText: {
     color: TV_THEME.textPrimary,
@@ -296,10 +303,10 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     marginLeft: 'auto',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.1)',
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingVertical: 13,
+    borderRadius: 12,
   },
   closeBtnText: {
     color: TV_THEME.textSecondary,

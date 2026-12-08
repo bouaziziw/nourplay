@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useState } from 'react'
 import {
-  ActivityIndicator, Alert, FlatList, Platform, StyleSheet, Text, TouchableOpacity, View,
+  ActivityIndicator, Alert, FlatList, StyleSheet, Text, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
@@ -8,6 +8,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistDetail, PlaylistVideo } from '../../api'
 import { prefetchImages } from '../../components/OptimizedImage'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TV_THEME } from '../../utils/tv'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
@@ -152,30 +154,32 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
           <Text style={styles.count}>{totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}</Text>
         </View>
         <View style={styles.actionsRow}>
-          <TouchableOpacity
+          <TvFocusable
             style={styles.actionBtn}
+            focusColor={TV_THEME.brandBlue}
             onPress={() => navigation.navigate('ParentPlaylistEdit', { playlistId, playlistName: detail?.name ?? playlistName })}
             activeOpacity={0.8}
           >
             <Text style={styles.actionBtnText}>✏️ Modifier</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </TvFocusable>
+          <TvFocusable
             style={styles.actionBtn}
+            focusColor={TV_THEME.brandBlue}
             onPress={handleDuplicate}
             disabled={duplicating}
             activeOpacity={0.8}
           >
             <Text style={styles.actionBtnText}>{duplicating ? '…' : '📋 Dupliquer'}</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </View>
 
       {error ? (
         <View style={styles.empty}>
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); loadDetail() }}>
+          <TvFocusable style={styles.retryBtn} focusColor={TV_THEME.gold} onPress={() => { setLoading(true); loadDetail() }}>
             <Text style={styles.retryBtnText}>Réessayer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : videos.length === 0 ? (
         <View style={styles.empty}>
@@ -194,7 +198,7 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
           ListFooterComponent={loadingMore || hasMore ? (
             <View style={styles.footerLoader}>
               <ActivityIndicator size="small" color="#1c90d8" />
@@ -210,14 +214,15 @@ export default function ParentPlaylistDetailScreen({ route, navigation }: Props)
                 <View style={styles.thumb}>
                   <Text style={styles.thumbNum}>{index + 1}</Text>
                 </View>
-                <TouchableOpacity
+                <TvFocusable
                   onPress={() => handleRemoveVideo(pv.video.id, pv.video.title)}
+                  focusColor={TV_THEME.danger}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   style={styles.removeBtn}
                   accessibilityLabel={`Retirer ${pv.video.title}`}
                 >
                   <Text style={styles.removeBtnText}>✕</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
               <View style={styles.info}>
                 <Text style={styles.videoTitle} numberOfLines={2}>{pv.video.title}</Text>

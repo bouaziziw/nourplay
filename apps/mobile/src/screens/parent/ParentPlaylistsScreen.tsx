@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useMemo, useState } from 'react'
 import {
-  View, Text, StyleSheet, FlatList, ActivityIndicator, TextInput, ScrollView,
+  View, Text, StyleSheet, FlatList, ActivityIndicator, ScrollView,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -8,6 +8,7 @@ import { AuthContext } from '../../hooks/useAuth'
 import { api, PlaylistSummary } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { TvFocusable } from '../../components/TvFocusable'
+import { TvTextInput } from '../../components/TvTextInput'
 import { TV_THEME } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 import {
@@ -89,12 +90,13 @@ export default function ParentPlaylistsScreen() {
       {playlists.length > 0 && !loadError ? (
         <View style={styles.filtersSection}>
           <View style={styles.searchBox}>
-            <TextInput
+            <TvTextInput
               style={styles.searchInput}
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Rechercher par nom, mot-clé, thème..."
               placeholderTextColor="#9ca3af"
+              focusColor={TV_THEME.brandBlue}
             />
             {searchQuery ? (
               <TvFocusable onPress={() => setSearchQuery('')} focusColor={TV_THEME.focusAccent} style={styles.clearSearchBtn}>
@@ -167,6 +169,7 @@ export default function ParentPlaylistsScreen() {
           data={filteredPlaylists}
           keyExtractor={pl => pl.id}
           contentContainerStyle={styles.list}
+          removeClippedSubviews={false}
           renderItem={({ item: pl }) => {
             const { category, cleanDescription } = unpackPlaylistDescription(pl.description, pl.name)
             const catBadge = getCategoryBadge(category)

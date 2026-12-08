@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useRef } from 'react'
-import { View, Text, FlatList, StyleSheet, Platform } from 'react-native'
+import React, { memo, useCallback, useEffect, useRef } from 'react'
+import { View, Text, FlatList, StyleSheet, findNodeHandle } from 'react-native'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage } from '../OptimizedImage'
 import { TV_THEME, type TvLayoutMetrics } from '../../utils/tv'
@@ -12,6 +12,7 @@ export interface TvRowItem {
   badgeText?: string
   fallbackColor?: string
   fallbackEmoji?: string
+  accentColor?: string
   progressPct?: number
 }
 
@@ -20,8 +21,12 @@ interface CardProps {
   index: number
   cardWidth: number
   titleSize: number
+  menuFocusHandle?: number
+  nextFocusUpHandle?: number
+  nextFocusDownHandle?: number
+  onRegisterCardRef: (index: number, node: View | null) => void
   onPress: (item: TvRowItem) => void
-  onFocusItem: (index: number) => void
+  onFocusItem: (index: number, node: View | null) => void
 }
 
 const TvPosterCard = memo(function TvPosterCard({
@@ -29,21 +34,42 @@ const TvPosterCard = memo(function TvPosterCard({
   index,
   cardWidth,
   titleSize,
+  menuFocusHandle,
+  nextFocusUpHandle,
+  nextFocusDownHandle,
+  onRegisterCardRef,
   onPress,
   onFocusItem,
 }: CardProps) {
+  const cardRef = useRef<View | null>(null)
+  const accent = item.accentColor ?? TV_THEME.accent
+
+  const setRef = useCallback(
+    (node: View | null) => {
+      cardRef.current = node
+      onRegisterCardRef(index, node)
+    },
+    [index, onRegisterCardRef],
+  )
+
   return (
     <TvFocusable
+      ref={setRef}
       onPress={() => onPress(item)}
-      onFocus={() => onFocusItem(index)}
+      onFocus={() => onFocusItem(index, cardRef.current)}
+      nextFocusLeft={index === 0 ? menuFocusHandle : undefined}
+      nextFocusUp={nextFocusUpHandle}
+      nextFocusDown={nextFocusDownHandle}
       focusScale={1.06}
       focusColor={TV_THEME.focusBorder}
+      focusStyle={{ backgroundColor: '#1e293b' }}
       style={[styles.card, { width: cardWidth }]}
     >
       <View style={[styles.poster, { backgroundColor: item.fallbackColor ?? '#13233d' }]}>
         {item.thumbnailUrl ? (
           <OptimizedImage
             uri={item.thumbnailUrl}
+            variant="card"
             style={StyleSheet.absoluteFill}
             recyclingKey={item.id}
           />
@@ -54,8 +80,8 @@ const TvPosterCard = memo(function TvPosterCard({
         {/* Bottom gradient vignette */}
         <View style={styles.posterScrim} pointerEvents="none" />
 
-        {/* Play indicator */}
-        <View style={styles.playPill} pointerEvents="none">
+        {/* Colorful kid-friendly play pill */}
+        <View style={[styles.playPill, { borderColor: accent }]} pointerEvents="none">
           <Text style={styles.playPillIcon}>▶</Text>
         </View>
 
@@ -75,6 +101,7 @@ const TvPosterCard = memo(function TvPosterCard({
       </View>
 
       <View style={styles.meta}>
+        <View style={[styles.accentBar, { backgroundColor: accent }]} />
         <Text style={[styles.cardTitle, { fontSize: titleSize }]} numberOfLines={1}>
           {item.title}
         </Text>
@@ -89,38 +116,80 @@ const TvPosterCard = memo(function TvPosterCard({
 })
 
 interface RowProps {
+  rowIndex: number
   title: string
   emoji?: string
   items: TvRowItem[]
   metrics: TvLayoutMetrics
+  menuFocusHandle?: number
+  nextFocusUpHandle?: number
+  nextFocusDownHandle?: number
+  onRegisterRowHandle?: (rowIndex: number, handle: number | undefined) => void
   onPressItem: (item: TvRowItem) => void
-  onFocusRow?: () => void
+  onFocusRow?: (rowIndex: number, focusedNode: View | null) => void
 }
 
 /**
- * Horizontal Netflix/OOKOO-style streaming row with smooth D-pad index scrolling,
- * high-contrast 16:9 poster cards, and memoized FlatList virtualization.
+ * Horizontal Netflix/OOKOO-style streaming row with per-row focus memory,
+ * high-contrast 16:9 poster cards, D-pad handle linking, and FlatList virtualization.
  */
 export const TvContentRow = memo(function TvContentRow({
+  rowIndex,
   title,
   emoji,
   items,
   metrics,
+  menuFocusHandle,
+  nextFocusUpHandle,
+  nextFocusDownHandle,
+  onRegisterRowHandle,
   onPressItem,
   onFocusRow,
 }: RowProps) {
   const listRef = useRef<FlatList<TvRowItem> | null>(null)
+  const cardRefs = useRef<Map<number, View>>(new Map())
+  const lastFocusedIndexRef = useRef(0)
+
+  const publishRowHandle = useCallback(
+    (index: number) => {
+      if (!onRegisterRowHandle) return
+      const targetView = cardRefs.current.get(index) ?? cardRefs.current.get(0)
+      const handle = targetView ? findNodeHandle(targetView) : null
+      onRegisterRowHandle(rowIndex, typeof handle === 'number' ? handle : undefined)
+    },
+    [onRegisterRowHandle, rowIndex],
+  )
+
+  const handleRegisterCardRef = useCallback(
+    (index: number, node: View | null) => {
+      if (node) {
+        cardRefs.current.set(index, node)
+        if (index === lastFocusedIndexRef.current || (index === 0 && !cardRefs.current.has(lastFocusedIndexRef.current))) {
+          publishRowHandle(index)
+        }
+      } else {
+        cardRefs.current.delete(index)
+      }
+    },
+    [publishRowHandle],
+  )
+
+  useEffect(() => {
+    publishRowHandle(lastFocusedIndexRef.current)
+  }, [publishRowHandle, items.length])
 
   const handleFocusItem = useCallback(
-    (index: number) => {
-      onFocusRow?.()
+    (index: number, node: View | null) => {
+      lastFocusedIndexRef.current = index
+      publishRowHandle(index)
+      onFocusRow?.(rowIndex, node)
       try {
         listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.22 })
       } catch {
         // Ignore before layout
       }
     },
-    [onFocusRow],
+    [onFocusRow, publishRowHandle, rowIndex],
   )
 
   const renderSeparator = useCallback(
@@ -146,11 +215,24 @@ export const TvContentRow = memo(function TvContentRow({
         index={index}
         cardWidth={metrics.cardWidth}
         titleSize={metrics.cardTitleSize}
+        menuFocusHandle={menuFocusHandle}
+        nextFocusUpHandle={nextFocusUpHandle}
+        nextFocusDownHandle={nextFocusDownHandle}
+        onRegisterCardRef={handleRegisterCardRef}
         onPress={onPressItem}
         onFocusItem={handleFocusItem}
       />
     ),
-    [metrics.cardWidth, metrics.cardTitleSize, onPressItem, handleFocusItem],
+    [
+      metrics.cardWidth,
+      metrics.cardTitleSize,
+      menuFocusHandle,
+      nextFocusUpHandle,
+      nextFocusDownHandle,
+      handleRegisterCardRef,
+      onPressItem,
+      handleFocusItem,
+    ],
   )
 
   if (items.length === 0) return null
@@ -172,13 +254,13 @@ export const TvContentRow = memo(function TvContentRow({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: metrics.overscanX,
-          paddingVertical: 16,
+          paddingVertical: 14,
         }}
         ItemSeparatorComponent={renderSeparator}
-        initialNumToRender={5}
+        initialNumToRender={4}
         maxToRenderPerBatch={4}
         windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
         onScrollToIndexFailed={() => {}}
         getItemLayout={getItemLayout}
         renderItem={renderItem}
@@ -189,7 +271,7 @@ export const TvContentRow = memo(function TvContentRow({
 
 const styles = StyleSheet.create({
   rowSection: {
-    marginBottom: 14,
+    marginBottom: 12,
   },
   rowHeader: {
     flexDirection: 'row',
@@ -203,17 +285,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   rowCount: {
-    color: TV_THEME.textMuted,
+    color: '#bae6fd',
     fontSize: 13,
     fontWeight: '800',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 10,
     overflow: 'hidden',
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
     backgroundColor: TV_THEME.surface,
     overflow: 'hidden',
     borderWidth: 2,
@@ -235,25 +317,24 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: '45%',
+    height: '42%',
     backgroundColor: 'rgba(9, 13, 22, 0.45)',
   },
   playPill: {
     position: 'absolute',
     bottom: 10,
     left: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(9, 13, 22, 0.82)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.4)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(9, 13, 22, 0.85)',
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playPillIcon: {
     color: '#ffffff',
-    fontSize: 12,
+    fontSize: 13,
     marginLeft: 2,
   },
   badge: {
@@ -261,11 +342,11 @@ const styles = StyleSheet.create({
     top: 8,
     right: 8,
     backgroundColor: 'rgba(9, 13, 22, 0.86)',
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   badgeText: {
     color: TV_THEME.textPrimary,
@@ -278,23 +359,33 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(255,255,255,0.25)',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: TV_THEME.accent,
+    backgroundColor: TV_THEME.gold,
   },
   meta: {
     paddingHorizontal: 13,
     paddingVertical: 11,
     backgroundColor: TV_THEME.surface,
+    position: 'relative',
+  },
+  accentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 13,
+    width: 28,
+    height: 3,
+    borderRadius: 2,
   },
   cardTitle: {
     color: TV_THEME.textPrimary,
     fontWeight: '800',
+    marginTop: 2,
   },
   cardSubtitle: {
-    color: TV_THEME.textMuted,
+    color: TV_THEME.textSecondary,
     fontSize: 12,
     fontWeight: '600',
     marginTop: 3,

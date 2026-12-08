@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, StyleSheet,
+  View, Text, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -10,6 +10,7 @@ import { AuthContext } from '../hooks/useAuth'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
 import { TvFocusable } from '../components/TvFocusable'
+import { TvTextInput } from '../components/TvTextInput'
 import { TV_THEME } from '../utils/tv'
 import { extractTokenFromInput, getAuthErrorMessage, isValidEmail } from '../utils/authError'
 
@@ -99,7 +100,7 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>Collez le lien ou le token reçu pour vous connecter ici</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={tokenInput}
                   onChangeText={setTokenInput}
@@ -107,6 +108,7 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                   autoCorrect={false}
                   placeholder="https://nour-play.app/...?token=..."
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                   onSubmitEditing={handleVerifyToken}
                 />
 
@@ -150,7 +152,7 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>Adresse email</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
@@ -160,6 +162,7 @@ export default function MagicLinkScreen({ navigation, route }: Props) {
                   textContentType="emailAddress"
                   placeholder="vous@exemple.com"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                   onSubmitEditing={handleRequestLink}
                 />
 

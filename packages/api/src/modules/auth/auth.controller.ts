@@ -80,7 +80,7 @@ export class AuthController {
   @UseGuards(LocalAuthGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Connexion email + mot de passe' })
   async login(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const user = req.user as { id: string; email: string; role: string; twoFactorEnabled?: boolean }

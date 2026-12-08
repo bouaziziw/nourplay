@@ -17,6 +17,12 @@ async function bootstrap() {
     rawBody: true,
   })
 
+  // Respect X-Forwarded-For / proxy headers on Vercel and reverse proxies
+  const httpInstance = app.getHttpAdapter().getInstance() as { set?: (key: string, val: unknown) => void }
+  if (typeof httpInstance?.set === 'function') {
+    httpInstance.set('trust proxy', 1)
+  }
+
   app.useWebSocketAdapter(new IoAdapter(app))
 
   const config = app.get(ConfigService)

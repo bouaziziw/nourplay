@@ -48,6 +48,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
   const [favoritesLoading, setFavoritesLoading] = useState(false)
   const violationHandledRef = useRef(false)
   const initialLoadedRef = useRef(false)
+  const lastFetchedRef = useRef<{ profileId?: string; at: number }>({ at: 0 })
 
   const openFavorites = useCallback(() => {
     setShowFavorites(true)
@@ -61,10 +62,18 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
       .finally(() => setFavoritesLoading(false))
   }, [auth?.token, session?.profileId])
 
-  const loadPlaylists = useCallback(async () => {
+  const loadPlaylists = useCallback(async (force = false) => {
     if (!auth?.token) return
     const token = auth.token
     let profileId = session?.profileId
+    if (
+      !force &&
+      initialLoadedRef.current &&
+      lastFetchedRef.current.profileId === profileId &&
+      Date.now() - lastFetchedRef.current.at < 20000
+    ) {
+      return
+    }
     setLoadError('')
 
     try {
@@ -89,23 +98,33 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
       }
 
       const pl = await api.playlists.list(token, profileId)
-      setPlaylists(pl)
-      setLoading(false)
-      initialLoadedRef.current = true
+      lastFetchedRef.current = { profileId, at: Date.now() }
 
-      if (!isTV) return
+      if (!isTV) {
+        setPlaylists(pl)
+        setLoading(false)
+        initialLoadedRef.current = true
+        return
+      }
 
       // Progressive non-blocking hydration on TV:
-      // Only videos inside parent playlists with APPROVED status (never global catalog)
-      const playlistsWithVideos = pl.filter((p) => (p._count?.playlistVideos ?? 0) > 0).slice(0, 8)
-      const [playlistPages, ip, favs, hist] = await Promise.all([
-        Promise.allSettled(
-          playlistsWithVideos.map((p) =>
+      // Fetch approved videos across ALL parent playlists in bounded batches of 5
+      // (strictly limited to videos inside parent playlists with APPROVED status).
+      const playlistsWithVideos = pl.filter((p) => (p._count?.playlistVideos ?? 0) > 0)
+      const playlistPages: Array<PromiseSettledResult<{ playlistId: string; playlistName: string; items: Awaited<ReturnType<typeof api.playlists.getVideos>>['items'] }>> = []
+      for (let i = 0; i < playlistsWithVideos.length; i += 5) {
+        const batch = playlistsWithVideos.slice(i, i + 5)
+        const batchRes = await Promise.allSettled(
+          batch.map((p) =>
             api.playlists
               .getVideos(token, p.id, { page: 1, limit: 16, profileId })
               .then((res) => ({ playlistId: p.id, playlistName: p.name, items: res.items })),
           ),
-        ),
+        )
+        playlistPages.push(...batchRes)
+      }
+
+      const [ip, favs, hist] = await Promise.all([
         profileId
           ? api.users.getInProgress(token, profileId).catch(() => [] as InProgressItem[])
           : Promise.resolve([] as InProgressItem[]),
@@ -150,9 +169,8 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
       }
 
       // Sync playlist previews with strictly approved videos and exclude unapproved/empty playlists
-      if (approvedByPlaylist.size > 0) {
-        setPlaylists((prev) =>
-          prev
+      const filteredPlaylists = approvedByPlaylist.size > 0
+        ? pl
             .map((p) => {
               const info = approvedByPlaylist.get(p.id)
               if (!info) return p
@@ -168,23 +186,23 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
             .filter((p) => {
               const info = approvedByPlaylist.get(p.id)
               return info ? info.count > 0 : (p._count?.playlistVideos ?? 0) > 0
-            }),
-        )
-      }
+            })
+        : []
 
+      setPlaylists(filteredPlaylists)
       setApprovedVideos(approvedList)
 
-      // Child mode: only show resume/favorites/history for videos present in parent's approved playlists
-      const allowAllApproved = pl.length === 0 ? false : playlistsWithVideos.length === 0
+      // Child mode strictness: ONLY show resume/favorites/history for approved videos present in parent's playlists
       const isAllowedChildVideo = (videoId: string, validationStatus?: string) => {
         if (validationStatus && validationStatus !== 'APPROVED') return false
-        if (seen.size > 0) return seen.has(videoId)
-        return allowAllApproved
+        return seen.has(videoId)
       }
 
       setInProgress(ip.filter((item) => isAllowedChildVideo(item.video.id)))
       setFavorites(favs.filter((item) => isAllowedChildVideo(item.video.id, item.video.validationStatus)))
       setHistory(hist.filter((item) => isAllowedChildVideo(item.video.id)))
+      setLoading(false)
+      initialLoadedRef.current = true
     } catch (err) {
       setLoadError(getAuthErrorMessage(err, 'Impossible de charger les playlists.'))
       setLoading(false)
@@ -359,7 +377,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
         session={session ?? null}
         onRetry={() => {
           setLoading(true)
-          void loadPlaylists()
+          void loadPlaylists(true)
         }}
         onOpenPlaylist={handleOpenPlaylist}
         onPlayVideo={handlePlayVideo}

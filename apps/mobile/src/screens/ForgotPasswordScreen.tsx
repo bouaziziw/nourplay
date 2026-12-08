@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import {
-  View, Text, TextInput, StyleSheet,
+  View, Text, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -9,6 +9,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator'
 import { api } from '../api'
 import { Logo } from '../components/Logo'
 import { TvFocusable } from '../components/TvFocusable'
+import { TvTextInput } from '../components/TvTextInput'
 import { TV_THEME } from '../utils/tv'
 import { extractTokenFromInput, getAuthErrorMessage, isStrongPassword, isValidEmail } from '../utils/authError'
 
@@ -47,8 +48,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
 
   const handleResetPassword = async () => {
     const token = extractTokenFromInput(tokenInput)
-    if (token.length !== 64) {
-      setError('Collez le lien complet reçu par email ou le code de réinitialisation (64 caractères).')
+    if (token.length !== 64 && !token.startsWith('np_')) {
+      setError('Collez le lien complet reçu par email ou le code de réinitialisation.')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -108,7 +109,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>Lien ou code de réinitialisation</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={tokenInput}
                   onChangeText={setTokenInput}
@@ -116,10 +117,11 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   autoCorrect={false}
                   placeholder="https://nour-play.app/...?token=..."
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                 />
 
                 <Text style={styles.label}>Nouveau mot de passe</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={newPassword}
                   onChangeText={setNewPassword}
@@ -127,10 +129,11 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   textContentType="newPassword"
                   placeholder="Min. 12 caractères"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                 />
 
                 <Text style={styles.label}>Confirmer le mot de passe</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
@@ -138,6 +141,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   textContentType="newPassword"
                   placeholder="••••••••••••"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                   onSubmitEditing={handleResetPassword}
                 />
 
@@ -196,7 +200,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>Adresse email</Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
@@ -206,6 +210,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
                   textContentType="emailAddress"
                   placeholder="vous@exemple.com"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.focusAccent}
                   onSubmitEditing={handleSend}
                 />
 

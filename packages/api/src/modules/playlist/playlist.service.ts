@@ -465,7 +465,7 @@ export class PlaylistService {
     }
 
     if (items.length > 0) {
-      await this.cache?.set(cacheKey, items, 300)
+      await this.cache?.set(cacheKey, items, 1800)
     }
     return items
   }
@@ -554,6 +554,7 @@ export class PlaylistService {
     const items: ExternalPlaylistItem[] = []
     const pageTokens = new Set<string>()
     let pageToken: string | undefined
+    const maxPages = 10
 
     do {
       const apiUrl = new URL('https://www.googleapis.com/youtube/v3/playlistItems')
@@ -626,6 +627,9 @@ export class PlaylistService {
           throw new BadGatewayException('La pagination de la playlist YouTube est invalide')
         }
         pageTokens.add(pageToken)
+        if (pageTokens.size >= maxPages) {
+          break
+        }
       }
     } while (pageToken)
 
@@ -638,6 +642,11 @@ export class PlaylistService {
   private async resolveYouTubePlaylistId(url: URL, apiKey: string): Promise<string> {
     const playlistId = url.searchParams.get('list')
     if (playlistId) {
+      if (playlistId.startsWith('RD')) {
+        throw new BadRequestException(
+          'Les playlists Mix automatiques YouTube ne peuvent pas être importées ; utilisez une playlist publique ou une chaîne.',
+        )
+      }
       if (!/^[a-zA-Z0-9_-]{10,100}$/.test(playlistId)) {
         throw new BadRequestException('Cette URL ne contient pas d’identifiant de playlist YouTube valide')
       }

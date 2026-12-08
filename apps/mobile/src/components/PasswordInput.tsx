@@ -2,13 +2,13 @@ import React, { useState } from 'react'
 import {
   StyleSheet,
   Text,
-  TextInput,
   TextInputProps,
   View,
   ViewStyle,
 } from 'react-native'
 import { TvFocusable } from './TvFocusable'
-import { TV_THEME } from '../utils/tv'
+import { TvTextInput } from './TvTextInput'
+import { isTVDevice, TV_THEME } from '../utils/tv'
 
 interface PasswordInputProps extends Omit<TextInputProps, 'secureTextEntry'> {
   containerStyle?: ViewStyle
@@ -24,15 +24,17 @@ export function PasswordInput({
   ...props
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
+  const isTV = isTVDevice()
   const toggleLabel = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'
 
   return (
     <View style={[styles.wrap, containerStyle]}>
-      <TextInput
+      <TvTextInput
         {...props}
         secureTextEntry={!visible}
         accessibilityLabel={accessibilityLabel}
-        style={[styles.input, style]}
+        placeholderTextColor={props.placeholderTextColor ?? (isTV ? '#64748b' : '#9ca3af')}
+        style={[styles.input, isTV && styles.tvInput, style]}
       />
       <TvFocusable
         onPress={() => setVisible(v => !v)}
@@ -66,6 +68,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#111827',
     backgroundColor: '#f9fafb',
+  },
+  tvInput: {
+    height: 50,
+    fontSize: 16,
+    borderWidth: 2,
+    borderColor: TV_THEME.borderStrong,
+    backgroundColor: TV_THEME.surface,
+    color: TV_THEME.textPrimary,
   },
   eyeBtn: {
     position: 'absolute',

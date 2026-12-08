@@ -1,9 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { AppState } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
-import { api, ApiError } from '../api'
-
-const TOKEN_KEY = 'nourplay_access_token'
-const REFRESH_KEY = 'nourplay_refresh_token'
+import {
+  api,
+  REFRESH_KEY,
+  refreshMobileAccessToken,
+  setMobileAuthCallbacks,
+  TOKEN_KEY,
+} from '../api'
+import { isJwtExpiringSoon } from '../utils/token'
 
 interface User {
   id: string
@@ -42,22 +47,39 @@ export function useAuthState() {
   })
 
   const refreshSession = useCallback(async (): Promise<string | null> => {
-    try {
-      const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY)
-      if (!refreshToken) return null
-      const res = await api.auth.refresh(refreshToken)
-      if (res.accessToken) {
-        await SecureStore.setItemAsync(TOKEN_KEY, res.accessToken)
-        if (res.refreshToken) {
-          await SecureStore.setItemAsync(REFRESH_KEY, res.refreshToken)
-        }
-        return res.accessToken
-      }
-      return null
-    } catch {
-      return null
-    }
+    return refreshMobileAccessToken()
   }, [])
+
+  useEffect(() => {
+    setMobileAuthCallbacks({
+      onTokenUpdate: (newToken: string) => {
+        setState(current => (current.token === newToken ? current : { ...current, token: newToken }))
+      },
+      onSessionExpired: () => {
+        setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+      },
+    })
+    return () => setMobileAuthCallbacks(null)
+  }, [])
+
+  // Proactively refresh before the 15-minute access token expires and when returning from background
+  useEffect(() => {
+    if (!state.token) return
+    const interval = setInterval(() => {
+      void refreshSession()
+    }, 10 * 60 * 1000)
+
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active' && state.token && isJwtExpiringSoon(state.token, 120)) {
+        void refreshSession()
+      }
+    })
+
+    return () => {
+      clearInterval(interval)
+      subscription.remove()
+    }
+  }, [state.token, refreshSession])
 
   const loadUser = useCallback(async (token: string) => {
     try {
@@ -139,23 +161,12 @@ export function useAuthState() {
     }
     if (!currentToken) throw new Error('Vous devez être connecté pour déverrouiller le mode parent.')
 
-    try {
-      await api.auth.verifyParentPassword(currentToken, password)
-      setState(current => ({ ...current, token: currentToken, parentModeUnlocked: true }))
-    } catch (err) {
-      // Only refresh & retry if the access token expired (401), not on wrong password/PIN or 429/5xx
-      const isWrongCredentials =
-        err instanceof ApiError && err.status === 401 && err.message === 'Mot de passe ou code PIN incorrect'
-      if (err instanceof ApiError && err.status === 401 && !isWrongCredentials) {
-        const refreshedToken = await refreshSession()
-        if (refreshedToken) {
-          await api.auth.verifyParentPassword(refreshedToken, password)
-          setState(current => ({ ...current, token: refreshedToken, parentModeUnlocked: true }))
-          return
-        }
-      }
-      throw err
-    }
+    await api.auth.verifyParentPassword(currentToken, password)
+    setState(current => ({
+      ...current,
+      token: current.token ?? currentToken,
+      parentModeUnlocked: true,
+    }))
   }, [state.token, refreshSession])
 
   const lockParentMode = useCallback(() => {

@@ -77,8 +77,13 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string }
-    throw new ApiError(res.status, body.message ?? res.statusText)
+    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
+    const msg =
+      res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
+        ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
+        : (rawMsg ?? res.statusText)
+    throw new ApiError(res.status, msg)
   }
 
   if (res.status === 204) return undefined as T
@@ -489,8 +494,13 @@ async function requestBlob(path: string, init: RequestInit = {}, isRetry = false
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string }
-    throw new ApiError(res.status, body.message ?? res.statusText)
+    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
+    const msg =
+      res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
+        ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
+        : (rawMsg ?? res.statusText)
+    throw new ApiError(res.status, msg)
   }
   return res.blob()
 }

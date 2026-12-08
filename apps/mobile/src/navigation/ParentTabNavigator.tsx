@@ -7,6 +7,7 @@ import { ChildSessionContext } from '../hooks/useChildSession'
 import { Logo } from '../components/Logo'
 import { ParentTabBar } from '../components/ParentTabBar'
 import { TvFocusable } from '../components/TvFocusable'
+import { TV_THEME } from '../utils/tv'
 
 import DashboardScreen from '../screens/parent/DashboardScreen'
 import ParentPlaylistsScreen from '../screens/parent/ParentPlaylistsScreen'
@@ -44,6 +45,7 @@ export default function ParentTabNavigator() {
         <Logo size="sm" subtitle="Parent" />
         <TvFocusable
           accessibilityRole="button"
+          focusColor={TV_THEME.brandBlue}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           onPress={() => {
             auth?.lockParentMode()

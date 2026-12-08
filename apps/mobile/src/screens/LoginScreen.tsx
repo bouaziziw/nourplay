@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, StyleSheet,
+  View, Text, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -11,6 +11,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator'
 import { Logo } from '../components/Logo'
 import { PasswordInput } from '../components/PasswordInput'
 import { TvFocusable } from '../components/TvFocusable'
+import { TvTextInput } from '../components/TvTextInput'
 import { TV_OVERSCAN, TV_THEME, useIsTV } from '../utils/tv'
 import { getAuthErrorMessage } from '../utils/authError'
 
@@ -112,7 +113,7 @@ export default function LoginScreen({ navigation }: Props) {
             ) : null}
 
             <Text style={[styles.label, isTV && styles.tvLabel]}>Adresse email</Text>
-            <TextInput
+            <TvTextInput
               style={[styles.input, isTV && styles.tvInput]}
               value={email}
               onChangeText={setEmail}
@@ -123,6 +124,7 @@ export default function LoginScreen({ navigation }: Props) {
               returnKeyType="next"
               placeholder="vous@exemple.com"
               placeholderTextColor={isTV ? '#64748b' : '#9ca3af'}
+              focusColor={TV_THEME.focusAccent}
             />
 
             <View style={styles.passwordHeader}>

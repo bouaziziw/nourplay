@@ -116,6 +116,7 @@ export function buildSafeEmbedUrl(raw: string): string {
         playsinline: '1',
         autoplay: '1',
         fs: '0',
+        iv_load_policy: '3',
         origin: APP_ORIGIN,
       })
       return `https://www.youtube.com/embed/${videoId}?${params}`
@@ -124,17 +125,50 @@ export function buildSafeEmbedUrl(raw: string): string {
     if (u.hostname.includes('vimeo.com')) {
       const videoId = u.pathname.split('/').filter(Boolean).pop()
       if (!videoId) return raw
-      return `https://player.vimeo.com/video/${videoId}?dnt=1&byline=0&title=0&portrait=0&autoplay=1`
+      return `https://player.vimeo.com/video/${videoId}?dnt=1&byline=0&title=0&portrait=0&autoplay=1&playsinline=1&api=1`
     }
 
     if (u.hostname.includes('dailymotion.com') || u.hostname.includes('dai.ly')) {
       const videoId = u.pathname.split('/').filter(Boolean).pop()
       if (!videoId) return raw
-      return `https://www.dailymotion.com/embed/video/${videoId}?sharing-enable=false&ui-logo=false&autoplay=1`
+      return `https://www.dailymotion.com/embed/video/${videoId}?sharing-enable=false&ui-logo=false&autoplay=1&api=postMessage`
     }
 
     return raw
   } catch {
     return raw
   }
+}
+
+export interface VideoQualityOption {
+  label: string
+  width: number
+  height: number
+}
+
+export function formatQualityLabel(height?: number | null): string {
+  if (!height || height <= 0) return 'Auto'
+  if (height >= 2160) return '4K'
+  return `${height}p`
+}
+
+export function pickQualityOptions(
+  tracks: Array<{ size?: { width?: number; height?: number } | null; isSupported?: boolean }>,
+): VideoQualityOption[] {
+  const byHeight = new Map<number, VideoQualityOption>()
+  for (const track of tracks) {
+    if (track.isSupported === false) continue
+    const width = track.size?.width ?? 0
+    const height = track.size?.height ?? 0
+    if (width <= 0 || height <= 0) continue
+    const existing = byHeight.get(height)
+    if (!existing || width > existing.width) {
+      byHeight.set(height, {
+        label: formatQualityLabel(height),
+        width,
+        height,
+      })
+    }
+  }
+  return Array.from(byHeight.values()).sort((a, b) => b.height - a.height)
 }

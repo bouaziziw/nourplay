@@ -259,8 +259,14 @@ export default function NewPlaylistPage() {
             type="url"
             value={externalPlaylistUrl}
             onChange={e => {
-              setExternalPlaylistUrl(e.target.value)
-              if (!e.target.value.trim()) setImportExternalPlaylist(false)
+              const nextVal = e.target.value
+              const hadValue = Boolean(externalPlaylistUrl.trim())
+              setExternalPlaylistUrl(nextVal)
+              if (!nextVal.trim()) {
+                setImportExternalPlaylist(false)
+              } else if (!hadValue) {
+                setImportExternalPlaylist(true)
+              }
             }}
             placeholder="https://www.youtube.com/@chaine ou lien de playlist/vidéo"
             className="w-full h-11 px-3.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"

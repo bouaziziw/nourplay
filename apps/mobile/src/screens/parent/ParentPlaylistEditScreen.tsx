@@ -1,12 +1,15 @@
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView,
-  Share, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  Share, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { OptimizedImage, prefetchImages } from '../../components/OptimizedImage'
+import { TvFocusable } from '../../components/TvFocusable'
+import { TvTextInput } from '../../components/TvTextInput'
+import { TV_THEME, useIsTV } from '../../utils/tv'
 import {
   api,
   PlaylistAccess,
@@ -88,6 +91,7 @@ const PlaylistVideoRow = memo(function PlaylistVideoRow({
   onMoveVideo,
   onRemoveVideo,
 }: VideoRowProps) {
+  if (!pv?.video) return null
   return (
     <View style={styles.videoRow}>
       <Text style={styles.videoPos}>{index + 1}</Text>
@@ -105,19 +109,20 @@ const PlaylistVideoRow = memo(function PlaylistVideoRow({
       <View style={styles.videoInfo}>
         {isEditingTitle ? (
           <View style={styles.inlineEditRow}>
-            <TextInput
+            <TvTextInput
               style={styles.inlineEditInput}
               value={editedTitle}
               onChangeText={onChangeEditedTitle}
               maxLength={200}
               autoFocus
+              focusColor={TV_THEME.brandBlue}
             />
-            <TouchableOpacity onPress={() => onSaveTitle(pv.video.id)}>
+            <TvFocusable focusColor={TV_THEME.brandBlue} onPress={() => onSaveTitle(pv.video.id)}>
               <Text style={styles.inlineOk}>OK</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={onCancelEditTitle}>
+            </TvFocusable>
+            <TvFocusable focusColor={TV_THEME.brandBlue} onPress={onCancelEditTitle}>
               <Text style={styles.inlineCancel}>Annuler</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : (
           <Text style={styles.videoTitle} numberOfLines={2}>{pv.video.title}</Text>
@@ -136,45 +141,49 @@ const PlaylistVideoRow = memo(function PlaylistVideoRow({
         ) : null}
         {pv.video.validationStatus === 'PENDING' ? (
           <View style={styles.pendingActionsRow}>
-            <TouchableOpacity onPress={() => onStartEditTitle(pv.video.id, pv.video.title)}>
+            <TvFocusable focusColor={TV_THEME.brandBlue} onPress={() => onStartEditTitle(pv.video.id, pv.video.title)}>
               <Text style={styles.pendingEditText}>Modifier</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+            </TvFocusable>
+            <TvFocusable
+              focusColor={TV_THEME.brandBlue}
               disabled={approvingAny}
               onPress={() => onApproveVideo(pv.video.id)}
             >
               <Text style={styles.pendingRetryText}>
                 {approving ? 'Relance…' : 'Relancer'}
               </Text>
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : null}
       </View>
       <View style={styles.videoControls}>
-        <TouchableOpacity
+        <TvFocusable
           style={[styles.iconCtrlBtn, index === 0 && styles.ctrlDisabled]}
+          focusColor={TV_THEME.brandBlue}
           onPress={() => onMoveVideo(pv.video.id, -1)}
           disabled={index === 0}
           accessibilityLabel={`Monter ${pv.video.title}`}
         >
           <Text style={styles.iconCtrlText}>▲</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TvFocusable>
+        <TvFocusable
           style={[styles.iconCtrlBtn, index === totalCount - 1 && styles.ctrlDisabled]}
+          focusColor={TV_THEME.brandBlue}
           onPress={() => onMoveVideo(pv.video.id, 1)}
           disabled={index === totalCount - 1}
           accessibilityLabel={`Descendre ${pv.video.title}`}
         >
           <Text style={styles.iconCtrlText}>▼</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TvFocusable>
+        <TvFocusable
           style={[styles.iconCtrlBtnDanger, removing && styles.ctrlDisabled]}
+          focusColor={TV_THEME.danger}
           onPress={() => onRemoveVideo(pv.video.id)}
           disabled={removing}
           accessibilityLabel={`Retirer ${pv.video.title}`}
         >
           <Text style={styles.iconCtrlDangerText}>✕</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
     </View>
   )
@@ -186,6 +195,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const importResult = route.params?.importResult
   const isEditing = Boolean(playlistId)
   const auth = useContext(AuthContext)
+  const isTV = useIsTV()
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
@@ -334,12 +344,14 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
   // Poll active import job every 2 seconds and refresh first video page incrementally
   const prevImportedRef = useRef(0)
+  const activeImportJobId = importJob?.id
+  const activeImportJobStatus = importJob?.status
   useEffect(() => {
-    if (!auth?.token || !importJob) return
-    if (importJob.status !== 'QUEUED' && importJob.status !== 'PROCESSING') return
+    if (!auth?.token || !activeImportJobId) return
+    if (activeImportJobStatus !== 'QUEUED' && activeImportJobStatus !== 'PROCESSING') return
 
     const timer = setInterval(() => {
-      void api.playlists.getImportJob(auth.token!, importJob.id)
+      void api.playlists.getImportJob(auth.token!, activeImportJobId)
         .then(updated => {
           setImportJob(updated)
           if (updated.importedVideos > prevImportedRef.current || updated.status === 'COMPLETED') {
@@ -351,7 +363,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     }, 2000)
 
     return () => clearInterval(timer)
-  }, [auth?.token, importJob, appliedFilterQ, loadVideosPage])
+  }, [auth?.token, activeImportJobId, activeImportJobStatus, appliedFilterQ, loadVideosPage])
 
   const handleLoadMore = () => {
     if (loadingMore || currentPage >= totalPages) return
@@ -419,9 +431,12 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         externalPlaylistUrl: trimmed,
         batchSize: 25,
       })
-      prevImportedRef.current = 0
+      prevImportedRef.current = job.importedVideos
       setImportJob(job)
       setEditImportUrl('')
+      if (job.importedVideos > 0 || job.status === 'COMPLETED') {
+        void loadVideosPage(1, appliedFilterQ, false)
+      }
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible de démarrer l’importation.'))
     } finally {
@@ -505,7 +520,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               setError('')
               try {
                 await api.playlists.delete(auth.token, playlistId)
-                navigation.popTo('ParentTabs')
+                navigation.navigate('ParentTabs')
               } catch (e) {
                 setError(getAuthErrorMessage(e, 'Erreur lors de la suppression de la playlist.'))
                 setDeleting(false)
@@ -740,13 +755,14 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
             <View style={styles.card}>
               <Text style={styles.label}>Nom de la playlist *</Text>
-              <TextInput
+              <TvTextInput
                 style={styles.input}
                 value={name}
                 onChangeText={setName}
                 maxLength={100}
                 placeholder="Ex : Histoires du soir & Prophètes, Safari des animaux..."
                 placeholderTextColor="#9ca3af"
+                focusColor={TV_THEME.brandBlue}
               />
 
               <View style={styles.labelRow}>
@@ -757,8 +773,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 {PLAYLIST_CATEGORIES.map(cat => {
                   const selected = category === cat.id
                   return (
-                    <TouchableOpacity
+                    <TvFocusable
                       key={cat.id}
+                      focusColor={TV_THEME.brandBlue}
                       style={[styles.categoryCard, selected && styles.categoryCardActive]}
                       onPress={() => setCategory(cat.id)}
                       activeOpacity={0.8}
@@ -772,14 +789,15 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                           {cat.desc}
                         </Text>
                       </View>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   )
                 })}
               </View>
 
               <Text style={styles.label}>Langue de la playlist *</Text>
-              <TouchableOpacity
+              <TvFocusable
                 style={styles.selectBtn}
+                focusColor={TV_THEME.brandBlue}
                 onPress={() => setShowLanguageModal(true)}
                 activeOpacity={0.8}
               >
@@ -787,12 +805,12 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                   {selectedLangBadge.flag} {selectedLangBadge.label}
                 </Text>
                 <Text style={styles.selectChevron}>▾</Text>
-              </TouchableOpacity>
+              </TvFocusable>
 
               <Text style={styles.label}>
                 Description <Text style={styles.optionalTag}>(optionnel)</Text>
               </Text>
-              <TextInput
+              <TvTextInput
                 style={[styles.input, styles.textArea]}
                 value={description}
                 onChangeText={setDescription}
@@ -801,6 +819,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 numberOfLines={3}
                 placeholder="Présentez le contenu et les thèmes abordés dans cette playlist…"
                 placeholderTextColor="#9ca3af"
+                focusColor={TV_THEME.brandBlue}
               />
 
               <Text style={styles.label}>Tranches d&apos;âge cibles</Text>
@@ -808,14 +827,15 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 {AGE_GROUPS.map(g => {
                   const active = targetAgeGroup.includes(g.value)
                   return (
-                    <TouchableOpacity
+                    <TvFocusable
                       key={g.value}
+                      focusColor={TV_THEME.brandBlue}
                       style={[styles.chip, active && styles.chipActive]}
                       onPress={() => toggleAge(g.value)}
                       activeOpacity={0.8}
                     >
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>{g.label} ans</Text>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   )
                 })}
               </View>
@@ -825,8 +845,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 {VISIBILITY_OPTIONS.map(v => {
                   const active = visibility === v.value
                   return (
-                    <TouchableOpacity
+                    <TvFocusable
                       key={v.value}
+                      focusColor={TV_THEME.brandBlue}
                       style={[styles.visibilityCard, active && styles.visibilityCardActive]}
                       onPress={() => setVisibility(v.value)}
                       activeOpacity={0.8}
@@ -838,7 +859,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                         <Text style={styles.visibilityLabel}>{v.label}</Text>
                         <Text style={styles.visibilityDesc}>{v.desc}</Text>
                       </View>
-                    </TouchableOpacity>
+                    </TvFocusable>
                   )
                 })}
               </View>
@@ -848,23 +869,30 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                   URL d’une playlist, chaîne ou vidéo (YouTube, Vimeo, Dailymotion...){' '}
                   <Text style={styles.optionalTag}>(optionnel)</Text>
                 </Text>
-                <TextInput
+                <TvTextInput
                   style={styles.input}
                   value={externalPlaylistUrl}
                   onChangeText={val => {
+                    const hadValue = Boolean(externalPlaylistUrl.trim())
                     setExternalPlaylistUrl(val)
-                    if (!val.trim()) setImportExternalPlaylist(false)
+                    if (!val.trim()) {
+                      setImportExternalPlaylist(false)
+                    } else if (!hadValue) {
+                      setImportExternalPlaylist(true)
+                    }
                   }}
                   keyboardType="url"
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholder="https://www.youtube.com/@chaine ou lien de playlist/vidéo"
                   placeholderTextColor="#9ca3af"
+                  focusColor={TV_THEME.brandBlue}
                 />
 
                 {externalPlaylistUrl.trim() ? (
-                  <TouchableOpacity
+                  <TvFocusable
                     style={[styles.importCheckBoxCard, importExternalPlaylist && styles.importCheckBoxCardActive]}
+                    focusColor={TV_THEME.brandBlue}
                     onPress={() => setImportExternalPlaylist(prev => !prev)}
                     activeOpacity={0.85}
                     accessibilityRole="checkbox"
@@ -881,12 +909,13 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                         Compatible avec les grandes playlists sans figer l’application. Suivi temps réel, pause et annulation disponibles.
                       </Text>
                     </View>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 ) : null}
               </View>
 
-              <TouchableOpacity
+              <TvFocusable
                 style={[styles.primaryBtn, saving && styles.disabledBtn]}
+                focusColor={TV_THEME.gold}
                 onPress={() => { void handleCreate() }}
                 disabled={saving}
                 activeOpacity={0.85}
@@ -899,7 +928,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 ) : (
                   <Text style={styles.primaryBtnText}>Créer et organiser les vidéos →</Text>
                 )}
-              </TouchableOpacity>
+              </TvFocusable>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -913,9 +942,11 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               {LANGUAGE_OPTIONS.map(opt => {
                 const active = language === opt.value
                 return (
-                  <TouchableOpacity
+                  <TvFocusable
                     key={opt.value}
                     style={[styles.modalOption, active && styles.modalOptionActive]}
+                    focusColor={TV_THEME.gold}
+                    hasTVPreferredFocus={isTV && active}
                     onPress={() => {
                       setLanguage(opt.value)
                       setShowLanguageModal(false)
@@ -925,10 +956,13 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                       {opt.flag} {opt.label}
                     </Text>
                     {active ? <Text style={styles.modalCheck}>✓</Text> : null}
-                  </TouchableOpacity>
+                  </TvFocusable>
                 )
               })}
             </ScrollView>
+            <TvFocusable style={styles.modalCloseBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowLanguageModal(false)}>
+              <Text style={styles.modalCloseBtnText}>Fermer</Text>
+            </TvFocusable>
           </View>
         </Modal>
       </SafeAreaView>
@@ -952,16 +986,18 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           </View>
         </View>
         <View style={styles.headerActionsRow}>
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.headerActionBtn, duplicating && styles.disabledBtn]}
+            focusColor={TV_THEME.brandBlue}
             onPress={() => { void handleDuplicate() }}
             disabled={duplicating}
             activeOpacity={0.8}
           >
             <Text style={styles.headerActionText}>{duplicating ? '…' : 'Dupliquer'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </TvFocusable>
+          <TvFocusable
             style={styles.headerActionBtnIndigo}
+            focusColor={TV_THEME.brandBlue}
             onPress={() => navigation.navigate('ParentPlaylistDetail', {
               playlistId: playlistId!,
               playlistName: name.trim() || playlist?.name || '',
@@ -969,15 +1005,16 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             activeOpacity={0.8}
           >
             <Text style={styles.headerActionTextIndigo}>Aperçu</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </TvFocusable>
+          <TvFocusable
             style={[styles.headerActionBtnDanger, deleting && styles.disabledBtn]}
+            focusColor={TV_THEME.danger}
             onPress={confirmDelete}
             disabled={deleting}
             activeOpacity={0.8}
           >
             <Text style={styles.headerActionTextDanger}>{deleting ? '…' : 'Supprimer'}</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </View>
 
@@ -1019,40 +1056,44 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           <View style={styles.importActionsRow}>
             {(importJob.status === 'QUEUED' || importJob.status === 'PROCESSING') ? (
               <>
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.importCtrlBtn}
+                  focusColor={TV_THEME.gold}
                   onPress={() => { void handleImportJobAction('pause') }}
                   disabled={importActionLoading}
                 >
                   <Text style={styles.importCtrlBtnText}>⏸ Pause</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </TvFocusable>
+                <TvFocusable
                   style={styles.importCtrlBtnDanger}
+                  focusColor="#dc2626"
                   onPress={() => { void handleImportJobAction('cancel') }}
                   disabled={importActionLoading}
                 >
                   <Text style={styles.importCtrlBtnDangerText}>✕ Annuler</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </>
             ) : null}
             {(importJob.status === 'PAUSED' || importJob.status === 'FAILED' || importJob.status === 'CANCELLED') ? (
-              <TouchableOpacity
+              <TvFocusable
                 style={styles.importCtrlBtnPrimary}
+                focusColor={TV_THEME.gold}
                 onPress={() => { void handleImportJobAction('resume') }}
                 disabled={importActionLoading}
               >
                 <Text style={styles.importCtrlBtnPrimaryText}>▶ Reprendre</Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ) : null}
             {Array.isArray(importJob.errors) && importJob.errors.length > 0 ? (
-              <TouchableOpacity
+              <TvFocusable
                 style={styles.importCtrlBtn}
+                focusColor={TV_THEME.brandBlue}
                 onPress={() => setShowImportErrors(v => !v)}
               >
                 <Text style={styles.importCtrlBtnText}>
                   {showImportErrors ? 'Masquer erreurs' : `Erreurs (${importJob.errors.length})`}
                 </Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ) : null}
           </View>
 
@@ -1083,29 +1124,31 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
       {/* Collapsible Metadata Card */}
       <View style={styles.card}>
-        <TouchableOpacity
+        <TvFocusable
           style={styles.collapseHeader}
+          focusColor={TV_THEME.brandBlue}
           onPress={() => setShowMetaForm(v => !v)}
           activeOpacity={0.8}
         >
           <Text style={styles.sectionTitleNoMargin}>Informations &amp; Paramètres</Text>
           <Text style={styles.collapseChevron}>{showMetaForm ? '▲' : '▼'}</Text>
-        </TouchableOpacity>
+        </TvFocusable>
 
         {showMetaForm ? (
           <View style={styles.collapseBody}>
             <Text style={styles.label}>Nom</Text>
-            <TextInput
+            <TvTextInput
               style={styles.input}
               value={name}
               onChangeText={setName}
               maxLength={100}
               placeholder="Nom de la playlist"
               placeholderTextColor="#9ca3af"
+              focusColor={TV_THEME.brandBlue}
             />
 
             <Text style={styles.label}>Description</Text>
-            <TextInput
+            <TvTextInput
               style={[styles.input, styles.textArea]}
               value={description}
               onChangeText={setDescription}
@@ -1114,32 +1157,34 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               numberOfLines={2}
               placeholder="Courte description..."
               placeholderTextColor="#9ca3af"
+              focusColor={TV_THEME.brandBlue}
             />
 
             <Text style={styles.label}>Catégorie thématique</Text>
-            <TouchableOpacity style={styles.selectBtn} onPress={() => setShowCategoryModal(true)}>
+            <TvFocusable style={styles.selectBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowCategoryModal(true)}>
               <Text style={styles.selectBtnText}>{selectedCatObj.emoji} {selectedCatObj.label}</Text>
               <Text style={styles.selectChevron}>▾</Text>
-            </TouchableOpacity>
+            </TvFocusable>
 
             <Text style={styles.label}>Langue principale</Text>
-            <TouchableOpacity style={styles.selectBtn} onPress={() => setShowLanguageModal(true)}>
+            <TvFocusable style={styles.selectBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowLanguageModal(true)}>
               <Text style={styles.selectBtnText}>{selectedLangBadge.flag} {selectedLangBadge.label}</Text>
               <Text style={styles.selectChevron}>▾</Text>
-            </TouchableOpacity>
+            </TvFocusable>
 
             <Text style={styles.label}>Visibilité</Text>
             <View style={styles.chipRow}>
               {VISIBILITY_OPTIONS.map(opt => {
                 const active = visibility === opt.value
                 return (
-                  <TouchableOpacity
+                  <TvFocusable
                     key={opt.value}
+                    focusColor={TV_THEME.brandBlue}
                     style={[styles.chip, active && styles.chipActive]}
                     onPress={() => setVisibility(opt.value)}
                   >
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 )
               })}
             </View>
@@ -1149,26 +1194,28 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               {AGE_GROUPS.map(g => {
                 const active = targetAgeGroup.includes(g.value)
                 return (
-                  <TouchableOpacity
+                  <TvFocusable
                     key={g.value}
+                    focusColor={TV_THEME.brandBlue}
                     style={[styles.chip, active && styles.chipActive]}
                     onPress={() => toggleAge(g.value)}
                   >
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>{g.label}</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 )
               })}
             </View>
 
-            <TouchableOpacity
+            <TvFocusable
               style={[styles.primaryBtn, saving && styles.disabledBtn]}
+              focusColor={TV_THEME.gold}
               onPress={() => { void handleSaveMeta() }}
               disabled={saving}
             >
               {saving
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={styles.primaryBtnText}>{saved ? '✓ Sauvegardé' : 'Sauvegarder'}</Text>}
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : null}
       </View>
@@ -1178,30 +1225,32 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitleNoMargin}>Vidéos ({totalVideos})</Text>
           {pendingValidationVideos.length > 0 ? (
-            <TouchableOpacity
+            <TvFocusable
               style={[styles.requeueAllBtn, (approvingPlaylist || Boolean(approvingVideoId)) && styles.disabledBtn]}
+              focusColor={TV_THEME.gold}
               onPress={() => { void handleApprovePlaylist() }}
               disabled={approvingPlaylist || Boolean(approvingVideoId)}
             >
               <Text style={styles.requeueAllBtnText}>
                 {approvingPlaylist ? 'Envoi…' : `Relancer (${pendingValidationVideos.length})`}
               </Text>
-            </TouchableOpacity>
+            </TvFocusable>
           ) : null}
         </View>
         <View style={styles.searchRow}>
-          <TextInput
+          <TvTextInput
             style={styles.searchInput}
             value={playlistFilterQ}
             onChangeText={setPlaylistFilterQ}
             placeholder="Filtrer dans cette playlist..."
             placeholderTextColor="#9ca3af"
             returnKeyType="search"
+            focusColor={TV_THEME.brandBlue}
             onSubmitEditing={() => setAppliedFilterQ(playlistFilterQ)}
           />
-          <TouchableOpacity style={styles.searchOkBtn} onPress={() => setAppliedFilterQ(playlistFilterQ)}>
+          <TvFocusable style={styles.searchOkBtn} focusColor={TV_THEME.gold} onPress={() => setAppliedFilterQ(playlistFilterQ)}>
             <Text style={styles.searchOkText}>Filtrer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </View>
     </View>
@@ -1215,9 +1264,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           <Text style={styles.footerLoaderText}>Chargement de la suite…</Text>
         </View>
       ) : currentPage < totalPages ? (
-        <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
+        <TvFocusable style={styles.loadMoreBtn} focusColor={TV_THEME.brandBlue} onPress={handleLoadMore}>
           <Text style={styles.loadMoreText}>Charger plus de vidéos ({videos.length}/{totalVideos})</Text>
-        </TouchableOpacity>
+        </TvFocusable>
       ) : null}
 
       {/* Import externe dans une playlist existante */}
@@ -1226,7 +1275,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         <Text style={styles.helperTextTop}>
           YouTube, Vimeo ou Dailymotion — import asynchrone par lots avec détection des doublons.
         </Text>
-        <TextInput
+        <TvTextInput
           style={styles.input}
           value={editImportUrl}
           onChangeText={setEditImportUrl}
@@ -1234,46 +1283,51 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           placeholderTextColor="#9ca3af"
           autoCapitalize="none"
           autoCorrect={false}
+          focusColor={TV_THEME.brandBlue}
         />
-        <TouchableOpacity
+        <TvFocusable
           style={[styles.secondaryBtn, (startingEditImport || !editImportUrl.trim()) && styles.disabledBtn]}
+          focusColor={TV_THEME.gold}
           onPress={() => { void handleStartEditImport() }}
           disabled={startingEditImport || !editImportUrl.trim()}
         >
           <Text style={styles.secondaryBtnText}>
             {startingEditImport ? 'Démarrage…' : 'Lancer l’import en arrière-plan'}
           </Text>
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
 
       {/* Ajouter des vidéos */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Ajouter des vidéos</Text>
         <View style={styles.searchRow}>
-          <TextInput
+          <TvTextInput
             style={styles.searchInput}
             value={searchQ}
             onChangeText={setSearchQ}
             placeholder="Rechercher une vidéo..."
             placeholderTextColor="#9ca3af"
             returnKeyType="search"
+            focusColor={TV_THEME.brandBlue}
             onSubmitEditing={() => { void handleSearchVideos() }}
           />
-          <TextInput
+          <TvTextInput
             style={styles.searchLangInput}
             value={searchLang}
             onChangeText={setSearchLang}
             placeholder="Langue"
             placeholderTextColor="#9ca3af"
             autoCapitalize="none"
+            focusColor={TV_THEME.brandBlue}
           />
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.searchOkBtn, searching && styles.disabledBtn]}
+            focusColor={TV_THEME.gold}
             onPress={() => { void handleSearchVideos() }}
             disabled={searching}
           >
             <Text style={styles.searchOkText}>{searching ? '…' : 'OK'}</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
 
         {searchResults.length === 0 && !searching ? (
@@ -1293,19 +1347,20 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                       {v.durationSec ? ` · ${formatDuration(v.durationSec)}` : ''}
                     </Text>
                   </View>
-                  <TouchableOpacity
+                  <TvFocusable
                     style={[
                       styles.addSearchBtn,
                       alreadyAdded && styles.addSearchBtnAdded,
                       addingVideoId === v.id && styles.disabledBtn,
                     ]}
+                    focusColor={TV_THEME.gold}
                     onPress={() => { if (!alreadyAdded) void handleAddVideo(v.id) }}
                     disabled={alreadyAdded || addingVideoId === v.id}
                   >
                     <Text style={[styles.addSearchBtnText, alreadyAdded && styles.addSearchBtnTextAdded]}>
                       {alreadyAdded ? '✓ Ajoutée' : addingVideoId === v.id ? '…' : '+ Ajouter'}
                     </Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 </View>
               )
             })}
@@ -1325,47 +1380,49 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             <Text style={styles.scheduleStatusText}>
               Programmée pour le {formatScheduleInputValue(playlist.scheduledPublishAt)}
             </Text>
-            <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
+            <TvFocusable style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }} focusColor="#dc2626" onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
               <Text style={styles.clearScheduleText}>Annuler</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : scheduleResult !== undefined && scheduleResult !== null ? (
           <View style={styles.scheduleStatusRow}>
             <Text style={styles.scheduleStatusSuccess}>
               ✓ Programmée pour le {formatScheduleInputValue(scheduleResult)}
             </Text>
-            <TouchableOpacity onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
+            <TvFocusable style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }} focusColor="#dc2626" onPress={() => { void handleClearSchedule() }} disabled={scheduling}>
               <Text style={styles.clearScheduleText}>Annuler</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : scheduleResult === null ? (
           <Text style={styles.helperTextTop}>Aucune publication programmée.</Text>
         ) : null}
 
         <Text style={styles.label}>Date et heure (AAAA-MM-JJ HH:MM)</Text>
-        <TextInput
+        <TvTextInput
           style={styles.input}
           value={scheduleValue}
           onChangeText={setScheduleValue}
           placeholder="2026-12-31 18:00"
           placeholderTextColor="#9ca3af"
           autoCapitalize="none"
+          focusColor={TV_THEME.brandBlue}
         />
         <View style={styles.presetRow}>
-          <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getNextHourInput())}>
+          <TvFocusable style={styles.presetChip} focusColor={TV_THEME.brandBlue} onPress={() => setScheduleValue(getNextHourInput())}>
             <Text style={styles.presetChipText}>Dans 1h</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.presetChip} onPress={() => setScheduleValue(getTomorrowEveningInput())}>
+          </TvFocusable>
+          <TvFocusable style={styles.presetChip} focusColor={TV_THEME.brandBlue} onPress={() => setScheduleValue(getTomorrowEveningInput())}>
             <Text style={styles.presetChipText}>Demain 18h</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
-        <TouchableOpacity
+        <TvFocusable
           style={[styles.secondaryBtn, (scheduling || !scheduleValue.trim()) && styles.disabledBtn]}
+          focusColor={TV_THEME.gold}
           onPress={() => { void handleSchedule() }}
           disabled={scheduling || !scheduleValue.trim()}
         >
           <Text style={styles.secondaryBtnText}>{scheduling ? '…' : 'Programmer'}</Text>
-        </TouchableOpacity>
+        </TvFocusable>
         {scheduleError ? <Text style={styles.inlineErrText}>{scheduleError}</Text> : null}
       </View>
 
@@ -1377,7 +1434,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           {visibility === 'SHARED_USERS' ? (
             <View>
               <Text style={styles.helperTextTop}>Inviter un utilisateur par email</Text>
-              <TextInput
+              <TvTextInput
                 style={styles.input}
                 value={shareEmail}
                 onChangeText={setShareEmail}
@@ -1386,28 +1443,32 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
+                focusColor={TV_THEME.brandBlue}
               />
               <View style={styles.chipRow}>
-                <TouchableOpacity
+                <TvFocusable
+                  focusColor={TV_THEME.brandBlue}
                   style={[styles.chip, shareRole === 'VIEWER' && styles.chipActive]}
                   onPress={() => setShareRole('VIEWER')}
                 >
                   <Text style={[styles.chipText, shareRole === 'VIEWER' && styles.chipTextActive]}>Lecteur</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </TvFocusable>
+                <TvFocusable
+                  focusColor={TV_THEME.brandBlue}
                   style={[styles.chip, shareRole === 'EDITOR' && styles.chipActive]}
                   onPress={() => setShareRole('EDITOR')}
                 >
                   <Text style={[styles.chipText, shareRole === 'EDITOR' && styles.chipTextActive]}>Éditeur</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
-              <TouchableOpacity
+              <TvFocusable
                 style={[styles.secondaryBtn, (sharing || !shareEmail.trim()) && styles.disabledBtn]}
+                focusColor={TV_THEME.gold}
                 onPress={() => { void handleShareUser() }}
                 disabled={sharing || !shareEmail.trim()}
               >
                 <Text style={styles.secondaryBtnText}>{sharing ? '…' : 'Inviter'}</Text>
-              </TouchableOpacity>
+              </TvFocusable>
               {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
               {shareResult ? (
                 <Text style={styles.inlineOkText}>
@@ -1422,24 +1483,25 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               <Text style={styles.helperTextTop}>Lien de partage public</Text>
               {shareLink ? (
                 <View style={styles.shareLinkWrap}>
-                  <TextInput
+                  <TvTextInput
                     style={[styles.input, styles.monoInput]}
                     value={shareLink}
                     editable={false}
                     selectTextOnFocus
                   />
-                  <TouchableOpacity style={styles.secondaryBtn} onPress={() => { void handleShareNativeLink() }}>
+                  <TvFocusable style={styles.secondaryBtn} focusColor={TV_THEME.gold} onPress={() => { void handleShareNativeLink() }}>
                     <Text style={styles.secondaryBtnText}>Partager le lien</Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 </View>
               ) : (
-                <TouchableOpacity
+                <TvFocusable
                   style={[styles.secondaryBtn, generatingLink && styles.disabledBtn]}
+                  focusColor={TV_THEME.gold}
                   onPress={() => { void handleGenerateLink() }}
                   disabled={generatingLink}
                 >
                   <Text style={styles.secondaryBtnText}>{generatingLink ? '…' : 'Générer un lien'}</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               )}
               {shareError ? <Text style={styles.inlineErrText}>{shareError}</Text> : null}
             </View>
@@ -1453,8 +1515,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         <Text style={styles.dangerDesc}>
           Supprimer cette playlist la retirera définitivement de votre compte et du mode enfant.
         </Text>
-        <TouchableOpacity
+        <TvFocusable
           style={[styles.deleteBtn, deleting && styles.disabledBtn]}
+          focusColor={TV_THEME.danger}
           onPress={confirmDelete}
           disabled={deleting}
           activeOpacity={0.85}
@@ -1462,7 +1525,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           {deleting
             ? <ActivityIndicator color="#ffffff" />
             : <Text style={styles.deleteBtnText}>🗑️ Supprimer définitivement cette playlist</Text>}
-        </TouchableOpacity>
+        </TvFocusable>
       </View>
     </View>
   )
@@ -1472,7 +1535,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.kav}>
         <FlatList
           data={videos}
-          keyExtractor={pv => pv.video.id}
+          keyExtractor={pv => pv.video?.id ?? pv.id}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={listHeader}
@@ -1491,7 +1554,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
           initialNumToRender={12}
           maxToRenderPerBatch={10}
           windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
           renderItem={({ item: pv, index }) => (
             <View style={styles.videoRowContainer}>
               <PlaylistVideoRow
@@ -1528,8 +1591,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             {PLAYLIST_CATEGORIES.map(cat => {
               const active = category === cat.id
               return (
-                <TouchableOpacity
+                <TvFocusable
                   key={cat.id}
+                  focusColor={TV_THEME.brandBlue}
                   style={[styles.modalOption, active && styles.modalOptionActive]}
                   onPress={() => {
                     setCategory(cat.id)
@@ -1540,10 +1604,13 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                     {cat.emoji} {cat.label}
                   </Text>
                   {active ? <Text style={styles.modalCheck}>✓</Text> : null}
-                </TouchableOpacity>
+                </TvFocusable>
               )
             })}
           </ScrollView>
+          <TvFocusable style={styles.modalCloseBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowCategoryModal(false)}>
+            <Text style={styles.modalCloseBtnText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -1556,8 +1623,9 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
             {LANGUAGE_OPTIONS.map(opt => {
               const active = language === opt.value
               return (
-                <TouchableOpacity
+                <TvFocusable
                   key={opt.value}
+                  focusColor={TV_THEME.brandBlue}
                   style={[styles.modalOption, active && styles.modalOptionActive]}
                   onPress={() => {
                     setLanguage(opt.value)
@@ -1568,10 +1636,13 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                     {opt.flag} {opt.label}
                   </Text>
                   {active ? <Text style={styles.modalCheck}>✓</Text> : null}
-                </TouchableOpacity>
+                </TvFocusable>
               )
             })}
           </ScrollView>
+          <TvFocusable style={styles.modalCloseBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowLanguageModal(false)}>
+            <Text style={styles.modalCloseBtnText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
     </SafeAreaView>
@@ -2058,4 +2129,6 @@ const styles = StyleSheet.create({
   modalOptionText: { fontSize: 14, fontWeight: '600', color: '#334155' },
   modalOptionTextActive: { color: '#312e81', fontWeight: '700' },
   modalCheck: { fontSize: 15, fontWeight: '800', color: '#4f46e5' },
+  modalCloseBtn: { backgroundColor: '#f1f5f9', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  modalCloseBtnText: { fontSize: 14, fontWeight: '600', color: '#334155' },
 })

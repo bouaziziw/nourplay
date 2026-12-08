@@ -242,9 +242,12 @@ export default function EditPlaylistPage() {
         externalPlaylistUrl: editImportUrl.trim(),
         batchSize: 25,
       })
-      prevImportedRef.current = 0
+      prevImportedRef.current = job.importedVideos
       setImportJob(job)
       setEditImportUrl('')
+      if (job.importedVideos > 0 || job.status === 'COMPLETED') {
+        void loadVideosPage(1, appliedFilterQ, false)
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Erreur lors du démarrage de l’import.')
     } finally {

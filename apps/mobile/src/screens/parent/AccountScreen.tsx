@@ -1,13 +1,14 @@
 import React, { useCallback, useContext, useEffect, useState } from 'react'
 import {
   View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert,
-  ScrollView, Switch, TextInput, Modal, Linking,
+  ScrollView, Switch, Modal, Linking,
 } from 'react-native'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, NotificationPreference, TvSessionInfo } from '../../api'
 import { PasswordInput } from '../../components/PasswordInput'
 import { TvFocusable } from '../../components/TvFocusable'
-import { TV_THEME } from '../../utils/tv'
+import { TvTextInput } from '../../components/TvTextInput'
+import { TV_THEME, useIsTV } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 
 interface UserInfo {
@@ -30,6 +31,7 @@ const SUPPORT_CATEGORIES = [
 
 export default function AccountScreen() {
   const auth = useContext(AuthContext)
+  const isTV = useIsTV()
   const [user, setUser] = useState<UserInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -186,9 +188,9 @@ export default function AccountScreen() {
         {loadError ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{loadError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={loadAccount}>
+            <TvFocusable style={styles.retryBtn} focusColor={TV_THEME.gold} onPress={loadAccount}>
               <Text style={styles.retryBtnText}>Réessayer</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           </View>
         ) : null}
 
@@ -219,15 +221,16 @@ export default function AccountScreen() {
               {LOCALES.map(loc => {
                 const active = (user?.locale ?? 'fr') === loc
                 return (
-                  <TouchableOpacity
+                  <TvFocusable
                     key={loc}
+                    focusColor={TV_THEME.brandBlue}
                     style={[styles.langChip, active && styles.langChipActive]}
                     onPress={() => { void handleChangeLocale(loc) }}
                   >
                     <Text style={[styles.langChipText, active && styles.langChipTextActive]}>
                       {loc.toUpperCase()}
                     </Text>
-                  </TouchableOpacity>
+                  </TvFocusable>
                 )
               })}
             </View>
@@ -353,13 +356,17 @@ export default function AccountScreen() {
             placeholderTextColor="#9ca3af"
             accessibilityLabel="Confirmer le nouveau mot de passe"
           />
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.modalBtn, pwdSaving && { opacity: 0.6 }]}
+            focusColor={TV_THEME.gold}
             onPress={() => { void handleSavePassword() }}
             disabled={pwdSaving}
           >
             {pwdSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalBtnText}>Enregistrer</Text>}
-          </TouchableOpacity>
+          </TvFocusable>
+          <TvFocusable style={styles.modalCancelBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowPwdModal(false)}>
+            <Text style={styles.modalCancelText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -373,40 +380,47 @@ export default function AccountScreen() {
 
           <View style={styles.catRow}>
             {SUPPORT_CATEGORIES.map(c => (
-              <TouchableOpacity
+              <TvFocusable
                 key={c.value}
+                focusColor={TV_THEME.brandBlue}
                 style={[styles.langChip, supportCat === c.value && styles.langChipActive]}
                 onPress={() => setSupportCat(c.value)}
               >
                 <Text style={[styles.langChipText, supportCat === c.value && styles.langChipTextActive]}>
                   {c.label}
                 </Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ))}
           </View>
 
-          <TextInput
+          <TvTextInput
             style={styles.modalInput}
             value={supportSubject}
             onChangeText={setSupportSubject}
             placeholder="Objet"
             placeholderTextColor="#9ca3af"
+            focusColor={TV_THEME.brandBlue}
           />
-          <TextInput
+          <TvTextInput
             style={[styles.modalInput, { height: 96, textAlignVertical: 'top', paddingTop: 10 }]}
             value={supportMessage}
             onChangeText={setSupportMessage}
             multiline
             placeholder="Décrivez votre demande (min. 10 caractères)..."
             placeholderTextColor="#9ca3af"
+            focusColor={TV_THEME.brandBlue}
           />
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.modalBtn, supportSending && { opacity: 0.6 }]}
+            focusColor={TV_THEME.gold}
             onPress={() => { void handleSendSupport() }}
             disabled={supportSending}
           >
             {supportSending ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalBtnText}>Envoyer</Text>}
-          </TouchableOpacity>
+          </TvFocusable>
+          <TvFocusable style={styles.modalCancelBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowSupportModal(false)}>
+            <Text style={styles.modalCancelText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -427,34 +441,38 @@ export default function AccountScreen() {
                     const active = pref[channel]
                     const label = channel === 'inAppEnabled' ? 'In-app' : channel === 'pushEnabled' ? 'Push' : 'Email'
                     return (
-                      <TouchableOpacity
+                      <TvFocusable
                         key={channel}
                         style={[styles.langChip, active && styles.langChipActive]}
+                        focusColor={TV_THEME.gold}
                         onPress={() => setNotifPrefs(prev => prev.map(p => (p.eventType === pref.eventType ? { ...p, [channel]: !active } : p)))}
                       >
                         <Text style={[styles.langChipText, active && styles.langChipTextActive]}>{label}</Text>
-                      </TouchableOpacity>
+                      </TvFocusable>
                     )
                   })}
                   {(['INSTANT', 'DAILY', 'WEEKLY'] as const).map(freq => {
                     const active = pref.frequency === freq
                     const label = freq === 'INSTANT' ? 'Instantané' : freq === 'DAILY' ? 'Quotidien' : 'Hebdo'
                     return (
-                      <TouchableOpacity
+                      <TvFocusable
                         key={freq}
                         style={[styles.langChip, active && styles.langChipActive]}
+                        focusColor={TV_THEME.gold}
                         onPress={() => setNotifPrefs(prev => prev.map(p => (p.eventType === pref.eventType ? { ...p, frequency: freq } : p)))}
                       >
                         <Text style={[styles.langChipText, active && styles.langChipTextActive]}>{label}</Text>
-                      </TouchableOpacity>
+                      </TvFocusable>
                     )
                   })}
                 </View>
               </View>
             ))}
           </ScrollView>
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.modalBtn, { marginTop: 12 }, savingNotifPrefs && { opacity: 0.6 }]}
+            focusColor={TV_THEME.gold}
+            hasTVPreferredFocus={isTV}
             disabled={savingNotifPrefs}
             onPress={() => {
               if (!auth?.token) return
@@ -468,7 +486,10 @@ export default function AccountScreen() {
             }}
           >
             <Text style={styles.modalBtnText}>{savingNotifPrefs ? 'Enregistrement…' : 'Enregistrer'}</Text>
-          </TouchableOpacity>
+          </TvFocusable>
+          <TvFocusable style={styles.modalCancelBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowNotifModal(false)}>
+            <Text style={styles.modalCancelText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -479,7 +500,7 @@ export default function AccountScreen() {
           <View style={styles.handle} />
           <Text style={styles.modalTitle}>📺 Diffuser sur TV</Text>
           {tvStatusMsg ? <Text style={{ color: '#0369a1', fontSize: 12, marginBottom: 8 }}>{tvStatusMsg}</Text> : null}
-          <TextInput
+          <TvTextInput
             style={styles.modalInput}
             value={tvCode}
             onChangeText={t => setTvCode(t.toUpperCase())}
@@ -487,9 +508,12 @@ export default function AccountScreen() {
             autoCapitalize="characters"
             placeholder="Code TV (6 caractères, ex: AB12CD)"
             placeholderTextColor="#9ca3af"
+            focusColor={TV_THEME.brandBlue}
           />
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.modalBtn, tvCode.trim().length !== 6 && { opacity: 0.5 }]}
+            focusColor={TV_THEME.gold}
+            hasTVPreferredFocus={isTV}
             disabled={tvCode.trim().length !== 6}
             onPress={() => {
               if (!auth?.token) return
@@ -503,29 +527,35 @@ export default function AccountScreen() {
             }}
           >
             <Text style={styles.modalBtnText}>Jumeler la TV</Text>
-          </TouchableOpacity>
+          </TvFocusable>
+          <TvFocusable style={styles.modalCancelBtn} focusColor={TV_THEME.brandBlue} onPress={() => setShowTvModal(false)}>
+            <Text style={styles.modalCancelText}>Fermer</Text>
+          </TvFocusable>
           {tvSessions.map(s => (
             <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
               <Text style={{ fontSize: 13, fontWeight: '600', color: '#0f172a' }}>{s.deviceName} ({s.pairingCode})</Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
-                <TouchableOpacity
+                <TvFocusable
                   style={styles.langChip}
+                  focusColor={TV_THEME.gold}
                   onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'PLAY' })}
                 >
                   <Text style={styles.langChipText}>▶</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </TvFocusable>
+                <TvFocusable
                   style={styles.langChip}
+                  focusColor={TV_THEME.gold}
                   onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'PAUSE' })}
                 >
                   <Text style={styles.langChipText}>⏸</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </TvFocusable>
+                <TvFocusable
                   style={styles.langChip}
+                  focusColor="#dc2626"
                   onPress={() => auth?.token && void api.tvCast.sendCommand(auth.token, s.id, { type: 'STOP' })}
                 >
                   <Text style={styles.langChipText}>⏹</Text>
-                </TouchableOpacity>
+                </TvFocusable>
               </View>
             </View>
           ))}
@@ -576,5 +606,7 @@ const styles = StyleSheet.create({
   modalInput: { height: 44, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, fontSize: 14, color: '#0f172a', marginBottom: 12 },
   modalBtn: { height: 46, backgroundColor: '#1c90d8', borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   modalBtnText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  modalCancelBtn: { marginTop: 10, backgroundColor: '#f3f4f6', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  modalCancelText: { fontSize: 14, fontWeight: '600', color: '#374151' },
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
 })

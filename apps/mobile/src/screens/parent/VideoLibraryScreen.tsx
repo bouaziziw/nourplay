@@ -1,14 +1,16 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  TextInput, ActivityIndicator, Modal, ScrollView,
+  ActivityIndicator, Modal, ScrollView,
 } from 'react-native'
 import { AuthContext } from '../../hooks/useAuth'
 import { api, VideoSearchResult, VideoSubmission } from '../../api'
 import { PlaylistPickerModal } from '../../components/PlaylistPickerModal'
 import { ProfilePickerModal } from '../../components/ProfilePickerModal'
+import { OptimizedImage } from '../../components/OptimizedImage'
 import { TvFocusable } from '../../components/TvFocusable'
-import { TV_THEME } from '../../utils/tv'
+import { TvTextInput } from '../../components/TvTextInput'
+import { TV_THEME, useIsTV } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 
 type ActionTarget = { id: string; title: string } | null
@@ -33,6 +35,7 @@ const LANG_FILTER_OPTIONS = [
 ]
 
 const VIDEO_URL_RE = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch|shorts|live|embed)|youtu\.be|vimeo\.com|player\.vimeo\.com)\//i
+const DIRECT_FILE_EXT_RE = /\.(mp4|m3u8|mpd|webm|mov|mkv|avi|flv|wmv|3gp)(\?.*)?$/i
 
 function fmtDuration(sec: number | null): string {
   if (!sec) return ''
@@ -41,8 +44,28 @@ function fmtDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+function validateSubmitUrl(raw: string): string | null {
+  const cleanUrl = raw.trim()
+  if (!cleanUrl) {
+    return 'Entrez le lien d’une vidéo YouTube ou Vimeo.'
+  }
+  if (cleanUrl.toLowerCase().startsWith('http://')) {
+    return 'Utilisez une adresse sécurisée HTTPS (https://...).'
+  }
+  if (DIRECT_FILE_EXT_RE.test(cleanUrl)) {
+    return 'Les fichiers vidéo directs (.mp4, .avi, .mkv…) ne sont pas pris en charge ici. Utilisez un lien YouTube ou Vimeo.'
+  }
+  if (!VIDEO_URL_RE.test(cleanUrl)) {
+    return 'Entrez une URL HTTPS valide (YouTube ou Vimeo).'
+  }
+  return null
+}
+
 export default function VideoLibraryScreen() {
   const auth = useContext(AuthContext)
+  const isTV = useIsTV()
+  const modalTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const [query, setQuery] = useState('')
   const [ageFilter, setAgeFilter] = useState('')
   const [langFilter, setLangFilter] = useState('')
@@ -68,6 +91,15 @@ export default function VideoLibraryScreen() {
   const [showSubmissionsModal, setShowSubmissionsModal] = useState(false)
   const [submissions, setSubmissions] = useState<VideoSubmission[]>([])
   const [submissionsLoading, setSubmissionsLoading] = useState(false)
+  const [submissionsError, setSubmissionsError] = useState('')
+
+  useEffect(() => {
+    return () => {
+      if (modalTransitionTimerRef.current) {
+        clearTimeout(modalTransitionTimerRef.current)
+      }
+    }
+  }, [])
 
   const handleSearch = async (override?: { age?: string; lang?: string }) => {
     if (!auth?.token) return
@@ -83,7 +115,7 @@ export default function VideoLibraryScreen() {
         language: nextLang || undefined,
         limit: 30,
       })
-      setResults(res.items)
+      setResults(Array.isArray(res?.items) ? res.items : [])
     } catch (err) {
       setResults([])
       setSearchError(getAuthErrorMessage(err, 'Impossible de rechercher les vidéos.'))
@@ -94,12 +126,15 @@ export default function VideoLibraryScreen() {
 
   const handleOpenSubmissions = async () => {
     if (!auth?.token) return
+    setSubmissionsError('')
     setShowSubmissionsModal(true)
     setSubmissionsLoading(true)
     try {
-      setSubmissions(await api.videos.mySubmissions(auth.token))
-    } catch {
+      const items = await api.videos.mySubmissions(auth.token)
+      setSubmissions(Array.isArray(items) ? items : [])
+    } catch (err) {
       setSubmissions([])
+      setSubmissionsError(getAuthErrorMessage(err, 'Impossible de charger vos vidéos soumises.'))
     } finally {
       setSubmissionsLoading(false)
     }
@@ -108,8 +143,9 @@ export default function VideoLibraryScreen() {
   const handleSubmitVideo = async () => {
     if (!auth?.token || submitting) return
     const cleanUrl = submitUrl.trim()
-    if (!VIDEO_URL_RE.test(cleanUrl)) {
-      setSubmitError('Entrez une URL HTTPS valide (YouTube ou Vimeo).')
+    const validationErr = validateSubmitUrl(cleanUrl)
+    if (validationErr) {
+      setSubmitError(validationErr)
       return
     }
     setSubmitError('')
@@ -121,9 +157,19 @@ export default function VideoLibraryScreen() {
         ageRating: submitAge,
         language: submitLang || undefined,
       })
+      if (!created?.id) {
+        throw new Error('Réponse inattendue du serveur lors de l’ajout de la vidéo.')
+      }
       await api.videos.approveSubmission(auth.token, created.id).catch(() => {})
       setSubmitUrl('')
-      setSubmitSuccess('Vidéo ajoutée et envoyée en validation !')
+      setSubmitSuccess(
+        created.validationStatus === 'APPROVED'
+          ? 'Vidéo ajoutée et déjà approuvée ! Vous pouvez l’ajouter à une playlist.'
+          : 'Vidéo ajoutée et envoyée en validation !',
+      )
+      if (created.validationStatus === 'APPROVED') {
+        setActionTarget({ id: created.id, title: created.title || cleanUrl })
+      }
     } catch (err) {
       setSubmitError(getAuthErrorMessage(err, 'Impossible d’ajouter cette vidéo.'))
     } finally {
@@ -136,14 +182,21 @@ export default function VideoLibraryScreen() {
     setShowActionModal(true)
   }
 
-  const pickPlaylist = () => {
+  // Defer opening second Modal on Android to prevent native WindowManager simultaneous-modal crash
+  const deferModalOpen = (openFn: () => void) => {
+    if (modalTransitionTimerRef.current) {
+      clearTimeout(modalTransitionTimerRef.current)
+    }
     setShowActionModal(false)
-    setShowPlaylistPicker(true)
+    modalTransitionTimerRef.current = setTimeout(openFn, 140)
+  }
+
+  const pickPlaylist = () => {
+    deferModalOpen(() => setShowPlaylistPicker(true))
   }
 
   const pickProfile = () => {
-    setShowActionModal(false)
-    setShowProfilePicker(true)
+    deferModalOpen(() => setShowProfilePicker(true))
   }
 
   return (
@@ -153,7 +206,7 @@ export default function VideoLibraryScreen() {
         <View style={styles.headerActions}>
           <TvFocusable
             style={styles.subBtn}
-            focusColor={TV_THEME.focusAccent}
+            focusColor={TV_THEME.brandBlue}
             onPress={() => { void handleOpenSubmissions() }}
             activeOpacity={0.8}
           >
@@ -171,7 +224,7 @@ export default function VideoLibraryScreen() {
       </View>
 
       <View style={styles.searchRow}>
-        <TextInput
+        <TvTextInput
           style={styles.input}
           placeholder="Rechercher une vidéo..."
           placeholderTextColor="#9ca3af"
@@ -180,6 +233,7 @@ export default function VideoLibraryScreen() {
           onSubmitEditing={() => { void handleSearch() }}
           returnKeyType="search"
           autoCorrect={false}
+          focusColor={TV_THEME.brandBlue}
         />
         <TvFocusable style={styles.searchBtn} focusColor={TV_THEME.gold} onPress={() => { void handleSearch() }} activeOpacity={0.8}>
           <Text style={styles.searchBtnText}>Chercher</Text>
@@ -190,31 +244,33 @@ export default function VideoLibraryScreen() {
         {AGE_FILTER_OPTIONS.map(opt => {
           const active = ageFilter === opt.value
           return (
-            <TouchableOpacity
+            <TvFocusable
               key={`age-${opt.value || 'all'}`}
               style={[styles.filterChip, active && styles.filterChipActive]}
+              focusColor={TV_THEME.brandBlue}
               onPress={() => {
                 setAgeFilter(opt.value)
                 if (searched) void handleSearch({ age: opt.value })
               }}
             >
               <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{opt.label}</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           )
         })}
         {LANG_FILTER_OPTIONS.map(opt => {
           const active = langFilter === opt.value
           return (
-            <TouchableOpacity
+            <TvFocusable
               key={`lang-${opt.value || 'all'}`}
               style={[styles.filterChip, active && styles.filterChipActive]}
+              focusColor={TV_THEME.brandBlue}
               onPress={() => {
                 setLangFilter(opt.value)
                 if (searched) void handleSearch({ lang: opt.value })
               }}
             >
               <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{opt.label}</Text>
-            </TouchableOpacity>
+            </TvFocusable>
           )
         })}
       </ScrollView>
@@ -224,14 +280,19 @@ export default function VideoLibraryScreen() {
       ) : searchError ? (
         <View style={styles.placeholder}>
           <Text style={styles.errorText}>{searchError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => { void handleSearch() }}>
+          <TvFocusable
+            style={styles.retryBtn}
+            focusColor={TV_THEME.gold}
+            hasTVPreferredFocus={isTV}
+            onPress={() => { void handleSearch() }}
+          >
             <Text style={styles.retryBtnText}>Réessayer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       ) : !searched ? (
         <View style={styles.placeholder}>
           <Text style={styles.placeholderText}>Saisissez un terme et lancez la recherche.</Text>
-          <TvFocusable style={styles.browseBtn} focusColor={TV_THEME.focusAccent} onPress={() => { void handleSearch() }} activeOpacity={0.85}>
+          <TvFocusable style={styles.browseBtn} focusColor={TV_THEME.brandBlue} onPress={() => { void handleSearch() }} activeOpacity={0.85}>
             <Text style={styles.browseBtnText}>Parcourir tout le catalogue</Text>
           </TvFocusable>
         </View>
@@ -244,11 +305,16 @@ export default function VideoLibraryScreen() {
           data={results}
           keyExtractor={v => v.id}
           contentContainerStyle={styles.list}
+          removeClippedSubviews={false}
           renderItem={({ item: v }) => (
             <View style={styles.card}>
-              <View style={styles.thumb}>
-                <Text style={styles.thumbIcon}>🎬</Text>
-              </View>
+              {v.thumbnailUrl ? (
+                <OptimizedImage uri={v.thumbnailUrl} variant="card" style={styles.thumbImg} recyclingKey={v.id} />
+              ) : (
+                <View style={styles.thumb}>
+                  <Text style={styles.thumbIcon}>🎬</Text>
+                </View>
+              )}
               <View style={styles.info}>
                 <Text style={styles.videoTitle} numberOfLines={2}>{v.title}</Text>
                 <View style={styles.tags}>
@@ -282,17 +348,33 @@ export default function VideoLibraryScreen() {
         <View style={styles.actionSheet}>
           <View style={styles.handle} />
           <Text style={styles.actionTitle} numberOfLines={1}>{actionTarget?.title}</Text>
-          <TouchableOpacity style={styles.actionItem} onPress={pickPlaylist} activeOpacity={0.7}>
+          <TvFocusable
+            style={styles.actionItem}
+            focusColor={TV_THEME.brandBlue}
+            hasTVPreferredFocus={isTV}
+            onPress={pickPlaylist}
+            activeOpacity={0.7}
+          >
             <Text style={styles.actionIcon}>📋</Text>
             <Text style={styles.actionLabel}>Ajouter à une playlist</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionItem} onPress={pickProfile} activeOpacity={0.7}>
+          </TvFocusable>
+          <TvFocusable
+            style={styles.actionItem}
+            focusColor={TV_THEME.brandBlue}
+            onPress={pickProfile}
+            activeOpacity={0.7}
+          >
             <Text style={styles.actionIcon}>♥</Text>
             <Text style={styles.actionLabel}>Ajouter aux favoris d&apos;un profil</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionCancel} onPress={() => setShowActionModal(false)} activeOpacity={0.7}>
+          </TvFocusable>
+          <TvFocusable
+            style={styles.actionCancel}
+            focusColor={TV_THEME.brandBlue}
+            onPress={() => setShowActionModal(false)}
+            activeOpacity={0.7}
+          >
             <Text style={styles.actionCancelText}>Annuler</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -307,7 +389,7 @@ export default function VideoLibraryScreen() {
           {submitError ? <Text style={styles.submitErr}>{submitError}</Text> : null}
           {submitSuccess ? <Text style={styles.submitOk}>{submitSuccess}</Text> : null}
 
-          <TextInput
+          <TvTextInput
             style={styles.modalInput}
             value={submitUrl}
             onChangeText={setSubmitUrl}
@@ -315,41 +397,68 @@ export default function VideoLibraryScreen() {
             autoCorrect={false}
             placeholder="https://www.youtube.com/watch?v=..."
             placeholderTextColor="#9ca3af"
+            focusColor={TV_THEME.brandBlue}
           />
 
           <View style={styles.modalChipRow}>
             {AGE_FILTER_OPTIONS.filter(o => o.value).map(o => (
-              <TouchableOpacity
+              <TvFocusable
                 key={o.value}
+                focusColor={TV_THEME.brandBlue}
                 style={[styles.filterChip, submitAge === o.value && styles.filterChipActive]}
                 onPress={() => setSubmitAge(o.value)}
               >
                 <Text style={[styles.filterChipText, submitAge === o.value && styles.filterChipTextActive]}>{o.label}</Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ))}
           </View>
 
           <View style={styles.modalChipRow}>
             {LANG_FILTER_OPTIONS.filter(o => o.value).map(o => (
-              <TouchableOpacity
+              <TvFocusable
                 key={o.value}
+                focusColor={TV_THEME.brandBlue}
                 style={[styles.filterChip, submitLang === o.value && styles.filterChipActive]}
                 onPress={() => setSubmitLang(o.value)}
               >
                 <Text style={[styles.filterChipText, submitLang === o.value && styles.filterChipTextActive]}>{o.label}</Text>
-              </TouchableOpacity>
+              </TvFocusable>
             ))}
           </View>
 
-          <TouchableOpacity
+          <TvFocusable
             style={[styles.modalPrimaryBtn, submitting && { opacity: 0.6 }]}
+            focusColor={TV_THEME.gold}
+            hasTVPreferredFocus={isTV}
             onPress={() => { void handleSubmitVideo() }}
             disabled={submitting}
           >
             {submitting
               ? <ActivityIndicator color="#fff" />
               : <Text style={styles.modalPrimaryBtnText}>Envoyer la vidéo</Text>}
-          </TouchableOpacity>
+          </TvFocusable>
+
+          {submitSuccess && actionTarget ? (
+            <TvFocusable
+              style={styles.modalSecondaryBtn}
+              focusColor={TV_THEME.brandBlue}
+              onPress={() => {
+                if (modalTransitionTimerRef.current) clearTimeout(modalTransitionTimerRef.current)
+                setShowSubmitModal(false)
+                modalTransitionTimerRef.current = setTimeout(() => setShowPlaylistPicker(true), 140)
+              }}
+            >
+              <Text style={styles.modalSecondaryBtnText}>📋 Ajouter à une playlist</Text>
+            </TvFocusable>
+          ) : null}
+
+          <TvFocusable
+            style={styles.actionCancel}
+            focusColor={TV_THEME.brandBlue}
+            onPress={() => setShowSubmitModal(false)}
+          >
+            <Text style={styles.actionCancelText}>Fermer</Text>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -361,6 +470,8 @@ export default function VideoLibraryScreen() {
           <Text style={styles.modalTitle}>Mes vidéos soumises</Text>
           {submissionsLoading ? (
             <ActivityIndicator style={{ marginVertical: 24 }} color="#1c90d8" />
+          ) : submissionsError ? (
+            <Text style={styles.submitErr}>{submissionsError}</Text>
           ) : submissions.length === 0 ? (
             <Text style={styles.emptySubText}>Aucune vidéo soumise pour le moment.</Text>
           ) : (
@@ -375,9 +486,14 @@ export default function VideoLibraryScreen() {
               )}
             />
           )}
-          <TouchableOpacity style={styles.actionCancel} onPress={() => setShowSubmissionsModal(false)}>
+          <TvFocusable
+            style={styles.actionCancel}
+            focusColor={TV_THEME.brandBlue}
+            hasTVPreferredFocus={isTV}
+            onPress={() => setShowSubmissionsModal(false)}
+          >
             <Text style={styles.actionCancelText}>Fermer</Text>
-          </TouchableOpacity>
+          </TvFocusable>
         </View>
       </Modal>
 
@@ -475,7 +591,8 @@ const styles = StyleSheet.create({
   retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   list: { padding: 16, gap: 10 },
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#f1f5f9', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
-  thumb: { width: 52, height: 40, backgroundColor: '#f0f8fd', borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  thumb: { width: 56, height: 42, backgroundColor: '#f0f8fd', borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  thumbImg: { width: 64, height: 40, borderRadius: 8, marginRight: 12 },
   thumbIcon: { fontSize: 20 },
   info: { flex: 1 },
   videoTitle: { fontSize: 13, fontWeight: '600', color: '#111827', lineHeight: 18 },
@@ -496,6 +613,8 @@ const styles = StyleSheet.create({
   modalChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   modalPrimaryBtn: { height: 46, backgroundColor: '#1c90d8', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   modalPrimaryBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  modalSecondaryBtn: { height: 44, backgroundColor: '#f0f9ff', borderWidth: 1, borderColor: '#bae6fd', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  modalSecondaryBtnText: { color: '#0369a1', fontSize: 14, fontWeight: '700' },
   submitErr: { color: '#dc2626', fontSize: 13, fontWeight: '600', marginBottom: 10 },
   submitOk: { color: '#16a34a', fontSize: 13, fontWeight: '600', marginBottom: 10 },
   emptySubText: { fontSize: 14, color: '#64748b', textAlign: 'center', paddingVertical: 24 },
@@ -503,7 +622,7 @@ const styles = StyleSheet.create({
   subTitle: { fontSize: 14, fontWeight: '600', color: '#0f172a' },
   subStatus: { fontSize: 12, color: '#64748b', marginTop: 2 },
   actionTitle: { fontSize: 13, color: '#6b7280', paddingHorizontal: 20, marginBottom: 8 },
-  actionItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14 },
+  actionItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderRadius: 12 },
   actionIcon: { fontSize: 20, marginRight: 14 },
   actionLabel: { fontSize: 15, color: '#111827', fontWeight: '500' },
   actionCancel: { marginHorizontal: 16, marginTop: 8, backgroundColor: '#f3f4f6', borderRadius: 14, paddingVertical: 14, alignItems: 'center' },

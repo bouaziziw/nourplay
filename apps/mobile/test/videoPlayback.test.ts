@@ -4,6 +4,8 @@ import {
   buildSafeEmbedUrl,
   detectContentType,
   formatNativePlayerError,
+  formatQualityLabel,
+  pickQualityOptions,
   validateVideoPlaybackUrl,
 } from '../src/utils/videoPlayback.ts'
 
@@ -65,4 +67,23 @@ test('formatNativePlayerError maps codec, network, and OOM errors to clear Frenc
   assert.match(formatNativePlayerError('MediaCodecVideoRenderer error: decoder failed'), /codec/i)
   assert.match(formatNativePlayerError('HTTP 504 gateway timeout'), /réseau/i)
   assert.match(formatNativePlayerError('EGL_BAD_ALLOC out of memory'), /mémoire/i)
+})
+
+test('formatQualityLabel and pickQualityOptions deduplicate, filter unsupported, and sort descending', () => {
+  assert.equal(formatQualityLabel(null), 'Auto')
+  assert.equal(formatQualityLabel(2160), '4K')
+  assert.equal(formatQualityLabel(1080), '1080p')
+  assert.equal(formatQualityLabel(720), '720p')
+
+  const options = pickQualityOptions([
+    { size: { width: 1280, height: 720 }, isSupported: true },
+    { size: { width: 3840, height: 2160 }, isSupported: true },
+    { size: { width: 1920, height: 1080 }, isSupported: true },
+    { size: { width: 1920, height: 1080 }, isSupported: true },
+    { size: { width: 7680, height: 4320 }, isSupported: false },
+  ])
+  assert.deepEqual(
+    options.map((o) => o.label),
+    ['4K', '1080p', '720p'],
+  )
 })
