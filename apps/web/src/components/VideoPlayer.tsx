@@ -211,6 +211,37 @@ export function VideoPlayer({
     resetHideTimer()
   }, [isMuted, sendPlayerCommand, resetHideTimer])
 
+  // Fullscreen management (définie avant handleVideoClick qui l'utilise)
+  const handleToggleFullscreen = useCallback(() => {
+    const doc = document as any
+    const container = containerRef.current as any
+
+    if (!doc.fullscreenElement && !doc.webkitFullscreenElement && !doc.mozFullScreenElement && !doc.msFullscreenElement) {
+      if (container?.requestFullscreen) {
+        container.requestFullscreen().catch(() => {})
+      } else if (container?.webkitRequestFullscreen) {
+        container.webkitRequestFullscreen()
+      } else if (container?.mozRequestFullScreen) {
+        container.mozRequestFullScreen()
+      } else if (container?.msRequestFullscreen) {
+        container.msRequestFullscreen()
+      }
+      setStatusMessage('Plein écran ⛶')
+    } else {
+      if (doc.exitFullscreen) {
+        doc.exitFullscreen().catch(() => {})
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen()
+      } else if (doc.mozCancelFullScreen) {
+        doc.mozCancelFullScreen()
+      } else if (doc.msExitFullscreen) {
+        doc.msExitFullscreen()
+      }
+      setStatusMessage('Écran normal')
+    }
+    resetHideTimer()
+  }, [resetHideTimer])
+
   // Click on video: afficher commandes, basculer play/pause, ou entrer plein écran
   const handleVideoClick = useCallback(() => {
     if (!showControls) {
@@ -247,37 +278,6 @@ export function VideoPlayer({
     setIsPlaying(true)
     setStatusMessage('Lecture en cours ▶')
   }, [sendPlayerCommand, setIsPlaying, setStatusMessage])
-
-  // Fullscreen management
-  const handleToggleFullscreen = useCallback(() => {
-    const doc = document as any
-    const container = containerRef.current as any
-
-    if (!doc.fullscreenElement && !doc.webkitFullscreenElement && !doc.mozFullScreenElement && !doc.msFullscreenElement) {
-      if (container?.requestFullscreen) {
-        container.requestFullscreen().catch(() => {})
-      } else if (container?.webkitRequestFullscreen) {
-        container.webkitRequestFullscreen()
-      } else if (container?.mozRequestFullScreen) {
-        container.mozRequestFullScreen()
-      } else if (container?.msRequestFullscreen) {
-        container.msRequestFullscreen()
-      }
-      setStatusMessage('Plein écran ⛶')
-    } else {
-      if (doc.exitFullscreen) {
-        doc.exitFullscreen().catch(() => {})
-      } else if (doc.webkitExitFullscreen) {
-        doc.webkitExitFullscreen()
-      } else if (doc.mozCancelFullScreen) {
-        doc.mozCancelFullScreen()
-      } else if (doc.msExitFullscreen) {
-        doc.msExitFullscreen()
-      }
-      setStatusMessage('Écran normal')
-    }
-    resetHideTimer()
-  }, [resetHideTimer])
 
   useEffect(() => {
     const handleFullscreenChange = () => {
