@@ -1,3 +1,4 @@
+import { classifyRefreshStatus } from './refreshStatus'
 function getApiUrl(): string {
   if (process.env.NEXT_PUBLIC_API_URL?.startsWith('/')) {
     return process.env.NEXT_PUBLIC_API_URL
@@ -26,8 +27,18 @@ export function setOnTokenUpdate(callback: ((token: string) => void) | null) {
   onTokenUpdateCallback = callback
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-  if (activeRefreshPromise) return activeRefreshPromise
+export type RefreshOutcome =
+  | { status: 'ok'; accessToken: string }
+  /** Server definitively rejected the session (no/expired/revoked refresh token). */
+  | { status: 'invalid' }
+  /** Network error, timeout, 5xx or 429: the session may still be valid, never log out. */
+  | { status: 'transient' }
+
+async function refreshAccessTokenDetailed(): Promise<RefreshOutcome> {
+  if (activeRefreshPromise) {
+    const token = await activeRefreshPromise
+    return token ? { status: 'ok', accessToken: token } : lastRefreshOutcome
+  }
   activeRefreshPromise = (async () => {
     try {
       const res = await fetch(`${API_URL}/auth/refresh`, {
@@ -35,20 +46,34 @@ async function refreshAccessToken(): Promise<string | null> {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       })
-      if (!res.ok) return null
+      const kind = classifyRefreshStatus(res.status)
+      if (kind !== 'ok') {
+        lastRefreshOutcome = { status: kind }
+        return null
+      }
       const data = await res.json().catch(() => null) as { accessToken?: string } | null
       if (data?.accessToken) {
         onTokenUpdateCallback?.(data.accessToken)
         return data.accessToken
       }
+      lastRefreshOutcome = { status: 'invalid' }
       return null
     } catch {
+      lastRefreshOutcome = { status: 'transient' }
       return null
     } finally {
       activeRefreshPromise = null
     }
   })()
-  return activeRefreshPromise
+  const token = await activeRefreshPromise
+  return token ? { status: 'ok', accessToken: token } : lastRefreshOutcome
+}
+
+let lastRefreshOutcome: RefreshOutcome = { status: 'invalid' }
+
+async function refreshAccessToken(): Promise<string | null> {
+  const outcome = await refreshAccessTokenDetailed()
+  return outcome.status === 'ok' ? outcome.accessToken : null
 }
 
 async function request<T>(path: string, init: RequestInit = {}, isRetry = false): Promise<T> {
@@ -533,6 +558,9 @@ export const api = {
       const accessToken = await refreshAccessToken()
       return accessToken ? { accessToken } : undefined
     },
+
+    /** Like refresh() but distinguishes a rejected session from a transient failure. */
+    refreshSession: refreshAccessTokenDetailed,
 
     verifyEmail: (token: string) =>
       request<{ verified: boolean }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
