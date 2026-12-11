@@ -257,9 +257,14 @@ export default function WatchScreen({ route, navigation }: Props) {
 
   // Videos whose owner disabled embedding / removed them: skipped for this session so the
   // child never lands on them again. (Server-side flag for the parent: see follow-up.)
-  const handleUnavailable = useCallback(() => {
+  const handleUnavailable = useCallback((kind: string) => {
     unavailableVideoIds.add(videoId)
-  }, [videoId])
+    // Permanent, video-level failures are recorded server-side so they are hidden from every
+    // child view and flagged to the parent. Region/age restrictions are viewer-specific: not sent.
+    if (auth?.token && (kind === 'embed-disabled' || kind === 'removed')) {
+      api.videos.reportEmbedStatus(auth.token, videoId, kind).catch(() => {})
+    }
+  }, [videoId, auth?.token])
 
   const handleSelectVideo = useCallback(
     (nextId: string) => {

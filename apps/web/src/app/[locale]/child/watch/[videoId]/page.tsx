@@ -137,6 +137,14 @@ export default function ChildWatchPage() {
       .catch(() => {})
   }, [token, session?.profileId, videoId])
 
+  // Permanent embed failure (owner-disabled / removed): record it so it is hidden from child
+  // views and flagged to the parent. Other kinds are viewer-specific and not reported.
+  const handleUnavailable = (kind: string) => {
+    if (token && (kind === 'embed-disabled' || kind === 'removed')) {
+      api.videos.reportEmbedStatus(token, videoId, kind).catch(() => {})
+    }
+  }
+
   const handleWatched = (durationSec: number, completed: boolean) => {
     if (!token || !session?.profileId) return
     api.users.recordWatch(token, session.profileId, {
@@ -367,6 +375,7 @@ export default function ChildWatchPage() {
                 startAt={startAt}
                 ccEnabled={ccEnabled}
                 onWatched={handleWatched}
+                onUnavailable={handleUnavailable}
                 onProgress={handleProgress}
                 onNext={nextVideo ? () => router.push(`/${locale}/child/watch/${nextVideo.id}${playlistId ? `?playlist=${playlistId}` : ''}`) : undefined}
                 onBack={() => router.push(playlistId ? `/${locale}/child/playlists/${playlistId}` : `/${locale}/child/playlists`)}

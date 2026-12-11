@@ -832,6 +832,14 @@ export const api = {
         bearer(token),
       ),
 
+    /** Flags a video whose embed is permanently unplayable (owner-disabled / removed). */
+    reportEmbedStatus: (token: string, id: string, kind: 'embed-disabled' | 'removed') =>
+      request<{ videoId: string; embedStatus: string }>(`/videos/${id}/embed-status`, {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
+        ...bearer(token),
+      }),
+
     getSimilar: (token: string, id: string, limit = 8) =>
       request<VideoSummary[]>(`/videos/${id}/similar?limit=${limit}`, bearer(token)),
   },
