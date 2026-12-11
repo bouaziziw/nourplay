@@ -20,7 +20,7 @@ import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
-import { getViewingDenial, isValidTimeZone, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { getViewingDenial, isValidTimeZone, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -1269,8 +1269,8 @@ export class UserService implements OnModuleInit {
 
   async getDailyWatchTime(userId: string, profileId: string): Promise<{ watchedSec: number; isViewingBlocked: boolean }> {
     const profile = await this.assertProfileOwner(userId, profileId)
-    const now = new Date()
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } })
+    const startOfDay = startOfLocalDay(new Date(), owner?.timezone)
     const agg = await this.prisma.watchHistory.aggregate({
       where: { profileId, watchedAt: { gte: startOfDay } },
       _sum: { durationWatchedSec: true },

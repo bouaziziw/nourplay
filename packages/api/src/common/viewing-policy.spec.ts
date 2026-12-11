@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getViewingDenial, isOutsideBedtime, isValidTimeZone, isWithinSchedule } from './viewing-policy'
+import { getViewingDenial, isDailyLimitReached, isOutsideBedtime, isValidTimeZone, isWithinSchedule, startOfLocalDay } from './viewing-policy'
 
 // 2026-12-09 is a Wednesday
 const at = (hh: number, mm = 0) => new Date(2026, 11, 9, hh, mm)
@@ -70,6 +70,28 @@ describe('viewing-policy', () => {
       expect(isValidTimeZone('Not/AZone')).toBe(false)
       expect(isValidTimeZone('')).toBe(false)
       expect(isValidTimeZone(42)).toBe(false)
+    })
+  })
+
+  describe('daily limit', () => {
+    it('matches the client rule: whole minutes >= limit, null/0 = unlimited', () => {
+      expect(isDailyLimitReached(30, 30 * 60)).toBe(true)
+      expect(isDailyLimitReached(30, 30 * 60 - 1)).toBe(false)
+      expect(isDailyLimitReached(null, 99999)).toBe(false)
+      expect(isDailyLimitReached(0, 99999)).toBe(false)
+    })
+
+    it('is the last rule: block, schedule and bedtime win', () => {
+      expect(getViewingDenial({ dailyLimitMin: 10, watchedTodaySec: 600 })).toBe('DAILY_LIMIT')
+      expect(getViewingDenial({ isViewingBlocked: true, dailyLimitMin: 10, watchedTodaySec: 600 })).toBe('BLOCKED')
+      expect(getViewingDenial({ dailyLimitMin: 10, watchedTodaySec: 599 })).toBeNull()
+    })
+
+    it('computes the start of the day in the household zone', () => {
+      const instant = new Date('2026-12-14T23:30:00Z') // Tue 00:30 in Paris (UTC+1), still Mon 18:30 in New York
+      expect(startOfLocalDay(instant, 'Europe/Paris').toISOString()).toBe('2026-12-14T23:00:00.000Z') // Tue 00:00 Paris
+      expect(startOfLocalDay(instant, 'UTC').toISOString()).toBe('2026-12-14T00:00:00.000Z')
+      expect(startOfLocalDay(instant, 'America/New_York').toISOString()).toBe('2026-12-14T05:00:00.000Z') // Mon 00:00 NY (UTC-5)
     })
   })
 })

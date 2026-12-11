@@ -20,7 +20,7 @@ import { VideoValidationService, extractRejectionReason } from './video-validati
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { allowedAgeRatings } from '../../common/age-utils'
-import { getViewingDenial, VIEWING_DENIAL_MESSAGES, type ViewingDenialReason } from '../../common/viewing-policy'
+import { getViewingDenial, startOfLocalDay, VIEWING_DENIAL_MESSAGES, type ViewingDenialReason } from '../../common/viewing-policy'
 import { safeFetch } from '../../common/http/safe-fetch'
 import { SubmitVideoDto } from './dto/submit-video.dto'
 
@@ -391,14 +391,25 @@ export class VideoService implements OnModuleInit {
       try {
         const profile = await this.prisma.childProfile.findFirst({
           where: { id: profileId, userId, deletedAt: null },
-          select: { isViewingBlocked: true, viewingSchedule: true, bedtimeStart: true, bedtimeEnd: true, user: { select: { timezone: true } } },
+          select: { isViewingBlocked: true, viewingSchedule: true, bedtimeStart: true, bedtimeEnd: true, dailyLimitMin: true, user: { select: { timezone: true } } },
         })
         if (profile) {
+          // Daily limit: only hit the history table when a limit is actually configured.
+          let watchedTodaySec = 0
+          if (profile.dailyLimitMin && profile.dailyLimitMin > 0) {
+            const agg = await this.prisma.watchHistory.aggregate({
+              where: { profileId, watchedAt: { gte: startOfLocalDay(new Date(), profile.user?.timezone) } },
+              _sum: { durationWatchedSec: true },
+            })
+            watchedTodaySec = agg._sum.durationWatchedSec ?? 0
+          }
           denial = getViewingDenial({
             isViewingBlocked: profile.isViewingBlocked,
             viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
             bedtimeStart: profile.bedtimeStart,
             bedtimeEnd: profile.bedtimeEnd,
+            dailyLimitMin: profile.dailyLimitMin,
+            watchedTodaySec,
           }, new Date(), profile.user?.timezone)
         }
       } catch (err: any) {

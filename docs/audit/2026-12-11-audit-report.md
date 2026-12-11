@@ -79,7 +79,7 @@ Branches are stacked, in this order (each contains the previous):
 
 | Suite | Result at end of this work | New tests cover |
 |---|---|---|
-| API (vitest) | **305 / 305 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
+| API (vitest) | **311 / 311 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
 | Web (node:test) | **28 / 28 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
 | Mobile (node:test) | **46 / 47 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
 
@@ -116,7 +116,11 @@ Open items, most important first:
    child app runs with the parent's token, so a tampered client could call `PATCH /users/me/timezone`
    to shift the zone; the real fix is requiring the parent PIN/password for that call. Families with
    several time zones are not supported (one zone per account).
-2. **Daily limit** is still client-enforced (and notified), not refused when serving a video.
+2. **Daily limit (fixed in `fix/daily-limit-server`)**: `GET /videos/:id` for a child profile now refuses
+   a new video once the day's watched time reaches the limit (same rule as the clients; day boundary
+   in the household timezone). Not enforced on `recordWatch` (would drop the final progress event),
+   so a video already playing is not cut by the server; clients still end it. Web/mobile show the
+   generic load error for that 403 rather than a dedicated "limit reached" message.
 3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
    (existing behaviour); only parent block does.
 4. **No request cache/dedup layer** (React Query/SWR) on web or mobile. The TV aggregate re-reads the

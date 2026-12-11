@@ -384,6 +384,31 @@ describe('VideoService', () => {
       expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
     })
 
+    it('refuses a new video once the daily limit is reached (server-side, not only the client)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: 30, user: { timezone: 'Europe/Paris' } })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 30 * 60 } }) }
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(/Limite de temps quotidienne/)
+    })
+
+    it('does not query watch history when no daily limit is configured', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: null, user: { timezone: null } })
+      prisma.watchHistory = { aggregate: vi.fn() }
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+      expect(prisma.watchHistory.aggregate).not.toHaveBeenCalled()
+    })
+
+    it('allows a new video while under the daily limit', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: 30, user: { timezone: null } })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 29 * 60 + 59 } }) }
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+    })
+
     it('refuses playback outside the allowed schedule', async () => {
       // No slot for any day: always outside the schedule
       prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, bedtimeStart: null, bedtimeEnd: null })

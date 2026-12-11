@@ -6,19 +6,24 @@
 
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 
-export type ViewingDenialReason = 'BLOCKED' | 'OUTSIDE_SCHEDULE' | 'BEDTIME'
+export type ViewingDenialReason = 'BLOCKED' | 'OUTSIDE_SCHEDULE' | 'BEDTIME' | 'DAILY_LIMIT'
 
 export interface ViewingPolicyProfile {
   isViewingBlocked?: boolean | null
   viewingSchedule?: Record<string, string[]> | null
   bedtimeStart?: string | null
   bedtimeEnd?: string | null
+  /** Daily limit in minutes; null/0 = unlimited. */
+  dailyLimitMin?: number | null
+  /** Seconds already watched today (caller computes it from `startOfLocalDay`). */
+  watchedTodaySec?: number | null
 }
 
 export const VIEWING_DENIAL_MESSAGES: Record<ViewingDenialReason, string> = {
   BLOCKED: 'Le visionnage a été mis en pause par un parent.',
   OUTSIDE_SCHEDULE: 'Visionnage non autorisé en dehors des plages horaires configurées',
   BEDTIME: 'Mode coucher actif : le visionnage est suspendu pendant l’heure du coucher',
+  DAILY_LIMIT: 'Limite de temps quotidienne atteinte',
 }
 
 /** True when `tz` is an IANA zone the runtime knows (e.g. "Europe/Paris"). */
@@ -82,6 +87,36 @@ export function isOutsideBedtime(
   return current < bedtimeStart && current > bedtimeEnd
 }
 
+/** Same rule as the clients: whole minutes watched >= limit; null or <= 0 means no limit. */
+export function isDailyLimitReached(dailyLimitMin: number | null | undefined, watchedSec: number): boolean {
+  if (dailyLimitMin == null || dailyLimitMin <= 0) return false
+  return Math.floor(watchedSec / 60) >= dailyLimitMin
+}
+
+/**
+ * Start (00:00) of the current day in `timeZone` (server local day when unset), as an instant.
+ * Off by at most the DST shift on the two transition days of the year.
+ */
+export function startOfLocalDay(now = new Date(), timeZone?: string | null): Date {
+  if (!timeZone || !isValidTimeZone(timeZone)) {
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const n = (t: string) => Number(parts.find((p) => p.type === t)?.value)
+  const localAsUtc = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'))
+  const offsetMs = localAsUtc - Math.floor(now.getTime() / 1000) * 1000
+  return new Date(Date.UTC(n('year'), n('month') - 1, n('day')) - offsetMs)
+}
+
 /** Returns the first rule that denies viewing, or null when viewing is allowed. */
 export function getViewingDenial(
   profile: ViewingPolicyProfile,
@@ -91,5 +126,6 @@ export function getViewingDenial(
   if (profile.isViewingBlocked) return 'BLOCKED'
   if (!isWithinSchedule(profile.viewingSchedule, now, timeZone)) return 'OUTSIDE_SCHEDULE'
   if (!isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd, now, timeZone)) return 'BEDTIME'
+  if (isDailyLimitReached(profile.dailyLimitMin, profile.watchedTodaySec ?? 0)) return 'DAILY_LIMIT'
   return null
 }
