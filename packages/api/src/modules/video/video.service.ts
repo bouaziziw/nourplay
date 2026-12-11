@@ -391,7 +391,7 @@ export class VideoService implements OnModuleInit {
       try {
         const profile = await this.prisma.childProfile.findFirst({
           where: { id: profileId, userId, deletedAt: null },
-          select: { isViewingBlocked: true, viewingSchedule: true, bedtimeStart: true, bedtimeEnd: true },
+          select: { isViewingBlocked: true, viewingSchedule: true, bedtimeStart: true, bedtimeEnd: true, user: { select: { timezone: true } } },
         })
         if (profile) {
           denial = getViewingDenial({
@@ -399,7 +399,7 @@ export class VideoService implements OnModuleInit {
             viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
             bedtimeStart: profile.bedtimeStart,
             bedtimeEnd: profile.bedtimeEnd,
-          })
+          }, new Date(), profile.user?.timezone)
         }
       } catch (err: any) {
         if (!err?.message?.includes('is_viewing_blocked') && err?.code !== 'P2021' && err?.code !== 'P2022') {

@@ -21,15 +21,45 @@ export const VIEWING_DENIAL_MESSAGES: Record<ViewingDenialReason, string> = {
   BEDTIME: 'Mode coucher actif : le visionnage est suspendu pendant l’heure du coucher',
 }
 
-function hhmm(now: Date): string {
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+/** True when `tz` is an IANA zone the runtime knows (e.g. "Europe/Paris"). */
+export function isValidTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== 'string' || tz.length === 0 || tz.length > 64) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
 }
 
-export function isWithinSchedule(schedule: Record<string, string[]> | null | undefined, now = new Date()): boolean {
+/** Weekday index (0 = Sunday) and "HH:mm" of `now` in `timeZone`; server local time when no zone is set. */
+function clock(now: Date, timeZone?: string | null): { day: number; hhmm: string } {
+  if (timeZone && isValidTimeZone(timeZone)) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now)
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+    return { day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')), hhmm: `${get('hour')}:${get('minute')}` }
+  }
+  return {
+    day: now.getDay(),
+    hhmm: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+  }
+}
+
+export function isWithinSchedule(
+  schedule: Record<string, string[]> | null | undefined,
+  now = new Date(),
+  timeZone?: string | null,
+): boolean {
   if (!schedule) return true
-  const slots = schedule[DAY_KEYS[now.getDay()]]
+  const { day, hhmm: current } = clock(now, timeZone)
+  const slots = schedule[DAY_KEYS[day]]
   if (!slots?.length) return false
-  const current = hhmm(now)
   return slots.some((slot) => {
     const [start, end] = slot.split('-')
     return current >= start && current <= end
@@ -37,9 +67,14 @@ export function isWithinSchedule(schedule: Record<string, string[]> | null | und
 }
 
 /** True when `now` is NOT inside the bedtime window (i.e. watching is allowed). */
-export function isOutsideBedtime(bedtimeStart?: string | null, bedtimeEnd?: string | null, now = new Date()): boolean {
+export function isOutsideBedtime(
+  bedtimeStart?: string | null,
+  bedtimeEnd?: string | null,
+  now = new Date(),
+  timeZone?: string | null,
+): boolean {
   if (!bedtimeStart || !bedtimeEnd) return true
-  const current = hhmm(now)
+  const { hhmm: current } = clock(now, timeZone)
   if (bedtimeStart <= bedtimeEnd) {
     return current < bedtimeStart || current > bedtimeEnd
   }
@@ -48,9 +83,13 @@ export function isOutsideBedtime(bedtimeStart?: string | null, bedtimeEnd?: stri
 }
 
 /** Returns the first rule that denies viewing, or null when viewing is allowed. */
-export function getViewingDenial(profile: ViewingPolicyProfile, now = new Date()): ViewingDenialReason | null {
+export function getViewingDenial(
+  profile: ViewingPolicyProfile,
+  now = new Date(),
+  timeZone?: string | null,
+): ViewingDenialReason | null {
   if (profile.isViewingBlocked) return 'BLOCKED'
-  if (!isWithinSchedule(profile.viewingSchedule, now)) return 'OUTSIDE_SCHEDULE'
-  if (!isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd, now)) return 'BEDTIME'
+  if (!isWithinSchedule(profile.viewingSchedule, now, timeZone)) return 'OUTSIDE_SCHEDULE'
+  if (!isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd, now, timeZone)) return 'BEDTIME'
   return null
 }

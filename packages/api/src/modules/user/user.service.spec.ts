@@ -72,6 +72,19 @@ describe('UserService', () => {
     service = new UserService(prisma as never, subscriptionService as never)
   })
 
+  describe('updateTimezone', () => {
+    it('stores a valid IANA zone', async () => {
+      prisma.user.update.mockResolvedValue({ id: 'u-1', timezone: 'Europe/Paris' })
+      expect(await service.updateTimezone('u-1', 'Europe/Paris')).toEqual({ id: 'u-1', timezone: 'Europe/Paris' })
+      expect(prisma.user.update.mock.calls[0][0].data).toEqual({ timezone: 'Europe/Paris' })
+    })
+
+    it('rejects an unknown zone and writes nothing', async () => {
+      await expect(service.updateTimezone('u-1', 'Mars/Olympus')).rejects.toThrow(BadRequestException)
+      expect(prisma.user.update).not.toHaveBeenCalled()
+    })
+  })
+
   // ── findById ──────────────────────────────────────────────────
 
   describe('findById', () => {

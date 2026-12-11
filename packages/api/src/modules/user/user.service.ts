@@ -20,7 +20,7 @@ import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
-import { getViewingDenial, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { getViewingDenial, isValidTimeZone, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -204,6 +204,15 @@ export class UserService implements OnModuleInit {
       where: { id: userId },
       data: { locale },
       select: { id: true, locale: true },
+    })
+  }
+
+  async updateTimezone(userId: string, timezone: string) {
+    if (!isValidTimeZone(timezone)) throw new BadRequestException('Fuseau horaire invalide')
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { timezone },
+      select: { id: true, timezone: true },
     })
   }
 
@@ -565,6 +574,7 @@ export class UserService implements OnModuleInit {
           isViewingBlocked: true,
           bedtimeStart: true,
           bedtimeEnd: true,
+          user: { select: { timezone: true } },
         },
       }),
       this.prisma.video.findUnique({
@@ -580,7 +590,7 @@ export class UserService implements OnModuleInit {
       viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
       bedtimeStart: profile.bedtimeStart,
       bedtimeEnd: profile.bedtimeEnd,
-    })
+    }, new Date(), profile.user?.timezone)
     if (denial) throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
 
     const entry = await this.prisma.watchHistory.create({

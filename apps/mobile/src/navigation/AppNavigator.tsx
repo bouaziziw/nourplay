@@ -26,6 +26,7 @@ import ParentTabNavigator from './ParentTabNavigator'
 import ParentPlaylistDetailScreen from '../screens/parent/ParentPlaylistDetailScreen'
 import ParentPlaylistEditScreen from '../screens/parent/ParentPlaylistEditScreen'
 import ParentProfileEditScreen from '../screens/parent/ParentProfileEditScreen'
+import { useHouseholdTimezone } from '../hooks/useHouseholdTimezone'
 
 export type RootStackParamList = {
   Login: undefined
@@ -60,6 +61,8 @@ export default function AppNavigator() {
   const childCtx = useContext(ChildSessionContext)
 
   usePushNotifications(auth?.token ?? null)
+  // Only from the unlocked parent area: a child session must not be able to change the household zone.
+  useHouseholdTimezone(auth?.parentModeUnlocked ? auth.token : null)
 
   if (!auth || !childCtx) return null
 

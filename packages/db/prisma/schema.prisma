@@ -151,6 +151,8 @@ model User {
 
   // Méta
   locale              String    @default("fr")
+  /// IANA zone of the household (e.g. "Europe/Paris"). Null = legacy behaviour (server clock) for schedules/bedtime.
+  timezone            String?
   weeklyDigestEnabled Boolean   @default(true) @map("weekly_digest_enabled")
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt

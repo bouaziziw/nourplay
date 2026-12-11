@@ -33,6 +33,7 @@ Branches are stacked, in this order (each contains the previous):
 | 14 | TV home issues ~24 requests at startup (one per playlist, sequential batches of 5); on a TV without a child profile it fell back to the parent's unfiltered playlist list | N+1 in `PlaylistsScreen` | High | perf/tv-home-aggregate |
 | 15 | No error boundary anywhere (render error = blank/default page); child favorites/history swallowed network errors and showed a false empty state ("Aucun favori") | No `error.tsx`; `.catch(() => {})` | Medium | G5 |
 | 16 | Icon-only buttons without accessible name (4), no `<main>` on auth pages, no `prefers-reduced-motion`, small touch targets (47 controls of 24–36 px, mostly parent dashboard) | Missing a11y basics | Medium | G2 |
+| 18 | Viewing schedule and bedtime were evaluated with the server's clock (`getHours()`), so on a UTC host a "16:00–18:00" slot was off by the family's UTC offset | No household timezone stored | High | fix/viewing-timezone |
 | 17 | Parent could not see which videos are hidden from children (embedStatus not exposed) | API select omitted the field | Low | G5 |
 
 ## 2. Fixes and files
@@ -68,6 +69,9 @@ Branches are stacked, in this order (each contains the previous):
 - **G5 states** — `web/src/components/LoadError.tsx`, `web/src/app/[locale]/error.tsx`, child
   favorites/history pages, parent `dashboard/playlists/[id]/page.tsx` badge, API `playlist.service.ts`
   (exposes `embedStatus`).
+- **Timezone** — `packages/db` (`User.timezone`, migration `20261211150000_user_timezone`, **not applied**),
+  API `common/viewing-policy.ts` (zone-aware `clock`, `isValidTimeZone`), `user.service.ts`/`user.controller.ts`
+  (`PATCH /users/me/timezone`), `video.service.ts`, web + mobile `useHouseholdTimezone`.
 - **TV aggregate** — API `GET /playlists/child-home` (`playlist.controller.ts`, `playlist.service.ts`
   `findChildHome`), mobile `api.ts` (`childHome`), `PlaylistsScreen.tsx`.
 
@@ -75,9 +79,9 @@ Branches are stacked, in this order (each contains the previous):
 
 | Suite | Result at end of this work | New tests cover |
 |---|---|---|
-| API (vitest) | **297 / 297 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate |
-| Web (node:test) | **27 / 27 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
-| Mobile (node:test) | **45 / 46 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
+| API (vitest) | **305 / 305 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
+| Web (node:test) | **28 / 28 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
+| Mobile (node:test) | **46 / 47 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
 
 (Baseline test counts at the start of the work were not recorded, so no before/after is given for tests.)
 
@@ -106,9 +110,12 @@ seeded backend / device.
 ## 5. Remaining work and risks
 
 Open items, most important first:
-1. **Timezone**: viewing schedule and bedtime use the server's local clock (`getHours()`); on a UTC
-   host a "16:00–18:00" slot is off by the family's UTC offset. Needs a per-household/profile
-   timezone (migration) or a client-sent timezone.
+1. **Timezone (fixed in `fix/viewing-timezone`, needs the migration)**: `User.timezone` (nullable IANA
+   zone) is set by the parent web/mobile apps (unlocked parent area only) and used by the server for
+   schedules and bedtime. Until it is set, behaviour is unchanged (server clock). Residual risk: the
+   child app runs with the parent's token, so a tampered client could call `PATCH /users/me/timezone`
+   to shift the zone; the real fix is requiring the parent PIN/password for that call. Families with
+   several time zones are not supported (one zone per account).
 2. **Daily limit** is still client-enforced (and notified), not refused when serving a video.
 3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
    (existing behaviour); only parent block does.

@@ -67,6 +67,12 @@ export class UserController {
     return this.userService.updateLocale(user.sub, body.locale)
   }
 
+  @Patch('me/timezone')
+  @ApiOperation({ summary: 'Définir le fuseau horaire du foyer (plages horaires et mode coucher)' })
+  updateTimezone(@CurrentUser() user: JwtPayload, @Body() body: { timezone: string }) {
+    return this.userService.updateTimezone(user.sub, body.timezone)
+  }
+
   @Patch('me/digest')
   @ApiOperation({ summary: 'Activer ou désactiver le résumé hebdomadaire par email' })
   updateDigest(@CurrentUser() user: JwtPayload, @Body() body: { enabled: boolean }) {

@@ -434,6 +434,14 @@ export const api = {
     getLimits: (token: string) =>
       request<AccountLimits>('/users/me/limits', bearer(token)),
 
+    /** Household timezone (IANA): the server evaluates viewing schedules and bedtime in this zone. */
+    updateTimezone: (token: string, timezone: string) =>
+      request<{ id: string; timezone: string | null }>('/users/me/timezone', {
+        method: 'PATCH',
+        body: JSON.stringify({ timezone }),
+        ...bearer(token),
+      }),
+
     updateLocale: (token: string, locale: string) =>
       request<{ id: string; locale: string }>('/users/me/locale', {
         method: 'PATCH',
