@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useCallback, useState } from 'react'
 import { isTvDevice } from '../hooks/useTvNavigation'
+import { classifyEmbedError, parseYouTubeErrorMessage, type EmbedErrorInfo } from '../lib/embedError'
 
 interface Props {
   embedUrl: string
@@ -16,6 +17,8 @@ interface Props {
   tvMode?: boolean
   onNext?: () => void
   onBack?: () => void
+  /** Called once when the embed is permanently unplayable (owner-disabled, removed). */
+  onUnavailable?: (kind: string) => void
 }
 
 function buildSafeEmbedUrl(raw: string, startAt = 0, ccEnabled = false, autoStart = false): string {
@@ -39,7 +42,7 @@ function buildSafeEmbedUrl(raw: string, startAt = 0, ccEnabled = false, autoStar
       const autoplayParam = autoStart ? '&autoplay=1&mute=1' : '&autoplay=0'
 
       // Enable JS API so remote commands (play, pause, seek, mute) work reliably
-      return `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : '')}${autoplayParam}${start}${cc}`
+      return `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : '')}${autoplayParam}${start}${cc}`
     }
 
     // Vimeo
@@ -79,6 +82,7 @@ export function VideoPlayer({
   autoMarkCompleteAfterSec = 300,
   tvMode,
   onNext,
+  onUnavailable,
 }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -95,6 +99,7 @@ export function VideoPlayer({
   const [statusMessage, setStatusMessage] = useState<string>('')
   const [, setPlayerReady] = useState<boolean>(false)
   const [showControls, setShowControls] = useState<boolean>(false)
+  const [embedError, setEmbedError] = useState<EmbedErrorInfo | null>(null)
 
   useEffect(() => {
     if (tvMode !== undefined) {
@@ -122,6 +127,7 @@ export function VideoPlayer({
     setPlayerReady(false)
     setIsPlaying(false)
     setShowControls(false)
+    setEmbedError(null)
 
     const completeTimer = setTimeout(() => {
       completedRef.current = true
@@ -273,11 +279,38 @@ export function VideoPlayer({
   const handleIframeLoad = useCallback(() => {
     setPlayerReady(true)
 
+    // Subscribe to YouTube IFrame API events (needed to receive onError 101/150).
+    try {
+      iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')
+    } catch {
+      // Cross-origin failures are non-fatal
+    }
+
     // Auto-play the video - send play command
     sendPlayerCommand('playVideo')
     setIsPlaying(true)
     setStatusMessage('Lecture en cours ▶')
   }, [sendPlayerCommand, setIsPlaying, setStatusMessage])
+
+  // Owner-disabled / removed video: show a clear message, report it, then move on.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== iframeRef.current?.contentWindow) return
+      const code = parseYouTubeErrorMessage(e.origin, e.data)
+      if (code !== null) setEmbedError(classifyEmbedError(code))
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+
+  useEffect(() => {
+    if (!embedError?.permanent) return
+    onUnavailable?.(embedError.kind)
+    if (!onNext) return
+    const t = setTimeout(onNext, 3000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedError])
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -424,7 +457,7 @@ export function VideoPlayer({
         }`}
         style={isFullscreen ? { height: '100vh' } : { paddingBottom: '56.25%' }}
       >
-        <iframe
+        {!embedError && (<iframe
           ref={iframeRef}
           onLoad={handleIframeLoad}
           className="absolute inset-0 w-full h-full object-contain"
@@ -435,7 +468,32 @@ export function VideoPlayer({
           loading="eager"
           referrerPolicy="strict-origin"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
-        />
+        />)}
+
+        {embedError && (
+          <div
+            role="alert"
+            className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950 p-6 text-center text-white"
+          >
+            <div className="text-4xl" aria-hidden="true">🚫</div>
+            <h2 className="text-lg font-black sm:text-2xl">Vidéo non disponible</h2>
+            <p className="max-w-md text-sm text-slate-300 sm:text-base">{embedError.message}</p>
+            {embedError.permanent && onNext ? (
+              <>
+                <p className="text-xs text-slate-400">Passage à la vidéo suivante…</p>
+                <button
+                  type="button"
+                  data-tv-focus="primary"
+                  autoFocus
+                  onClick={onNext}
+                  className="min-h-[48px] rounded-xl bg-[#1c90d8] px-6 py-2 font-black text-white hover:bg-sky-400 focus:outline-none focus:ring-4 focus:ring-amber-400"
+                >
+                  Vidéo suivante ▶
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
 
         {/* Click detection layer over video to toggle controls / play-pause */}
         <div
