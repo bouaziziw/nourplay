@@ -15,7 +15,7 @@ export default function LocaleNotFound() {
         </p>
         <Link
           href={`/${locale}`}
-          className="inline-flex items-center justify-center h-10 px-6 bg-[#1c90d8] text-white rounded-xl text-sm font-medium hover:opacity-95 transition-opacity"
+          className="inline-flex items-center justify-center h-10 px-6 bg-primary-600 text-white rounded-xl text-sm font-medium hover:opacity-95 transition-opacity"
         >
           Retour à l&apos;accueil
         </Link>

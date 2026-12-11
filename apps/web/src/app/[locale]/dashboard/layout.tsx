@@ -48,7 +48,7 @@ function DashboardNav() {
                 key={link.href}
                 href={href}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
-                  active ? 'bg-[#1c90d8]/10 text-[#1c90d8] border border-[#1c90d8]/30' : 'text-slate-900 hover:text-[#1c90d8] hover:bg-sky-50/50'
+                  active ? 'bg-primary-600/10 text-primary-600 border border-[#1c90d8]/30' : 'text-slate-900 hover:text-primary-600 hover:bg-sky-50/50'
                 }`}
               >
                 {link.label}
@@ -64,11 +64,11 @@ function DashboardNav() {
         {/* 1. Statut Mode Parent avec tooltip */}
         <div className="relative group flex items-center justify-center">
           <div
-            className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-sky-50 text-[#1c90d8] border border-sky-200 text-xs font-bold shadow-xs select-none"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-sky-50 text-primary-600 border border-sky-200 text-xs font-bold shadow-xs select-none"
             title="Mode Parent actif"
           >
-            <span className="w-2 h-2 rounded-full bg-[#1c90d8] animate-pulse" />
-            <svg className="w-3.5 h-3.5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <span className="w-2 h-2 rounded-full bg-primary-600 animate-pulse" />
+            <svg className="w-3.5 h-3.5 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
             <span className="hidden md:inline font-bold">Mode Parent</span>
@@ -87,7 +87,7 @@ function DashboardNav() {
               router.replace(`/${locale}/child`)
             }}
             aria-label="Basculer vers le Mode Enfant"
-            className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-bold text-slate-800 hover:text-[#1c90d8] bg-white/80 hover:bg-sky-50 border border-slate-200 rounded-xl transition-all shadow-xs active:scale-95"
+            className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-bold text-slate-800 hover:text-primary-600 bg-white/80 hover:bg-sky-50 border border-slate-200 rounded-xl transition-all shadow-xs active:scale-95"
           >
             <span className="text-sm">👶</span>
             <span className="hidden md:inline">Mode Enfant</span>
@@ -113,7 +113,7 @@ function DashboardNav() {
           <div className="relative group flex items-center justify-center">
             <Link
               href={`/${locale}/dashboard/account`}
-              className="flex items-center gap-2 h-8 px-2 rounded-xl bg-white/80 hover:bg-sky-50 text-slate-800 hover:text-[#1c90d8] transition-colors border border-slate-200 shadow-xs"
+              className="flex items-center gap-2 h-8 px-2 rounded-xl bg-white/80 hover:bg-sky-50 text-slate-800 hover:text-primary-600 transition-colors border border-slate-200 shadow-xs"
               aria-label={`Compte : ${user.email}`}
             >
               <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-[#1c90d8] to-sky-600 flex items-center justify-center text-[10px] font-black text-white shadow-xs">
@@ -165,7 +165,7 @@ function DashboardNav() {
                 key={link.href}
                 href={href}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  active ? 'bg-[#1c90d8]/10 text-[#1c90d8] border border-[#1c90d8]/30 font-bold' : 'text-slate-800 hover:bg-sky-50/50'
+                  active ? 'bg-primary-600/10 text-primary-600 border border-[#1c90d8]/30 font-bold' : 'text-slate-800 hover:bg-sky-50/50'
                 }`}
               >
                 {link.label}
@@ -218,8 +218,8 @@ function DashboardFooter() {
                 href={href}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                   active
-                    ? 'bg-[#1c90d8]/10 text-[#1c90d8] font-bold border border-[#1c90d8]/30'
-                    : 'text-slate-700 hover:text-[#1c90d8] hover:bg-sky-50/50 border border-transparent'
+                    ? 'bg-primary-600/10 text-primary-600 font-bold border border-[#1c90d8]/30'
+                    : 'text-slate-700 hover:text-primary-600 hover:bg-sky-50/50 border border-transparent'
                 }`}
               >
                 <span aria-hidden="true">{link.icon}</span>

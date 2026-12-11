@@ -17,7 +17,8 @@ const config: Config = {
           800: '#0e507f',
           900: '#0f4469',
           950: '#0a2c46',
-          DEFAULT: '#1c90d8',
+          // AA: #1c90d8 on white is 3.48:1; #1479be is 4.66:1 (text and white-on-fill buttons).
+          DEFAULT: '#1479be',
           foreground: '#ffffff',
         },
         brand: {

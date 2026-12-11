@@ -110,7 +110,7 @@ export default function SupportPage() {
     return (
       <div className="text-center py-16">
         <p className="text-gray-500 mb-4">Vous devez être connecté pour contacter le support.</p>
-        <Link href={`/${locale}/auth/login`} className="text-[#1c90d8] font-medium hover:underline">
+        <Link href={`/${locale}/auth/login`} className="text-primary-600 font-medium hover:underline">
           Se connecter
         </Link>
       </div>
@@ -122,7 +122,7 @@ export default function SupportPage() {
       {/* ── Breadcrumb & Entête ── */}
       <div>
         <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
-          <Link href={`/${locale}/dashboard`} className="hover:text-[#1c90d8] transition-colors">
+          <Link href={`/${locale}/dashboard`} className="hover:text-primary-600 transition-colors">
             Espace Parent
           </Link>
           <span>/</span>
@@ -150,7 +150,7 @@ export default function SupportPage() {
       {/* ── Cartes d'information rapide ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-sky-50/80 border border-sky-100 rounded-2xl p-4 flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-sky-100 text-[#1c90d8] flex items-center justify-center text-lg shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-sky-100 text-primary-600 flex items-center justify-center text-lg shrink-0">
             ⚡
           </div>
           <div>
@@ -230,7 +230,7 @@ export default function SupportPage() {
             </button>
             <Link
               href={`/${locale}/dashboard`}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#1c90d8] hover:bg-[#1572ab] text-white text-xs font-bold transition-colors shadow-sm"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-[#1572ab] text-white text-xs font-bold transition-colors shadow-sm"
             >
               Retour à l’accueil Parent
             </Link>
@@ -251,7 +251,7 @@ export default function SupportPage() {
           {/* Expéditeur */}
           <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-[#1c90d8] text-white flex items-center justify-center text-xs font-black">
+              <div className="w-8 h-8 rounded-full bg-primary-600 text-white flex items-center justify-center text-xs font-black">
                 {(user.email || 'P')[0].toUpperCase()}
               </div>
               <div>
@@ -285,7 +285,7 @@ export default function SupportPage() {
                   >
                     <span className="text-xl shrink-0 mt-0.5">{cat.icon}</span>
                     <div className="min-w-0">
-                      <p className={`text-xs font-bold ${isSelected ? 'text-[#1c90d8]' : 'text-gray-900'}`}>
+                      <p className={`text-xs font-bold ${isSelected ? 'text-primary-600' : 'text-gray-900'}`}>
                         {cat.label}
                       </p>
                       <p className="text-[11px] text-gray-500 truncate mt-0.5">
@@ -368,7 +368,7 @@ export default function SupportPage() {
             <button
               type="submit"
               disabled={submitting || subject.trim().length < 3 || message.trim().length < 10}
-              className="w-full sm:w-auto min-w-[200px] h-11 px-6 bg-[#1c90d8] hover:bg-[#1572ab] active:scale-95 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+              className="w-full sm:w-auto min-w-[200px] h-11 px-6 bg-primary-600 hover:bg-[#1572ab] active:scale-95 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               {submitting ? (
                 <>

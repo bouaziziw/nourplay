@@ -233,7 +233,7 @@ export default async function HomePage({
             <Logo size="sm" theme="dark" />
             <span className="text-gray-400 text-sm hidden sm:inline">— {t('footer.tagline')}</span>
           </div>
-          <p className="text-gray-500 text-sm">{t('footer.copyright')}</p>
+          <p className="text-gray-400 text-sm">{t('footer.copyright')}</p>
         </div>
       </footer>
     </div>
