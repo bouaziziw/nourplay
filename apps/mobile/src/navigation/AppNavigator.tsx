@@ -3,6 +3,7 @@ import { ActivityIndicator, Text, View } from 'react-native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
+import { ChildRealtimeBridge, ChildBlockedView } from '../components/ChildRealtime'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { TvFocusable } from '../components/TvFocusable'
 import { isTVDevice, TV_THEME } from '../utils/tv'
@@ -79,6 +80,18 @@ export default function AppNavigator() {
   }
 
   const isTV = isTVDevice()
+  const inChildMode = Boolean(auth.token) && !auth.parentModeUnlocked && Boolean(childCtx.session)
+
+  // A parent paused viewing: unmount the child navigator (stops playback) until server state says otherwise.
+  if (inChildMode && childCtx.session?.isViewingBlocked) {
+    return (
+      <>
+        <ChildRealtimeBridge />
+        <ChildBlockedView />
+      </>
+    )
+  }
+
   const navigationKey = !auth.token
     ? 'auth'
     : auth.parentModeUnlocked
@@ -86,79 +99,82 @@ export default function AppNavigator() {
       : 'child'
 
   return (
-    <Stack.Navigator
-      key={navigationKey}
-      initialRouteName={
-        !auth.token
-          ? 'Login'
-          : auth.parentModeUnlocked
-            ? 'ParentTabs'
-            : childCtx.session
-              ? 'ChildPlaylists'
-              : 'ProfileSelector'
-      }
-      screenOptions={{
-        headerShown: false,
-        headerStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
-        headerTintColor: isTV ? TV_THEME.textPrimary : '#000000',
-        headerTitleStyle: { fontWeight: '700' },
-        contentStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
-      }}
-    >
-      {!auth.token ? (
-        // ── Auth stack ─────────────────────────────────────────────────────────
-        <>
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="Register" component={RegisterScreen} />
-          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-          <Stack.Screen name="MagicLink" component={MagicLinkScreen} />
-          <Stack.Screen name="TwoFactor" component={TwoFactorScreen} />
-        </>
-      ) : auth.parentModeUnlocked ? (
-        // ── Parent stack (unlocked with account password) ───────────────────────
-        <>
-          <Stack.Screen name="ParentTabs" component={ParentTabNavigator} />
-          <Stack.Screen
-            name="ParentPlaylistDetail"
-            component={ParentPlaylistDetailScreen}
-            options={{
-              headerShown: true,
-              headerTitle: 'Playlist',
-              headerBackTitle: 'Retour',
-              headerRight: () => <LockParentModeAction />,
-            }}
-          />
-          <Stack.Screen
-            name="ParentPlaylistEdit"
-            component={ParentPlaylistEditScreen}
-            options={({ route }) => ({
-              headerShown: true,
-              headerTitle: route.params?.playlistId ? 'Modifier la playlist' : 'Nouvelle playlist',
-              headerBackTitle: 'Retour',
-              headerRight: () => <LockParentModeAction />,
-            })}
-          />
-          <Stack.Screen
-            name="ParentProfileEdit"
-            component={ParentProfileEditScreen}
-            options={({ route }) => ({
-              headerShown: true,
-              headerTitle: route.params?.profileId ? 'Modifier le profil' : 'Nouveau profil',
-              headerBackTitle: 'Retour',
-              headerRight: () => <LockParentModeAction />,
-            })}
-          />
-        </>
-      ) : (
-        // ── Child stack (active child session) ─────────────────────────────────
-        <>
-          <Stack.Screen name="ProfileSelector" component={ProfileSelectorScreen} />
-          <Stack.Screen name="ChildPlaylists" component={ChildPlaylistsScreen} />
-          <Stack.Screen name="ChildPlaylistDetail" component={ChildPlaylistDetailScreen} />
-          <Stack.Screen name="Watch" component={WatchScreen} />
-        </>
-      )}
-    </Stack.Navigator>
+    <>
+      {inChildMode ? <ChildRealtimeBridge /> : null}
+      <Stack.Navigator
+        key={navigationKey}
+        initialRouteName={
+          !auth.token
+            ? 'Login'
+            : auth.parentModeUnlocked
+              ? 'ParentTabs'
+              : childCtx.session
+                ? 'ChildPlaylists'
+                : 'ProfileSelector'
+        }
+        screenOptions={{
+          headerShown: false,
+          headerStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
+          headerTintColor: isTV ? TV_THEME.textPrimary : '#000000',
+          headerTitleStyle: { fontWeight: '700' },
+          contentStyle: { backgroundColor: isTV ? TV_THEME.bg : '#ffffff' },
+        }}
+      >
+        {!auth.token ? (
+          // ── Auth stack ─────────────────────────────────────────────────────────
+          <>
+            <Stack.Screen name="Login" component={LoginScreen} />
+            <Stack.Screen name="Register" component={RegisterScreen} />
+            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+            <Stack.Screen name="MagicLink" component={MagicLinkScreen} />
+            <Stack.Screen name="TwoFactor" component={TwoFactorScreen} />
+          </>
+        ) : auth.parentModeUnlocked ? (
+          // ── Parent stack (unlocked with account password) ───────────────────────
+          <>
+            <Stack.Screen name="ParentTabs" component={ParentTabNavigator} />
+            <Stack.Screen
+              name="ParentPlaylistDetail"
+              component={ParentPlaylistDetailScreen}
+              options={{
+                headerShown: true,
+                headerTitle: 'Playlist',
+                headerBackTitle: 'Retour',
+                headerRight: () => <LockParentModeAction />,
+              }}
+            />
+            <Stack.Screen
+              name="ParentPlaylistEdit"
+              component={ParentPlaylistEditScreen}
+              options={({ route }) => ({
+                headerShown: true,
+                headerTitle: route.params?.playlistId ? 'Modifier la playlist' : 'Nouvelle playlist',
+                headerBackTitle: 'Retour',
+                headerRight: () => <LockParentModeAction />,
+              })}
+            />
+            <Stack.Screen
+              name="ParentProfileEdit"
+              component={ParentProfileEditScreen}
+              options={({ route }) => ({
+                headerShown: true,
+                headerTitle: route.params?.profileId ? 'Modifier le profil' : 'Nouveau profil',
+                headerBackTitle: 'Retour',
+                headerRight: () => <LockParentModeAction />,
+              })}
+            />
+          </>
+        ) : (
+          // ── Child stack (active child session) ─────────────────────────────────
+          <>
+            <Stack.Screen name="ProfileSelector" component={ProfileSelectorScreen} />
+            <Stack.Screen name="ChildPlaylists" component={ChildPlaylistsScreen} />
+            <Stack.Screen name="ChildPlaylistDetail" component={ChildPlaylistDetailScreen} />
+            <Stack.Screen name="Watch" component={WatchScreen} />
+          </>
+        )}
+      </Stack.Navigator>
+    </>
   )
 }
 

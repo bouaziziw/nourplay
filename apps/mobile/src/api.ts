@@ -7,7 +7,7 @@ export const USER_KEY = 'nourplay_user'
 export const REFRESH_KEY = 'nourplay_refresh_token'
 
 const metroHost = Constants.expoConfig?.hostUri?.replace(/:\d+$/, '')
-const API_URL = process.env.EXPO_PUBLIC_API_URL
+export const API_URL = process.env.EXPO_PUBLIC_API_URL
   || (metroHost ? `http://${metroHost}:4000/api/v1` : 'http://localhost:4000/api/v1')
 
 export class ApiError extends Error {

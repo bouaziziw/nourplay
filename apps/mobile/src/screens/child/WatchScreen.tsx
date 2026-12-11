@@ -232,22 +232,8 @@ export default function WatchScreen({ route, navigation }: Props) {
     }).catch(() => {})
   }, [auth?.token, childCtx?.session?.profileId, videoId, isTV])
 
-  // Poll remote parent block / stop every 15s while child is watching
-  useEffect(() => {
-    const token = auth?.token
-    const profileId = childCtx?.session?.profileId
-    if (!token || !profileId) return
-    const timer = setInterval(() => {
-      void api.users.getProfile(token, profileId)
-        .then((p) => {
-          if (p.isViewingBlocked) {
-            navigation.goBack()
-          }
-        })
-        .catch(() => {})
-    }, 15000)
-    return () => clearInterval(timer)
-  }, [auth?.token, childCtx?.session?.profileId, navigation])
+  // Parent block/unblock/limit changes are applied app-wide by ChildRealtimeBridge (AppNavigator),
+  // which unmounts this screen (and playback) while viewing is paused.
 
   const sorted = useMemo(
     () =>
