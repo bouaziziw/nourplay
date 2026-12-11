@@ -37,6 +37,10 @@ interface ParsedVideo {
   thumbnailUrl?: string
 }
 
+/** A video's embed status is re-verified with the provider at most this often. */
+const EMBED_RECHECK_MS = 10 * 60 * 1000
+const EMBED_VERIFY_TIMEOUT_MS = 4000
+
 @Injectable()
 export class VideoService implements OnModuleInit {
   private readonly logger = new Logger(VideoService.name)
@@ -739,11 +743,13 @@ export class VideoService implements OnModuleInit {
   }
 
   /**
-   * Records that a video cannot be played in an embed (owner disabled embedding, removed/private).
-   * Only permanent kinds are accepted, and only from a user who has the video in one of their
-   * playlists, so one account cannot flag arbitrary videos for everyone.
+   * A client says a video would not play in an embed (owner disabled embedding, removed/private).
+   * That claim is untrusted: the video row is shared by every household, so it only triggers a
+   * server-side check with the provider, and only the provider's answer changes the shared status.
+   * Callers must also have the video in one of their playlists, and a video is re-checked at most
+   * once per EMBED_RECHECK_MS. A video that the provider now serves is restored to OK.
    */
-  async reportEmbedUnavailable(userId: string, videoId: string, kind: 'embed-disabled' | 'removed') {
+  async reportEmbedUnavailable(userId: string, videoId: string, _reportedKind?: 'embed-disabled' | 'removed') {
     const entry = await this.prisma.playlistVideo.findFirst({
       where: {
         videoId,
@@ -756,12 +762,57 @@ export class VideoService implements OnModuleInit {
     })
     if (!entry) throw new NotFoundException('Vidéo introuvable')
 
+    const video = await this.prisma.video.findUnique({
+      where: { id: videoId },
+      select: { externalId: true, embedStatus: true, embedCheckedAt: true, source: { select: { slug: true } } },
+    })
+    if (!video) throw new NotFoundException('Vidéo introuvable')
+
+    const unchanged = { videoId, embedStatus: video.embedStatus, verified: false as const }
+    if (video.embedCheckedAt && Date.now() - video.embedCheckedAt.getTime() < EMBED_RECHECK_MS) return unchanged
+
+    const verdict = await this.verifyEmbedWithProvider(video.source.slug, video.externalId)
+    if (verdict === 'unknown') return unchanged
+
+    if (verdict === 'playable') {
+      await this.prisma.video.update({
+        where: { id: videoId },
+        data: { embedStatus: 'OK', embedErrorKind: null, embedCheckedAt: new Date() },
+      })
+      return { videoId, embedStatus: 'OK' as const, verified: true as const }
+    }
+
     await this.prisma.video.update({
       where: { id: videoId },
-      data: { embedStatus: 'UNAVAILABLE', embedErrorKind: kind, embedCheckedAt: new Date() },
+      data: { embedStatus: 'UNAVAILABLE', embedErrorKind: verdict, embedCheckedAt: new Date() },
     })
-    this.logger.warn(`Video ${videoId} flagged UNAVAILABLE (${kind}) by ${userId}`)
-    return { videoId, embedStatus: 'UNAVAILABLE' as const, kind }
+    this.logger.warn(`Video ${videoId} confirmed UNAVAILABLE (${verdict}) by the provider after a report from ${userId}`)
+    return { videoId, embedStatus: 'UNAVAILABLE' as const, kind: verdict, verified: true as const }
+  }
+
+  /**
+   * Asks the provider whether the video can be embedded. YouTube's public oEmbed endpoint answers
+   * 401 when the owner disabled embedding and 404 when the video is removed or private. Anything
+   * else (other sources, network errors, throttling) is "unknown" and never changes shared state.
+   */
+  private async verifyEmbedWithProvider(
+    sourceSlug: string,
+    externalId: string,
+  ): Promise<'playable' | 'embed-disabled' | 'removed' | 'unknown'> {
+    if (sourceSlug !== 'youtube' || !/^[A-Za-z0-9_-]{6,20}$/.test(externalId)) return 'unknown'
+    try {
+      const watchUrl = `https://www.youtube.com/watch?v=${externalId}`
+      const res = await Promise.race([
+        safeFetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('oembed timeout')), EMBED_VERIFY_TIMEOUT_MS)),
+      ])
+      if (res.status === 200) return 'playable'
+      if (res.status === 401) return 'embed-disabled'
+      if (res.status === 404) return 'removed'
+      return 'unknown'
+    } catch {
+      return 'unknown'
+    }
   }
 
   // ── Sources vidéo ────────────────────────────────────────────
