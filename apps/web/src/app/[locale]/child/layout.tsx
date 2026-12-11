@@ -11,9 +11,10 @@ import { api } from '../../../lib/api'
 import { ParentUnlockModal } from '../../../components/ParentUnlockModal'
 import { ChildCountdownTimer } from '../../../components/ChildCountdownTimer'
 import { useTvNavigation, setTvModeEnabled } from '../../../hooks/useTvNavigation'
+import { useChildRealtime } from '../../../hooks/useChildRealtime'
 
 function ChildGuard({ children }: { children: React.ReactNode }) {
-  const { session, hydrated, clear, updateViewingBlocked, isSessionExpired } = useChildSession()
+  const { session, hydrated, clear, updateViewingBlocked, applyRemoteState, isSessionExpired } = useChildSession()
   const { token, loading: authLoading, unlockParentMode, parentModeUnlocked } = useAuth()
   const { isTv, showTvHelper } = useTvNavigation()
   const router = useRouter()
@@ -95,34 +96,33 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     }
   }, [session?.isViewingBlocked])
 
-  useEffect(() => {
-    const profileId = session?.profileId
-    if (!token || !profileId) return
-    const fetchStatus = async () => {
+  // Server state is the source of truth. Socket events make changes instant (block, unblock,
+  // timer/limits); a short poll + resync on reconnect/online/visible covers every gap.
+  const profileIdForSync = session?.profileId
+  useChildRealtime({
+    token,
+    profileId: profileIdForSync,
+    sync: async () => {
+      if (!token || !profileIdForSync) return
       try {
-        const res = await api.users.getDailyWatchTime(token, profileId)
-        setDailyWatchedSec(res.watchedSec)
-        if (res.isViewingBlocked !== undefined) {
-          setIsViewingBlocked(res.isViewingBlocked)
-          if (res.isViewingBlocked !== session?.isViewingBlocked) {
-            updateViewingBlocked(res.isViewingBlocked)
-          }
-        }
+        const [profile, daily] = await Promise.all([
+          api.users.getProfile(token, profileIdForSync),
+          api.users.getDailyWatchTime(token, profileIdForSync),
+        ])
+        const blocked = Boolean(profile.isViewingBlocked)
+        setIsViewingBlocked(blocked)
+        setDailyWatchedSec(daily.watchedSec)
+        applyRemoteState({
+          isViewingBlocked: blocked,
+          dailyLimitMin: profile.dailyLimitMin,
+          sessionLimitMin: profile.sessionLimitMin,
+          viewingSchedule: profile.viewingSchedule,
+        })
       } catch {
-        // Fail open
+        // Fail open on transient errors: the next tick retries; the server still enforces on playback.
       }
-    }
-    fetchStatus()
-    const interval = setInterval(fetchStatus, 10_000)
-    const onFocus = () => { void fetchStatus() }
-    window.addEventListener('focus', onFocus)
-    document.addEventListener('visibilitychange', onFocus)
-    return () => {
-      clearInterval(interval)
-      window.removeEventListener('focus', onFocus)
-      document.removeEventListener('visibilitychange', onFocus)
-    }
-  }, [token, session?.profileId, session?.isViewingBlocked, updateViewingBlocked])
+    },
+  })
 
   if (authLoading || !token || !hydrated) {
     return (

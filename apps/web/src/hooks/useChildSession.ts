@@ -140,6 +140,26 @@ export function useChildSession() {
     } catch {}
   }, [])
 
+  /**
+   * Applies server-owned profile state (block flag, limits, schedule) to the stored session.
+   * No-op when nothing changed, so a periodic resync never re-renders or loops.
+   */
+  const applyRemoteState = useCallback((patch: Partial<Pick<ChildSession, 'isViewingBlocked' | 'dailyLimitMin' | 'sessionLimitMin' | 'viewingSchedule'>>) => {
+    try {
+      const current = readSessionFromStorage()
+      if (!current) return
+      const changed = (Object.keys(patch) as Array<keyof typeof patch>).some(
+        key => JSON.stringify(current[key] ?? null) !== JSON.stringify(patch[key] ?? null),
+      )
+      if (!changed) return
+      const updated = { ...current, ...patch }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+      window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: updated }))
+      setSessionState(updated)
+    } catch {}
+  }, [])
+
   const isSessionExpired = useCallback((): boolean => {
     if (!session) return false
     const { sessionLimitMin, activatedAt } = session
@@ -147,5 +167,5 @@ export function useChildSession() {
     return sessionElapsedMin(activatedAt) >= sessionLimitMin
   }, [session])
 
-  return { session, hydrated, set, clear, updateViewingBlocked, resetSessionTimer, updateLimits, isSessionExpired }
+  return { session, hydrated, set, clear, updateViewingBlocked, resetSessionTimer, updateLimits, applyRemoteState, isSessionExpired }
 }

@@ -4,7 +4,6 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useLocale } from 'next-intl'
-import { io } from 'socket.io-client'
 import { useAuth } from '../../../../../hooks/useAuth'
 import { useChildSession } from '../../../../../hooks/useChildSession'
 import { VideoPlayer } from '../../../../../components/VideoPlayer'
@@ -80,29 +79,7 @@ export default function ChildWatchPage() {
       .catch(() => {})
   }, [token, videoId])
 
-  useEffect(() => {
-    if (!token || !session?.profileId) return
-    const apiEnv = process.env.NEXT_PUBLIC_API_URL
-    const baseUrl = apiEnv && apiEnv.startsWith('http')
-      ? apiEnv.replace(/\/api\/v1\/?$/, '')
-      : typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'
-    const socket = io(`${baseUrl}/cast`, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-    })
-    socket.on('connect', () => {
-      socket.emit('join-child-session', { profileId: session.profileId })
-    })
-    socket.on('child:remote-command', (cmd: { profileId?: string; type?: string }) => {
-      if (cmd.profileId && cmd.profileId !== session.profileId) return
-      if (cmd.type === 'STOP' || cmd.type === 'BLOCK') {
-        updateViewingBlocked(true)
-      } else if (cmd.type === 'UNBLOCK') {
-        updateViewingBlocked(false)
-      }
-    })
-    return () => { socket.disconnect() }
-  }, [token, session?.profileId, updateViewingBlocked])
+  // Parent block/unblock/limit changes are handled for every child page by useChildRealtime (child layout).
 
   // Check parental approval if video is age-restricted for this profile
   useEffect(() => {
