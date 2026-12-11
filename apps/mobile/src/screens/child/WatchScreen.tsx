@@ -164,7 +164,9 @@ export default function WatchScreen({ route, navigation }: Props) {
         .finally(() => {
           if (active) setLoading(false)
         })
-    } else if (!fallbackVideo?.embedUrl) {
+    } else {
+      // Always ask the server: it enforces bedtime, schedule, daily limit and parent blocks. A cached
+      // card (fallbackVideo) only pre-fills the title; it never authorizes playback by itself.
       api.videos.getById(auth.token, videoId, profileId)
         .then((v) => {
           if (active) setDirectVideo(v)
@@ -178,14 +180,12 @@ export default function WatchScreen({ route, navigation }: Props) {
         .finally(() => {
           if (active) setLoading(false)
         })
-    } else {
-      setLoading(false)
     }
 
     return () => {
       active = false
     }
-  }, [auth?.token, playlistId, videoId, fallbackVideo?.embedUrl, childCtx?.session?.profileId])
+  }, [auth?.token, playlistId, videoId, childCtx?.session?.profileId])
 
   useEffect(() => {
     return loadVideoData()
@@ -257,7 +257,8 @@ export default function WatchScreen({ route, navigation }: Props) {
   const candidateVideo = sorted[currentIdx]?.video ?? directVideo ?? fallbackVideo ?? null
   const isApprovedForChild =
     !candidateVideo?.validationStatus || candidateVideo.validationStatus === 'APPROVED'
-  const video = isApprovedForChild ? candidateVideo : null
+  // A server denial is terminal: cached or fallback data must never reach the player after it.
+  const video = isApprovedForChild && !viewingDenial ? candidateVideo : null
   const nextVideo = sorted[currentIdx + 1]?.video ?? null
 
   const theme = playlist ? getPlaylistTheme(playlist.name) : null
@@ -301,7 +302,7 @@ export default function WatchScreen({ route, navigation }: Props) {
     )
   }
 
-  if (viewingDenial && !video) {
+  if (viewingDenial) {
     const copy = VIEWING_DENIAL_COPY[viewingDenial]
     return (
       <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>

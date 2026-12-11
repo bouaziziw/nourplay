@@ -17,6 +17,21 @@ describe('viewing denial classification', () => {
     assert.equal(classifyViewingDenial(403, 'Limite de temps quotidienne atteinte', { code: 'VIEWING_DENIED', reason: 'UNKNOWN' }), null)
   })
 
+  it('treats a server denial as terminal: cached or fallback videos never reach the player', () => {
+    const watch = readFileSync(new URL('../src/screens/child/WatchScreen.tsx', import.meta.url), 'utf8')
+    // the denial screen no longer depends on the video being absent
+    assert.match(watch, /if \(viewingDenial\) \{/)
+    assert.doesNotMatch(watch, /viewingDenial && !video/)
+    // and the video handed to the player is discarded once a denial is set
+    assert.match(watch, /const video = isApprovedForChild && !viewingDenial \? candidateVideo : null/)
+  })
+
+  it('always authorizes with the server, even when a cached TV card carries an embed URL', () => {
+    const watch = readFileSync(new URL('../src/screens/child/WatchScreen.tsx', import.meta.url), 'utf8')
+    assert.doesNotMatch(watch, /!fallbackVideo\?\.embedUrl/)
+    assert.match(watch, /api\.videos\.getById\(auth\.token, videoId, profileId\)/)
+  })
+
   it('syncs the household timezone only right after parent authentication, with the secret', () => {
     const auth = readFileSync(new URL('../src/hooks/useAuth.ts', import.meta.url), 'utf8')
     assert.match(auth, /syncHouseholdTimezone\(result\.accessToken, password\)/)
