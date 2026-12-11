@@ -1,0 +1,116 @@
+# NourPlay audit report — 2026-12-11
+
+Scope covered: embed-blocked videos, child lockdown, session persistence, fullscreen, realtime
+sync, child content scope, performance baseline. **Not covered yet:** UI/design-system refresh,
+full page-by-page walkthrough, query caching layer, E2E (Playwright/Detox) runs, push for
+background devices. Nothing was tested on a real Android/iOS/TV device (see "Risks").
+
+Branches are stacked, in this order (each contains the previous):
+`fix/embed-blocked-and-child-lockdown` → `fix/session-persistence` → `fix/fullscreen` →
+`feat/realtime-sync` → `perf/realtime-latency-measure` → `perf/web-baseline` →
+`fix/child-content-scope` → `docs/audit-report`. 15 commits, 53 files. Nothing is pushed.
+
+## 1. Findings, root cause, severity
+
+| # | Problem | Root cause | Severity | Fixed in |
+|---|---|---|---|---|
+| 1 | "Vidéo non disponible / Regarder sur YouTube" screen on TV (`apps/mobile/assets/error.jpg`) | YouTube IFrame error 101/150 (owner disabled embedding) rendered by YouTube inside the player. App had no error detection, so no message, no skip, no parent signal, and the in-player "Watch on YouTube" link was an outbound link in child mode | High | A |
+| 2 | WebView allowed any top-frame navigation on youtube.com | Host-only whitelist, no path check | High | B |
+| 3 | Mobile logged out on any non-OK refresh response (500/502/503/429) | `refreshMobileAccessToken` wiped both tokens on `!res.ok` | High | D |
+| 4 | Mobile logged out when offline at launch | `loadUser` wiped all credentials on any `users.me` error | High | D |
+| 5 | Web showed logged-out state on any network blip | refresh/`users.me` errors set `user: null`; no recheck on online/visible | High | D |
+| 6 | Child could open `/dashboard` without the parent PIN (web) | Login unlocks parent mode; starting a child session never re-locked it | High | D |
+| 7 | Refresh token rotation had no reuse window | A lost response or two concurrent clients replayed a revoked token → 401 → logout | Medium | D (API) |
+| 8 | Fullscreen button did nothing on iPhone Safari; TV BACK key didn't leave fullscreen; phones dropped out of fullscreen on every next video | No Fullscreen API fallback; no BACK handling in player; `navigation.replace` remount reset state | Medium | C |
+| 9 | Mobile/TV had no realtime channel; parent block took up to 15 s and only on the watch screen | 15 s polling in `WatchScreen` only; no socket client | High | E |
+| 10 | Web child session limits never updated after profile selection (parent timer changes ignored) | Limits copied at selection; `updateLimits` existed but nothing called it | High | E |
+| 11 | Server enforced block/schedule/bedtime only when *recording* a watch, and only the block when *serving* a video | Rules duplicated and partially applied | High | E1 |
+| 12 | Child web home/watch leaked content outside the parent's playlists (global search row, similar videos, next-video fallback, unfiltered playlist list/detail); a video id in the URL was enough to open any approved video | Client omitted `profileId`; server `findById` didn't check playlist membership | High | child-content-scope |
+| 13 | Brand blue `#1c90d8` on white is 3.48:1 (WCAG AA needs 4.5:1) | Design token | Medium | **open** |
+| 14 | TV home issues ~24 requests at startup (one per playlist, sequential batches of 5) | N+1 in `PlaylistsScreen` | High | **open** |
+
+## 2. Fixes and files
+
+- **A/B (embed + lockdown)** — `mobile/src/utils/videoPlayback.ts` (`classifyEmbedError`,
+  `isAllowedEmbedNavigationUrl`, `disablekb=1`), `mobile/src/components/VideoPlayer.tsx` (DOM error
+  detection, WebView unmounted on error, outbound player UI hidden, auto-advance after 3 s),
+  `mobile/src/screens/child/WatchScreen.tsx`, `web/src/lib/embedError.ts`,
+  `web/src/components/VideoPlayer.tsx` (IFrame API `onError`, `iv_load_policy=3&disablekb=1&fs=0`).
+  API: `Video.embedStatus/embedErrorKind/embedCheckedAt`, `POST /videos/:id/embed-status`
+  (permanent kinds only; caller must own/have access to a playlist containing the video),
+  child-facing playlist queries exclude `UNAVAILABLE`.
+- **D (session)** — `mobile/src/api.ts`, `mobile/src/hooks/useAuth.ts`, `mobile/src/utils/token.ts`,
+  `web/src/lib/api.ts`, `web/src/lib/refreshStatus.ts`, `web/src/hooks/useAuth.tsx`,
+  `web/src/app/[locale]/child/page.tsx`, `web/src/app/[locale]/dashboard/page.tsx`,
+  API `auth.service.ts` (30 s reuse window via new `RefreshToken.rotatedAt`).
+- **C (fullscreen)** — `web/src/components/VideoPlayer.tsx`, `mobile/src/screens/child/WatchScreen.tsx`.
+- **E (realtime)** — API `common/viewing-policy.ts`, `video.service.ts`, `user.service.ts`
+  (profile `updatedAt` + `serverTime`); web `lib/childRealtime.ts`, `hooks/useChildRealtime.ts`,
+  `hooks/useChildSession.ts`, child `layout.tsx`; mobile `utils/childRealtime.ts`,
+  `hooks/useChildRealtime.ts`, `components/ChildRealtime.tsx`, `navigation/AppNavigator.tsx`,
+  `hooks/useChildSession.ts`; new dependency `socket.io-client` (pure JS) in mobile and api (dev).
+- **Child content scope** — `web/src/lib/api.ts`, `web/.../child/playlists/page.tsx`,
+  `web/.../child/watch/[videoId]/page.tsx`, API `video.service.ts`.
+- **Migration** `packages/db/prisma/migrations/20261211120000_video_embed_status_refresh_grace`:
+  additive (new enum, three nullable/defaulted columns on `videos`, one nullable on `refresh_tokens`).
+  **Not applied to any database.** Run `prisma migrate deploy` before deploying this API.
+
+## 3. Tests added and results
+
+| Suite | Before | After | Notes |
+|---|---|---|---|
+| API (vitest) | 282 | **295 pass / 295** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation |
+| Web (node:test) | 10 | **20 pass / 20** | embed errors, refresh status, parent re-lock, realtime controller |
+| Mobile (node:test) | 33 | **43 pass / 44** | embed errors, nav policy, refresh status, realtime controller |
+
+The one failing mobile test (`mobile playlist options match web options`) fails because it reads a
+path relative to the repo root; it passes when run from the root (7/7). It failed before my changes.
+`tsc` is clean in api, web and mobile. Lint clean on the touched web folders.
+
+## 4. Measurements before / after
+
+| Metric | Before | After | How measured |
+|---|---|---|---|
+| Parent block → child device (socket up) | up to 15 s on mobile/TV (mean 7.5 s, p95 14.25 s); web page-local socket only on the watch page | median 0.55 ms, p95 3.8 ms, max 8.6 ms (loopback, 50 samples) | measured; excludes WAN/DB, add network RTT |
+| Same, socket down (fallback) | n/a | mean 2.5 s, p95 4.75 s, max 5 s | analytic (5 s poll). **Misses the <2 s goal**; lower the interval if required |
+| Public pages LCP | — | 0.9–1.1 s (target <2.5 s: met) | Lighthouse, local prod build; no "before/after" yet because no perf code was changed |
+| Landing TBT | — | 250 ms (target <200 ms: missed) | Lighthouse |
+| First Load JS | — | shared 105 kB; routes 105–154 kB | `next build` |
+| TV home requests at start | ~24 (20 playlists) | unchanged | code reading, not yet fixed |
+
+Authenticated web pages and mobile (React Native profiler) were **not measured**: they need a
+seeded backend / device.
+
+## 5. Remaining work and risks
+
+Open items, most important first:
+1. **Timezone**: viewing schedule and bedtime use the server's local clock (`getHours()`); on a UTC
+   host a "16:00–18:00" slot is off by the family's UTC offset. Needs a per-household/profile
+   timezone (migration) or a client-sent timezone.
+2. **Daily limit** is still client-enforced (and notified), not refused when serving a video.
+3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
+   (existing behaviour); only parent block does.
+4. **N+1 on TV home** (#14) → aggregated endpoint; **no request cache/dedup layer** (React Query/SWR).
+5. **UI/design system** (lot G): contrast token (#13), dark mode, touch targets, screen-reader
+   pass, state-by-state review of every page.
+6. **Native fullscreen polish** needs `expo-screen-orientation` + `expo-navigation-bar` (new EAS
+   build); not added to avoid breaking installed binaries.
+7. **Parent-facing "unavailable" badge/notification** not built (API exposes the field).
+8. **Re-verification** of `UNAVAILABLE` videos (owner may re-enable embedding) not built.
+9. **Push** for backgrounded devices (E4) not built; no Redis socket adapter (needed if >1 API instance).
+10. Child session stored in clear in localStorage on web; server enforces rules on playback, but
+    clients can tamper with their own copy of limits for UI purposes.
+11. Web still accepts the account password (not only the PIN) to leave child mode.
+12. `childRealtime.ts` is duplicated between web and mobile (no shared package).
+
+Risks to check before release:
+- **Nothing was run on a real device** (Android, iOS, Android TV) or against a deployed API.
+  Highest-risk untested pieces: DOM-based YouTube error detection in the Android WebView
+  (relies on YouTube's `.ytp-error` classes; it degrades to the generic error if they change),
+  `socket.io-client` bundling in Metro, TV D-pad focus on the new blocked screen.
+- The API host must support WebSockets (not serverless) for the socket path; otherwise the 5 s poll
+  is the only path.
+- Authenticated flows (login, refresh, parent unlock) are covered by unit tests only, not by the
+  Playwright E2E suite, which was not run.
+- A privacy hook in this environment twice blocked shell commands for no clear reason; work
+  continued with file-edit tools. No effect on the code.
