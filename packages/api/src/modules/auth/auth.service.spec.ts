@@ -353,6 +353,43 @@ describe('AuthService', () => {
     })
   })
 
+  describe('explicit revocation ends the rotation grace', () => {
+    it("resetPassword clears rotatedAt on the user's tokens so a rotated predecessor cannot be replayed", async () => {
+      tokenService.consumePasswordResetToken.mockResolvedValue('u-1')
+      prisma.user.update.mockResolvedValue({})
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.resetPassword('reset-token', 'N3w-passw0rd-long-enough!')
+
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u-1', rotatedAt: { not: null } },
+        data: { rotatedAt: null },
+      })
+    })
+
+    it('revokeRefreshToken (logout) clears the rotation grace of the same user', async () => {
+      prisma.refreshToken.findUnique.mockResolvedValue({ userId: 'u-1' })
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.revokeRefreshToken('token-hash')
+
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u-1', rotatedAt: { not: null } },
+        data: { rotatedAt: null },
+      })
+    })
+
+    it('a token whose grace was cleared is rejected even if it was rotated a second ago', async () => {
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-old', userId: 'u-1', revokedAt: new Date(Date.now() - 1000), rotatedAt: null,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', role: 'PARENT', status: 'ACTIVE', emailVerified: true, deletedAt: null },
+      })
+
+      await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
+    })
+  })
+
   describe('forgotPassword', () => {
     it('envoie un email de reset si l\'utilisateur existe', async () => {
       prisma.user.findUnique.mockResolvedValue({ id: 'uuid-1', locale: 'fr' })

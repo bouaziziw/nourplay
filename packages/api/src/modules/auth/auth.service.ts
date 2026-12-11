@@ -484,9 +484,21 @@ export class AuthService {
   }
 
   async revokeRefreshToken(tokenHash: string) {
+    const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash }, select: { userId: true } })
     await this.prisma.refreshToken.updateMany({
       where: { tokenHash, revokedAt: null },
       data: { revokedAt: new Date() },
+    })
+    // An explicit logout must also end the rotation grace of this user's recently rotated tokens,
+    // otherwise a stolen predecessor could be replayed for REFRESH_REUSE_WINDOW_MS after the logout.
+    if (stored) await this.clearRotationGrace(stored.userId)
+  }
+
+  /** Makes every recently rotated token of the user non-replayable (explicit security revocation). */
+  private async clearRotationGrace(userId: string) {
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, rotatedAt: { not: null } },
+      data: { rotatedAt: null },
     })
   }
 
@@ -525,6 +537,8 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     })
+    // Tokens rotated moments ago are already revoked, so the call above skips them: end their grace too.
+    await this.clearRotationGrace(userId)
     return { reset: true }
   }
 
