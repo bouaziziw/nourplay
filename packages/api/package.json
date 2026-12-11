@@ -65,6 +65,7 @@
     "@types/uuid": "^10.0.0",
     "@types/web-push": "^3.6.4",
     "@vitest/coverage-v8": "^2.1.1",
+    "socket.io-client": "^4.8.3",
     "supertest": "^7.0.0",
     "typescript": "^5.5.4",
     "unplugin-swc": "^2.0.0",
