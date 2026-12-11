@@ -1,8 +1,9 @@
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
-import { normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
+import { classifyRefreshStatus, normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
 
 export const TOKEN_KEY = 'nourplay_access_token'
+export const USER_KEY = 'nourplay_user'
 export const REFRESH_KEY = 'nourplay_refresh_token'
 
 const metroHost = Constants.expoConfig?.hostUri?.replace(/:\d+$/, '')
@@ -61,9 +62,15 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
         clearTimeout(timeoutId)
       }
 
-      if (!res.ok || res.status === 204) {
+      const kind = classifyRefreshStatus(res.status)
+      if (kind === 'transient') {
+        // Server hiccup / rate limit: keep credentials, the session is still valid.
+        return null
+      }
+      if (kind === 'invalid') {
         await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
         await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
         onSessionExpiredCallback?.()
         return null
       }

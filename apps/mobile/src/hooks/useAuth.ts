@@ -7,6 +7,8 @@ import {
   refreshMobileAccessToken,
   setMobileAuthCallbacks,
   TOKEN_KEY,
+  USER_KEY,
+  ApiError,
 } from '../api'
 import { isJwtExpiringSoon } from '../utils/token'
 
@@ -81,47 +83,90 @@ export function useAuthState() {
     }
   }, [state.token, refreshSession])
 
+  const readCachedUser = useCallback(async (): Promise<User | null> => {
+    try {
+      const raw = await SecureStore.getItemAsync(USER_KEY)
+      const parsed = raw ? (JSON.parse(raw) as User) : null
+      return parsed && typeof parsed.id === 'string' ? parsed : null
+    } catch {
+      return null
+    }
+  }, [])
+
+  const clearSession = useCallback(async () => {
+    await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+    await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+    await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
+    setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+  }, [])
+
   const loadUser = useCallback(async (token: string) => {
     try {
       const user = await api.users.me(token)
       await SecureStore.setItemAsync(TOKEN_KEY, token)
-      setState({ user, token, loading: false, parentModeUnlocked: false })
-    } catch {
-      // If access token expired, attempt automatic silent refresh before giving up
-      const newToken = await refreshSession()
-      if (newToken) {
-        try {
-          const user = await api.users.me(newToken)
-          setState({ user, token: newToken, loading: false, parentModeUnlocked: false })
+      await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)).catch(() => {})
+      setState(current => ({ user, token, loading: false, parentModeUnlocked: current.parentModeUnlocked }))
+    } catch (err) {
+      // api.request already tried a silent refresh on 401. Only a definitive rejection ends the
+      // session; offline / 5xx keeps stored credentials and the cached profile.
+      const definitive = err instanceof ApiError && (err.status === 401 || err.status === 403)
+      if (definitive) {
+        await clearSession()
+        return
+      }
+      const cached = await readCachedUser()
+      setState(current => ({
+        user: current.user ?? cached,
+        token: current.token ?? token,
+        loading: false,
+        parentModeUnlocked: current.parentModeUnlocked,
+      }))
+    }
+  }, [clearSession, readCachedUser])
+
+  // Restore session on app launch (and retry when returning to the foreground while unverified).
+  const restoreSession = useCallback(async () => {
+    try {
+      const [token, refreshToken] = await Promise.all([
+        SecureStore.getItemAsync(TOKEN_KEY),
+        SecureStore.getItemAsync(REFRESH_KEY),
+      ])
+      if (!token && !refreshToken) {
+        setState(s => ({ ...s, loading: false }))
+        return
+      }
+      // Optimistic hydration from the cached profile: no logged-out flash, works offline.
+      const cached = await readCachedUser()
+      if (cached) {
+        setState(s => (s.user ? s : { user: cached, token: token ?? null, loading: false, parentModeUnlocked: false }))
+      }
+      let active = token
+      if (!active || isJwtExpiringSoon(active, 0)) {
+        active = await refreshSession()
+        if (!active) {
+          // null = rejected (callbacks already cleared state) or transient (credentials kept).
+          const stillHasCreds = await SecureStore.getItemAsync(REFRESH_KEY)
+          if (stillHasCreds) setState(s => ({ ...s, loading: false }))
           return
-        } catch {
-          // Fall through to logout
         }
       }
-      await SecureStore.deleteItemAsync(TOKEN_KEY)
-      await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
-      setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+      await loadUser(active)
+    } catch {
+      setState(s => ({ ...s, loading: false }))
     }
-  }, [refreshSession])
+  }, [loadUser, refreshSession, readCachedUser])
 
-  // Restore token on app launch
   useEffect(() => {
-    SecureStore.getItemAsync(TOKEN_KEY)
-      .then(async token => {
-        if (token) {
-          await loadUser(token)
-        } else {
-          // Try refresh token if access token not present
-          const refreshedToken = await refreshSession()
-          if (refreshedToken) {
-            await loadUser(refreshedToken)
-          } else {
-            setState(s => ({ ...s, loading: false }))
-          }
-        }
-      })
-      .catch(() => setState(s => ({ ...s, loading: false })))
-  }, [loadUser, refreshSession])
+    void restoreSession()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active' && !state.token) void restoreSession()
+    })
+    return () => sub.remove()
+  }, [state.token, restoreSession])
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.auth.login({ email, password })
@@ -149,10 +194,8 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY)
-    await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
-    setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
-  }, [])
+    await clearSession()
+  }, [clearSession])
 
   const unlockParentMode = useCallback(async (password: string) => {
     let currentToken = state.token
