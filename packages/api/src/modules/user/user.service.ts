@@ -21,6 +21,7 @@ import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
 import { getViewingDenial, isValidTimeZone, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { viewingDenied } from '../../common/viewing-denied.exception'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -607,7 +608,7 @@ export class UserService implements OnModuleInit {
       bedtimeStart: profile.bedtimeStart,
       bedtimeEnd: profile.bedtimeEnd,
     }, new Date(), profile.user?.timezone)
-    if (denial) throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
+    if (denial) throw viewingDenied(denial)
 
     const entry = await this.prisma.watchHistory.create({
       data: {

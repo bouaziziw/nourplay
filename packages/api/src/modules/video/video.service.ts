@@ -21,6 +21,7 @@ import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { allowedAgeRatings } from '../../common/age-utils'
 import { getViewingDenial, startOfLocalDay, VIEWING_DENIAL_MESSAGES, type ViewingDenialReason } from '../../common/viewing-policy'
+import { viewingDenied } from '../../common/viewing-denied.exception'
 import { safeFetch } from '../../common/http/safe-fetch'
 import { SubmitVideoDto } from './dto/submit-video.dto'
 
@@ -419,7 +420,7 @@ export class VideoService implements OnModuleInit {
       }
       // Server-side authority: a parent block, schedule or bedtime applies even if a client ignores realtime events.
       if (denial) {
-        throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
+        throw viewingDenied(denial)
       }
     }
     const video = await this.prisma.video.findUnique({

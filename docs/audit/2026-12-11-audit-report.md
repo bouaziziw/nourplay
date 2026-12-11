@@ -83,7 +83,7 @@ Branches are stacked, in this order (each contains the previous):
 
 | Suite | Result at end of this work | New tests cover |
 |---|---|---|
-| API (vitest) | **317 / 317 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
+| API (vitest) | **320 / 320 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
 | Web (node:test) | **31 / 31 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
 | Mobile (node:test) | **47 / 48 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
 
@@ -131,7 +131,9 @@ Open items, most important first:
    embed URLs from the playlist endpoints. Not enforced on `recordWatch` (would drop the final
    progress event), so a video already playing is not cut by the server. Web and mobile now show a
    dedicated child-facing message per rule (daily limit "Objectif du jour atteint", schedule,
-   bedtime, pause) instead of a generic load error. The embed URL itself is a public YouTube link:
+   bedtime, pause) instead of a generic load error. The 403 carries a structured `code: 'VIEWING_DENIED'`
+   and `reason` (global filter forwards only these two fields); clients read them first and fall back to
+   the French message for older servers (`fix/viewing-denial-error-code`). The embed URL itself is a public YouTube link:
    a determined client can still play it outside the app; the server can only withhold it.
 3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
    (existing behaviour); only parent block does.

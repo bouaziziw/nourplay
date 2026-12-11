@@ -11,7 +11,7 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL
   || (metroHost ? `http://${metroHost}:4000/api/v1` : 'http://localhost:4000/api/v1')
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public reason?: string) {
     super(message)
     this.name = 'ApiError'
   }
@@ -128,7 +128,7 @@ async function request<T>(
       headers: { 'Content-Type': 'application/json', ...fetchInit.headers },
     })
     if (!res.ok) {
-      const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+      const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
       const msg = normalizeApiErrorMessage(res.status, body.message, res.statusText)
       const authHeader = getHeaderValue(fetchInit.headers, 'Authorization')
       const hasBearer = Boolean(authHeader?.startsWith('Bearer '))
@@ -144,7 +144,7 @@ async function request<T>(
         }
       }
 
-      throw new ApiError(res.status, msg)
+      throw new ApiError(res.status, msg, body.code, body.reason)
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>

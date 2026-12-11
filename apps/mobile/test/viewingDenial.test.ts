@@ -12,6 +12,11 @@ describe('viewing denial classification', () => {
     assert.equal(classifyViewingDenial(500, 'Limite de temps quotidienne atteinte'), null)
   })
 
+  it('prefers the structured code and reason over the message', () => {
+    assert.equal(classifyViewingDenial(403, 'texte reformulé', { code: 'VIEWING_DENIED', reason: 'BEDTIME' }), 'BEDTIME')
+    assert.equal(classifyViewingDenial(403, 'Limite de temps quotidienne atteinte', { code: 'VIEWING_DENIED', reason: 'UNKNOWN' }), null)
+  })
+
   it('syncs the household timezone only right after parent authentication, with the secret', () => {
     const auth = readFileSync(new URL('../src/hooks/useAuth.ts', import.meta.url), 'utf8')
     assert.match(auth, /syncHouseholdTimezone\(result\.accessToken, password\)/)

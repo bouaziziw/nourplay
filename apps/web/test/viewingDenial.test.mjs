@@ -10,6 +10,12 @@ test('classifies the server viewing-policy 403 messages', () => {
   assert.equal(classifyViewingDenial(403, 'Le visionnage a été mis en pause par un parent.'), 'BLOCKED')
 })
 
+test('prefers the structured code and reason over the message', () => {
+  assert.equal(classifyViewingDenial(403, 'texte reformulé', { code: 'VIEWING_DENIED', reason: 'BEDTIME' }), 'BEDTIME')
+  assert.equal(classifyViewingDenial(403, 'Limite de temps quotidienne atteinte', { code: 'VIEWING_DENIED', reason: 'UNKNOWN' }), null)
+  assert.equal(classifyViewingDenial(403, 'x', { code: 'OTHER', reason: 'BEDTIME' }), null)
+})
+
 test('ignores other errors so generic handling is kept', () => {
   assert.equal(classifyViewingDenial(500, 'Limite de temps quotidienne atteinte'), null)
   assert.equal(classifyViewingDenial(403, 'Accès refusé'), null)

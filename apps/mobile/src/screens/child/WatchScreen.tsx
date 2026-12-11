@@ -157,7 +157,7 @@ export default function WatchScreen({ route, navigation }: Props) {
         })
         .catch((err) => {
           if (!active) return
-          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
           if (kind) setViewingDenial(kind)
           else setLoadError('Impossible de charger la playlist vidéo.')
         })
@@ -171,7 +171,7 @@ export default function WatchScreen({ route, navigation }: Props) {
         })
         .catch((err) => {
           if (!active) return
-          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
           if (kind) setViewingDenial(kind)
           else setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
         })

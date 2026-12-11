@@ -60,7 +60,7 @@ export default function ChildWatchPage() {
       api.playlists.getById(token, playlistId, session?.profileId)
         .then(setPlaylist)
         .catch((err: unknown) => {
-          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
           if (kind === 'BLOCKED') updateViewingBlocked(true)
           else if (kind) setViewingDenial(kind)
         })
@@ -69,7 +69,7 @@ export default function ChildWatchPage() {
       api.videos.getById(token, videoId, session?.profileId)
         .then(setDirectVideo)
         .catch((err: unknown) => {
-          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
           if (kind === 'BLOCKED') updateViewingBlocked(true)
           else if (kind) setViewingDenial(kind)
         })

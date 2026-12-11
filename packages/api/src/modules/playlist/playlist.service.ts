@@ -19,6 +19,7 @@ import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { allowedAgeRatings } from '../../common/age-utils'
 import { getViewingDenial, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { viewingDenied } from '../../common/viewing-denied.exception'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
 import { UpdatePlaylistDto } from './dto/update-playlist.dto'
 import { AddVideoDto } from './dto/add-video.dto'
@@ -962,7 +963,7 @@ export class PlaylistService {
       new Date(),
       profile.user?.timezone,
     )
-    if (denial) throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
+    if (denial) throw viewingDenied(denial)
   }
 
   private async buildVideoVisibilityWhere(

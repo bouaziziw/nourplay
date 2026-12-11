@@ -15,7 +15,7 @@ function getApiUrl(): string {
 const API_URL = getApiUrl()
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public reason?: string) {
     super(message)
   }
 }
@@ -102,13 +102,13 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
     const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
     const msg =
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, body.code, body.reason)
   }
 
   if (res.status === 204) return undefined as T
@@ -521,13 +521,13 @@ async function requestBlob(path: string, init: RequestInit = {}, isRetry = false
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
     const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
     const msg =
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, body.code, body.reason)
   }
   return res.blob()
 }
