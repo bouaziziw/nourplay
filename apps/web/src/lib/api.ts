@@ -213,6 +213,8 @@ export interface VideoSummary {
   language: string | null
   ageRating: string
   validationStatus?: string
+  /** UNAVAILABLE: owner disabled embedding / removed; hidden from child profiles. */
+  embedStatus?: 'OK' | 'UNAVAILABLE'
   submitterApprovedAt?: string | null
 }
 

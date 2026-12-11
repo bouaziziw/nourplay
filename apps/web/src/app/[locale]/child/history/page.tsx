@@ -6,6 +6,7 @@ import { useLocale } from 'next-intl'
 import { useAuth } from '../../../../hooks/useAuth'
 import { useChildSession } from '../../../../hooks/useChildSession'
 import { api } from '../../../../lib/api'
+import { LoadError } from '../../../../components/LoadError'
 import { RemoteImage } from '../../../../components/RemoteImage'
 import { useTvNavigation } from '../../../../hooks/useTvNavigation'
 
@@ -53,14 +54,17 @@ export default function ChildHistoryPage() {
   const [loading, setLoading] = useState(true)
   const [clearing, setClearing] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!token || !session?.profileId) return
+    setLoadFailed(false)
     api.users.getWatchHistory(token, session.profileId, 50)
       .then(items => setHistory(items as HistoryEntry[]))
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false))
-  }, [token, session?.profileId])
+  }, [token, session?.profileId, reloadKey])
 
   const handleClear = async () => {
     if (!token || !session?.profileId) return
@@ -119,7 +123,9 @@ export default function ChildHistoryPage() {
       </div>
 
       {/* Content */}
-      {loading ? (
+      {loadFailed && !loading ? (
+        <LoadError onRetry={() => { setLoading(true); setReloadKey((k) => k + 1) }} />
+      ) : loading ? (
         <div className="flex items-center justify-center h-48">
           <div className="animate-spin h-8 w-8 border-4 border-[#1c90d8] border-t-transparent rounded-full" />
         </div>

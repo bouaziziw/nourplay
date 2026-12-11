@@ -269,6 +269,14 @@ export default function ParentPlaylistPage() {
               {/* Info */}
               <div className="p-3">
                 <p className="text-sm font-semibold text-gray-900 line-clamp-2 leading-snug group-hover:text-primary-600 transition-colors">{video.title}</p>
+                {video.embedStatus === 'UNAVAILABLE' && (
+                  <p
+                    className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200"
+                    title="Le propriétaire de la vidéo a désactivé la lecture sur d'autres sites, ou la vidéo a été retirée. Elle est masquée pour vos enfants."
+                  >
+                    <span aria-hidden="true">⚠</span> Indisponible pour vos enfants
+                  </p>
+                )}
                 <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-xs font-medium text-gray-400">#{position}</span>
                   {video.language && (

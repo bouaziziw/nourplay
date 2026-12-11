@@ -7,6 +7,7 @@ import { useAuth } from '../../../../hooks/useAuth'
 import { useChildSession } from '../../../../hooks/useChildSession'
 import { api, VideoFavorite } from '../../../../lib/api'
 import { RemoteImage } from '../../../../components/RemoteImage'
+import { LoadError } from '../../../../components/LoadError'
 import { useTvNavigation } from '../../../../hooks/useTvNavigation'
 
 function formatDuration(sec: number | null): string {
@@ -24,15 +25,18 @@ export default function ChildFavoritesPage() {
   const { isTv } = useTvNavigation({ enabled: false })
   const [favorites, setFavorites] = useState<VideoFavorite[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const [removing, setRemoving] = useState<string | null>(null)
 
   useEffect(() => {
     if (!token || !session?.profileId) return
+    setLoadFailed(false)
     api.favorites.list(token, session.profileId)
       .then(setFavorites)
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false))
-  }, [token, session?.profileId])
+  }, [token, session?.profileId, reloadKey])
 
   const handleRemove = async (videoId: string) => {
     if (!token || !session?.profileId || removing) return
@@ -59,7 +63,9 @@ export default function ChildFavoritesPage() {
     <div className={`space-y-6 ${isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white text-black'}`}>
       <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Mes favoris ❤️</h1>
 
-      {favorites.length === 0 ? (
+      {loadFailed ? (
+        <LoadError dark={isTv} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1) }} />
+      ) : favorites.length === 0 ? (
         <div className={`text-center py-16 rounded-3xl border max-w-md mx-auto shadow-sm ${isTv ? 'bg-[#162033] border-white/10' : 'bg-white/80 border-black/10'}`}>
           <p className="text-5xl mb-4">💝</p>
           <p className={`font-bold ${isTv ? 'text-white' : 'text-black'}`}>Aucun favori pour l&apos;instant.</p>
