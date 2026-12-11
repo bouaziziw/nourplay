@@ -117,6 +117,7 @@ export function buildSafeEmbedUrl(raw: string): string {
         autoplay: '1',
         fs: '0',
         iv_load_policy: '3',
+        disablekb: '1',
         origin: APP_ORIGIN,
       })
       return `https://www.youtube.com/embed/${videoId}?${params}`
@@ -171,4 +172,72 @@ export function pickQualityOptions(
     }
   }
   return Array.from(byHeight.values()).sort((a, b) => b.height - a.height)
+}
+
+/**
+ * YouTube IFrame API error codes / DOM reasons mapped to a child-safe, parent-actionable state.
+ * 2 = invalid id, 5 = HTML5 error, 100 = removed/private, 101/150 = embedding disabled by owner.
+ * Age / region restrictions surface as 'restricted' (DOM reason text). No workaround is attempted.
+ */
+export type EmbedErrorKind = 'embed-disabled' | 'removed' | 'restricted' | 'invalid' | 'unknown'
+
+export interface EmbedErrorInfo {
+  kind: EmbedErrorKind
+  /** True when retrying can never help: skip to the next video and flag it to the parent. */
+  permanent: boolean
+  message: string
+}
+
+export function classifyEmbedError(codeOrReason: unknown): EmbedErrorInfo {
+  const raw = String(codeOrReason ?? '').trim().toLowerCase()
+  const code = Number(raw)
+  if (code === 101 || code === 150 || /autres sites|other websites|embedd?ing|int[ée]gr/.test(raw)) {
+    return {
+      kind: 'embed-disabled',
+      permanent: true,
+      message: "Cette vidéo n'est pas disponible dans NourPlay : son propriétaire a désactivé la lecture sur d'autres sites.",
+    }
+  }
+  if (code === 100 || /priv[ée]e|private|supprim|removed|deleted|n'existe/.test(raw)) {
+    return { kind: 'removed', permanent: true, message: 'Cette vidéo a été supprimée ou rendue privée.' }
+  }
+  if (/âge|age|r[ée]gion|pays|country|region|restricted|confirm/.test(raw)) {
+    return { kind: 'restricted', permanent: true, message: "Cette vidéo n'est pas disponible dans votre région ou pour votre âge." }
+  }
+  if (code === 2) {
+    return { kind: 'invalid', permanent: true, message: 'Le lien de cette vidéo est invalide.' }
+  }
+  return { kind: 'unknown', permanent: false, message: 'Lecture interrompue. Réessayez dans un instant.' }
+}
+
+const ALLOWED_EMBED_HOSTS = [
+  'youtube.com',
+  'youtube-nocookie.com',
+  'youtu.be',
+  'vimeo.com',
+  'dailymotion.com',
+  'accounts.google.com',
+]
+
+/**
+ * Child-lock navigation policy for the player WebView.
+ * Sub-frames: any http(s). Top frame: only whitelisted hosts, and on YouTube only the
+ * /embed/ player (never /watch, channel pages, or the "Watch on YouTube" target).
+ */
+export function isAllowedEmbedNavigationUrl(url: string, isTopFrame = true): boolean {
+  if (!url || url === 'about:blank' || url.startsWith('data:')) return true
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    if (!isTopFrame) return true
+    const host = parsed.hostname
+    if (!ALLOWED_EMBED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return false
+    if (host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('youtube-nocookie.com')) {
+      return parsed.pathname.startsWith('/embed/') || parsed.pathname.startsWith('/s/')
+    }
+    if (host === 'youtu.be') return false
+    return true
+  } catch {
+    return false
+  }
 }

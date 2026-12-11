@@ -89,6 +89,9 @@ const CarouselThumbCard = memo(function CarouselThumbCard({
   )
 })
 
+/** Videos found unplayable this app session (survives navigation.replace between videos). */
+const unavailableVideoIds = new Set<string>()
+
 export default function WatchScreen({ route, navigation }: Props) {
   const { videoId, playlistId, fallbackVideo } = route.params
   const auth = useContext(AuthContext)
@@ -238,9 +241,10 @@ export default function WatchScreen({ route, navigation }: Props) {
       playlist
         ? [...playlist.playlistVideos]
             .filter((pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED')
+            .filter((pv) => pv.video.id === videoId || !unavailableVideoIds.has(pv.video.id))
             .sort((a, b) => a.position - b.position)
         : [],
-    [playlist],
+    [playlist, videoId],
   )
   const currentIdx = sorted.findIndex((pv) => pv.video.id === videoId)
   const candidateVideo = sorted[currentIdx]?.video ?? directVideo ?? fallbackVideo ?? null
@@ -250,6 +254,12 @@ export default function WatchScreen({ route, navigation }: Props) {
   const nextVideo = sorted[currentIdx + 1]?.video ?? null
 
   const theme = playlist ? getPlaylistTheme(playlist.name) : null
+
+  // Videos whose owner disabled embedding / removed them: skipped for this session so the
+  // child never lands on them again. (Server-side flag for the parent: see follow-up.)
+  const handleUnavailable = useCallback(() => {
+    unavailableVideoIds.add(videoId)
+  }, [videoId])
 
   const handleSelectVideo = useCallback(
     (nextId: string) => {
@@ -382,6 +392,7 @@ export default function WatchScreen({ route, navigation }: Props) {
           title={video.title}
           onWatched={handleWatched}
           onNext={nextVideo && playlistId ? () => handleSelectVideo(nextVideo.id) : undefined}
+          onUnavailable={handleUnavailable}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
         />

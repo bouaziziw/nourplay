@@ -22,6 +22,9 @@ import { TvFocusable } from './TvFocusable'
 import { TV_THEME, useIsTV } from '../utils/tv'
 import {
   buildSafeEmbedUrl,
+  classifyEmbedError,
+  type EmbedErrorInfo,
+  isAllowedEmbedNavigationUrl,
   detectContentType,
   formatNativePlayerError,
   formatQualityLabel,
@@ -38,38 +41,14 @@ interface Props {
   onWatched?: (durationSec: number, completed: boolean) => void
   autoMarkCompleteAfterSec?: number
   onNext?: () => void
+  /** Called once when the embed is permanently unplayable (owner-disabled, removed, restricted). */
+  onUnavailable?: (kind: string) => void
   isFullscreen?: boolean
   onToggleFullscreen?: () => void
 }
 
-const ALLOWED_EMBED_HOSTS = [
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'youtube-nocookie.com',
-  'www.youtube-nocookie.com',
-  'youtu.be',
-  'player.vimeo.com',
-  'vimeo.com',
-  'dailymotion.com',
-  'www.dailymotion.com',
-  'geo.dailymotion.com',
-  'accounts.google.com',
-]
-
 function isAllowedEmbedNavigation(req: ShouldStartLoadRequest): boolean {
-  const url = req.url || ''
-  if (url === 'about:blank' || url.startsWith('data:')) return true
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
-    if (!req.isTopFrame) return true
-    return ALLOWED_EMBED_HOSTS.some(
-      (host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`),
-    )
-  } catch {
-    return false
-  }
+  return isAllowedEmbedNavigationUrl(req.url || '', req.isTopFrame !== false)
 }
 
 function formatTime(sec: number): string {
@@ -115,6 +94,10 @@ const WEBVIEW_VIEWPORT_CSS_JS = `
           style.textContent = [
             'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; max-width: 100vw !important; max-height: 100vh !important; overflow: hidden !important; background: #000 !important; }',
             '#player, .html5-video-player, .html5-video-container, .vp-video-wrapper, .vp-video { width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; }',
+            '.ytp-youtube-button, .ytp-watermark, .ytp-title, .ytp-title-link, .ytp-chrome-top, .ytp-ce-element, .ytp-cards-teaser, .ytp-cards-button, .ytp-endscreen-content, .ytp-pause-overlay, .ytp-share-button, .ytp-watch-later-button, .ytp-impression-link, .ytp-error-content-wrap-subreason a, .ytp-button.ytp-copylink-button { display: none !important; pointer-events: none !important; }',
+            'a[href] { pointer-events: none !important; }',
+            '.ytp-youtube-button, .ytp-watermark, .ytp-title, .ytp-title-link, .ytp-chrome-top, .ytp-ce-element, .ytp-cards-teaser, .ytp-cards-button, .ytp-endscreen-content, .ytp-pause-overlay, .ytp-share-button, .ytp-watch-later-button, .ytp-impression-link, .ytp-error-content-wrap-subreason a { display: none !important; pointer-events: none !important; }',
+            'a[href] { pointer-events: none !important; }',
             'video, video.html5-main-video { width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important; transform: none !important; }'
           ].join(' ');
           head.appendChild(style);
@@ -196,6 +179,36 @@ const WEBVIEW_BRIDGE_JS = `
 
       emitState(true);
     }
+
+    var errorPosted = false;
+    function checkEmbedError() {
+      if (errorPosted) return;
+      try {
+        var el = document.querySelector('.ytp-error');
+        if (!el || el.offsetParent === null && getComputedStyle(el).display === 'none') return;
+        var reasonEl = el.querySelector('.ytp-error-content-wrap-reason');
+        var reason = ((reasonEl && reasonEl.textContent) || el.textContent || '').trim().slice(0, 200);
+        errorPosted = true;
+        post({ type: 'embed-error', reason: reason });
+      } catch (e) {}
+    }
+    setInterval(checkEmbedError, 500);
+    try { new MutationObserver(checkEmbedError).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+
+    var errorPosted = false;
+    function checkEmbedError() {
+      if (errorPosted) return;
+      try {
+        var el = document.querySelector('.ytp-error');
+        if (!el || getComputedStyle(el).display === 'none') return;
+        var reasonEl = el.querySelector('.ytp-error-content-wrap-reason');
+        var reason = ((reasonEl && reasonEl.textContent) || el.textContent || '').trim().slice(0, 200);
+        errorPosted = true;
+        post({ type: 'embed-error', reason: reason });
+      } catch (e) {}
+    }
+    setInterval(checkEmbedError, 500);
+    try { new MutationObserver(checkEmbedError).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
 
     function attemptAutoplay() {
       var v = document.querySelector('video');
@@ -1080,6 +1093,7 @@ export function VideoPlayer({
   onWatched,
   autoMarkCompleteAfterSec = 300,
   onNext,
+  onUnavailable,
   isFullscreen: externalFullscreen,
   onToggleFullscreen,
 }: Props) {
@@ -1132,6 +1146,7 @@ export function VideoPlayer({
           isFullscreen={isFullscreen}
           onToggleFullscreen={toggleFullscreen}
           onNext={onNext}
+          onUnavailable={onUnavailable}
           onWatched={onWatched}
           autoMarkCompleteAfterSec={autoMarkCompleteAfterSec}
         />
@@ -1147,6 +1162,7 @@ interface HardenedWebViewProps {
   isFullscreen: boolean
   onToggleFullscreen: () => void
   onNext?: () => void
+  onUnavailable?: (kind: string) => void
   onWatched?: (durationSec: number, completed: boolean) => void
   autoMarkCompleteAfterSec: number
 }
@@ -1176,6 +1192,7 @@ function HardenedWebViewPlayer({
   isFullscreen,
   onToggleFullscreen,
   onNext,
+  onUnavailable,
   onWatched,
   autoMarkCompleteAfterSec,
 }: HardenedWebViewProps) {
@@ -1189,6 +1206,7 @@ function HardenedWebViewPlayer({
   const [isMuted, setIsMuted] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [embedError, setEmbedError] = useState<EmbedErrorInfo | null>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
   const [isReady, setIsReady] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -1422,6 +1440,7 @@ function HardenedWebViewPlayer({
         muted?: boolean
         currentTime?: number
         duration?: number
+        reason?: string
       }
       if (msg.type === 'state') {
         if (typeof msg.playing === 'boolean') setIsPlaying(msg.playing)
@@ -1432,6 +1451,9 @@ function HardenedWebViewPlayer({
         if (typeof msg.duration === 'number' && Number.isFinite(msg.duration) && msg.duration > 0) {
           setDuration(msg.duration)
         }
+      } else if (msg.type === 'embed-error') {
+        setIsLoading(false)
+        setEmbedError(classifyEmbedError(msg.reason))
       } else if (msg.type === 'ended') {
         completedRef.current = true
         fireWatched(true)
@@ -1442,8 +1464,22 @@ function HardenedWebViewPlayer({
     }
   }
 
+  // Permanently unavailable embed (owner-disabled, removed, restricted): report once, then
+  // move to the parent's next playable video. No workaround is attempted.
+  useEffect(() => {
+    if (!embedError?.permanent) return
+    onUnavailable?.(embedError.kind)
+    if (!onNext) return
+    const t = setTimeout(() => {
+      if (isMountedRef.current) onNext()
+    }, 3000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedError])
+
   const handleRetry = () => {
     setErrorMessage(null)
+    setEmbedError(null)
     setIsLoading(true)
     setReloadNonce((n) => n + 1)
   }
@@ -1479,7 +1515,7 @@ function HardenedWebViewPlayer({
   return (
     <View style={[styles.container, isTV && styles.containerTV, isFullscreen && styles.containerFullscreen]}>
       <View style={[styles.wrapper, isFullscreen && styles.wrapperFullscreen]}>
-        {!errorMessage && isReady ? (
+        {!errorMessage && !embedError && isReady ? (
           <View style={styles.mediaSurface} pointerEvents={isTV ? 'none' : 'auto'}>
             <WebView
               key={`${safeUrl}:${reloadNonce}`}
@@ -1596,7 +1632,38 @@ function HardenedWebViewPlayer({
           </View>
         ) : null}
 
-        {errorMessage ? (
+        {embedError ? (
+          <View style={styles.overlayState} accessibilityRole="alert">
+            <Text style={styles.errorIcon}>🚫</Text>
+            <Text style={styles.errorTitle}>Vidéo non disponible</Text>
+            <Text style={styles.errorDesc}>{embedError.message}</Text>
+            {embedError.permanent && onNext ? (
+              <>
+                <Text style={styles.errorDesc}>Passage à la vidéo suivante…</Text>
+                <TvFocusable
+                  style={[styles.retryBtn, isTV && styles.tvBtn]}
+                  focusColor={TV_THEME.gold}
+                  onPress={onNext}
+                  hasTVPreferredFocus
+                >
+                  <Text style={styles.retryBtnText}>Vidéo suivante ▶</Text>
+                </TvFocusable>
+              </>
+            ) : null}
+            {!embedError.permanent ? (
+              <TvFocusable
+                style={[styles.retryBtn, isTV && styles.tvBtn]}
+                focusColor={TV_THEME.gold}
+                onPress={handleRetry}
+                hasTVPreferredFocus
+              >
+                <Text style={styles.retryBtnText}>↻ Réessayer</Text>
+              </TvFocusable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {errorMessage && !embedError ? (
           <View style={styles.overlayState}>
             <Text style={styles.errorIcon}>⚠️</Text>
             <Text style={styles.errorTitle}>Lecture interrompue</Text>

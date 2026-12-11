@@ -87,3 +87,41 @@ test('formatQualityLabel and pickQualityOptions deduplicate, filter unsupported,
     ['4K', '1080p', '720p'],
   )
 })
+
+import { classifyEmbedError, isAllowedEmbedNavigationUrl } from '../src/utils/videoPlayback.ts'
+
+test('classifyEmbedError maps YouTube 101/150 and DOM reason to a permanent embed-disabled state', () => {
+  for (const input of [101, 150, '150', "Le propriétaire de la vidéo a désactivé la lecture sur d'autres sites Web"]) {
+    const r = classifyEmbedError(input)
+    assert.equal(r.kind, 'embed-disabled')
+    assert.equal(r.permanent, true)
+  }
+})
+
+test('classifyEmbedError handles removed, invalid and unknown errors', () => {
+  assert.equal(classifyEmbedError(100).kind, 'removed')
+  assert.equal(classifyEmbedError('Cette vidéo est privée').kind, 'removed')
+  assert.equal(classifyEmbedError(2).kind, 'invalid')
+  const unknown = classifyEmbedError(5)
+  assert.equal(unknown.kind, 'unknown')
+  assert.equal(unknown.permanent, false)
+  assert.equal(classifyEmbedError(undefined).permanent, false)
+})
+
+test('isAllowedEmbedNavigationUrl keeps the child inside the embed player', () => {
+  assert.equal(isAllowedEmbedNavigationUrl('https://www.youtube.com/embed/abc?rel=0'), true)
+  assert.equal(isAllowedEmbedNavigationUrl('https://www.youtube.com/watch?v=abc'), false)
+  assert.equal(isAllowedEmbedNavigationUrl('https://www.youtube.com/@channel'), false)
+  assert.equal(isAllowedEmbedNavigationUrl('https://youtu.be/abc'), false)
+  assert.equal(isAllowedEmbedNavigationUrl('https://evil.example.com/'), false)
+  assert.equal(isAllowedEmbedNavigationUrl('intent://youtube.com'), false)
+  assert.equal(isAllowedEmbedNavigationUrl('https://player.vimeo.com/video/1'), true)
+  assert.equal(isAllowedEmbedNavigationUrl('https://anything.example.com/x.js', false), true)
+})
+
+test('buildSafeEmbedUrl locks the YouTube player (no related, branding, annotations, keyboard)', () => {
+  const url = buildSafeEmbedUrl('https://www.youtube.com/watch?v=abcdefghijk')
+  for (const p of ['rel=0', 'modestbranding=1', 'iv_load_policy=3', 'disablekb=1', 'fs=0']) {
+    assert.ok(url.includes(p), p)
+  }
+})
