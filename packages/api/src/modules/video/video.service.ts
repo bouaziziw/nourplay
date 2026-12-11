@@ -422,6 +422,23 @@ export class VideoService implements OnModuleInit {
     if (profileId && video.validationStatus !== 'APPROVED') {
       throw new ForbiddenException('Cette vidéo n’est pas disponible pour ce profil.')
     }
+    // A child may only open videos that sit in one of the parent's playlists (own or shared):
+    // knowing a video id must not be enough to watch it.
+    if (profileId && userId) {
+      const inParentPlaylist = await this.prisma.playlistVideo.findFirst({
+        where: {
+          videoId: id,
+          playlist: {
+            deletedAt: null,
+            OR: [{ ownerId: userId }, { accesses: { some: { grantedTo: userId } } }],
+          },
+        },
+        select: { playlistId: true },
+      })
+      if (!inParentPlaylist) {
+        throw new ForbiddenException('Cette vidéo n’est pas disponible pour ce profil.')
+      }
+    }
     return video
   }
 

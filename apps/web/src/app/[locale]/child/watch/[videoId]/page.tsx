@@ -34,7 +34,6 @@ export default function ChildWatchPage() {
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [directVideo, setDirectVideo] = useState<VideoSearchResult | null>(null)
   const [loading, setLoading] = useState(true)
-  const [similarVideos, setSimilarVideos] = useState<VideoSummary[]>([])
   const [myRating, setMyRating] = useState<'THUMBS_UP' | 'THUMBS_DOWN' | null>(null)
   const [ccEnabled, setCcEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
@@ -56,7 +55,7 @@ export default function ChildWatchPage() {
   useEffect(() => {
     if (!token) { setLoading(false); return }
     if (playlistId) {
-      api.playlists.getById(token, playlistId)
+      api.playlists.getById(token, playlistId, session?.profileId)
         .then(setPlaylist)
         .catch(() => {})
         .finally(() => setLoading(false))
@@ -71,13 +70,6 @@ export default function ChildWatchPage() {
         .finally(() => setLoading(false))
     }
   }, [token, playlistId, videoId, session?.profileId, updateViewingBlocked])
-
-  useEffect(() => {
-    if (!token || !videoId) return
-    api.videos.getSimilar(token, videoId)
-      .then(setSimilarVideos)
-      .catch(() => {})
-  }, [token, videoId])
 
   // Parent block/unblock/limit changes are handled for every child page by useChildRealtime (child layout).
 
@@ -187,7 +179,7 @@ export default function ChildWatchPage() {
     ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
     : []
   const currentSortedIndex = sortedVideos.findIndex(pv => pv.video.id === videoId)
-  const nextVideo = sortedVideos[currentSortedIndex + 1]?.video ?? (similarVideos[0] ?? null)
+  const nextVideo = sortedVideos[currentSortedIndex + 1]?.video ?? null
   const visiblePlaylistVideos = sortedVideos.slice(0, playlistVisibleCount)
   const hasMorePlaylist = playlistVisibleCount < sortedVideos.length
 
@@ -594,49 +586,6 @@ export default function ChildWatchPage() {
             </section>
           )}
 
-          {/* Similar Videos if not in playlist */}
-          {!playlistId && similarVideos.length > 0 && (
-            <section
-              aria-label="Tu pourrais aimer"
-              className="rounded-3xl bg-white/95 p-5 shadow-sm backdrop-blur-md border border-white/80 space-y-3"
-            >
-              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-                <span className="text-xl">✨</span>
-                <h2 className="text-base font-extrabold text-gray-900">
-                  Tu pourrais aimer aussi
-                </h2>
-              </div>
-              <div className="space-y-2.5 max-h-[650px] overflow-y-auto pr-1">
-                {similarVideos.map(sv => (
-                  <button
-                    key={sv.id}
-                    onClick={() => router.push(`/${locale}/child/watch/${sv.id}`)}
-                    className="w-full group flex items-center gap-3 p-2.5 rounded-2xl bg-white border border-gray-100 text-left transition hover:border-sky-300 hover:shadow-xs"
-                  >
-                    <div className="relative w-28 sm:w-32 aspect-video rounded-xl bg-gray-100 overflow-hidden shrink-0">
-                      {sv.thumbnailUrl ? (
-                        <RemoteImage
-                          src={sv.thumbnailUrl}
-                          alt={sv.title}
-                          fill
-                          className="h-full w-full object-cover transition group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-2xl">
-                          🎬
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-xs font-bold text-gray-800 group-hover:text-[#1c90d8] leading-snug">
-                        {sv.title}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       </div>
     </div>

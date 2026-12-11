@@ -369,6 +369,21 @@ describe('VideoService', () => {
       expect(prisma.video.findUnique).not.toHaveBeenCalled()
     })
 
+    it('refuses a video that is in none of the parent playlists (an id alone is not enough)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      prisma.video.findUnique.mockResolvedValue({ id: 'vid-9', title: 'Elsewhere', validationStatus: 'APPROVED' })
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue(null) }
+      await expect(service.findById('vid-9', 'user-1', 'profile-1')).rejects.toThrow(ForbiddenException)
+    })
+
+    it('serves an approved video that is in one of the parent playlists', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+    })
+
     it('refuses playback outside the allowed schedule', async () => {
       // No slot for any day: always outside the schedule
       prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, bedtimeStart: null, bedtimeEnd: null })

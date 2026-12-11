@@ -50,7 +50,6 @@ export default function ChildPlaylistsPage() {
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [favorites, setFavorites] = useState<VideoFavorite[]>([]);
   const [inProgress, setInProgress] = useState<InProgressItem[]>([]);
-  const [recentVideos, setRecentVideos] = useState<VideoSearchResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedVideo, setSelectedVideo] = useState<SelectedVideo | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -61,22 +60,17 @@ export default function ChildPlaylistsPage() {
     let active = true;
     setLoading(true);
     Promise.all([
-      api.playlists.list(token),
+      api.playlists.list(token, session.profileId),
       api.favorites.list(token, session.profileId),
       api.users
         .getInProgress(token, session.profileId)
         .catch(() => [] as InProgressItem[]),
-      api.videos
-        .search(token, { page: 1, limit: 20 })
-        .then((r) => r.items)
-        .catch(() => [] as VideoSearchResult[]),
     ])
-      .then(([nextPlaylists, nextFavorites, nextInProgress, nextVideos]) => {
+      .then(([nextPlaylists, nextFavorites, nextInProgress]) => {
         if (!active) return;
         setPlaylists(nextPlaylists);
         setFavorites(nextFavorites);
         setInProgress(nextInProgress);
-        setRecentVideos(nextVideos);
       })
       .catch(() => {
         if (active) {
@@ -321,55 +315,6 @@ export default function ChildPlaylistsPage() {
           </section>
         )}
 
-        {/* 3. Nouveautés & Vidéos */}
-        {recentVideos.length > 0 && (
-          <section aria-label="Nouveautés" className="space-y-3">
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>✨</span>
-              <span>Nouveautés &amp; Vidéos</span>
-            </h2>
-            <div
-              data-tv-row="new-videos"
-              className="flex gap-5 overflow-x-auto no-scrollbar py-3 px-1"
-            >
-              {recentVideos.map((v) => (
-                <Link
-                  key={v.id}
-                  href={`/${locale}/child/watch/${v.id}`}
-                  className="group shrink-0 w-64 sm:w-72 rounded-2xl bg-[#162033] border border-white/10 overflow-hidden transition-transform"
-                >
-                  <div className="relative w-full aspect-video bg-slate-900">
-                    {v.thumbnailUrl ? (
-                      <RemoteImage
-                        src={v.thumbnailUrl}
-                        alt={v.title}
-                        fill
-                        className="object-cover"
-                      />
-                    ) : (
-                      <div className="absolute inset-0 flex items-center justify-center text-3xl">
-                        🎥
-                      </div>
-                    )}
-                    {v.durationSec && (
-                      <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-2 py-0.5 text-xs font-bold text-white">
-                        {formatDuration(v.durationSec)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-3.5">
-                    <p className="font-extrabold text-sm sm:text-base text-white truncate">
-                      {v.title}
-                    </p>
-                    <p className="text-xs text-slate-400 mt-0.5 font-semibold">
-                      {v.language ? v.language.toUpperCase() : "Vidéo approuvée"}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* 4. Playlists pour Enfants */}
         <section aria-label="Playlists pour Enfants" className="space-y-3">

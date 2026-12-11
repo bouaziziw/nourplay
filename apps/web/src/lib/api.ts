@@ -855,8 +855,9 @@ export const api = {
   },
 
   playlists: {
-    list: (token: string) =>
-      request<PlaylistSummary[]>('/playlists', bearer(token)),
+    /** Pass the child profileId from child views: the server then applies age filter, blocks and approval rules. */
+    list: (token: string, profileId?: string) =>
+      request<PlaylistSummary[]>(`/playlists${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`, bearer(token)),
 
     getById: (token: string, id: string, profileId?: string, params?: { page?: number; limit?: number; q?: string }) => {
       const qs = new URLSearchParams()
