@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, PlanInterval } from '../generated/client'
+import { PrismaClient, UserRole, UserStatus, PlanInterval } from '../generated/client'
 import * as argon2 from 'argon2'
 
 const prisma = new PrismaClient()
@@ -65,11 +65,12 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'admin@nourplay.local' },
-    update: { passwordHash: adminPasswordHash },
+    update: { passwordHash: adminPasswordHash, status: UserStatus.ACTIVE },
     create: {
       email: 'admin@nourplay.local',
       passwordHash: adminPasswordHash,
       role: UserRole.ADMIN,
+      status: UserStatus.ACTIVE,
       emailVerified: true,
       emailVerifiedAt: new Date(),
       locale: 'fr',
@@ -95,11 +96,12 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'teacher@nourplay.local' },
-    update: { passwordHash: teacherPasswordHash },
+    update: { passwordHash: teacherPasswordHash, status: UserStatus.ACTIVE },
     create: {
       email: 'teacher@nourplay.local',
       passwordHash: teacherPasswordHash,
       role: UserRole.TEACHER,
+      status: UserStatus.ACTIVE,
       emailVerified: true,
       emailVerifiedAt: new Date(),
       locale: 'fr',
@@ -115,12 +117,14 @@ async function main() {
     update: {
       passwordHash: await hashPassword('Parent1234!'),
       parentPinHash: demoPinHash,
+      status: UserStatus.ACTIVE,
     },
     create: {
       email: 'parent@nourplay.local',
       passwordHash: await hashPassword('Parent1234!'),
       parentPinHash: demoPinHash,
       role: UserRole.PARENT,
+      status: UserStatus.ACTIVE,
       emailVerified: true,
       emailVerifiedAt: new Date(),
       locale: 'fr',
