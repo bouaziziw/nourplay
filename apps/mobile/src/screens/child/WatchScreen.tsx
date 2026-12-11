@@ -89,6 +89,9 @@ const CarouselThumbCard = memo(function CarouselThumbCard({
   )
 })
 
+/** Phone fullscreen choice, kept across next-video navigation (TV is always fullscreen). */
+let phoneFullscreenPreference = false
+
 /** Videos found unplayable this app session (survives navigation.replace between videos). */
 const unavailableVideoIds = new Set<string>()
 
@@ -106,10 +109,20 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [loadError, setLoadError] = useState('')
   const [isLoved, setIsLoved] = useState(false)
   const [favoriteLoading, setFavoriteLoading] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isTV)
+  const [isFullscreen, setIsFullscreenState] = useState<boolean>(() => isTV || phoneFullscreenPreference)
+
+  // navigation.replace() remounts this screen for every next video: keep the phone user's
+  // fullscreen choice instead of dropping out of fullscreen on each auto-advance.
+  const setIsFullscreen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setIsFullscreenState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      if (!isTV) phoneFullscreenPreference = value
+      return value
+    })
+  }, [isTV])
 
   useEffect(() => {
-    setIsFullscreen(isTV)
+    setIsFullscreenState(isTV || phoneFullscreenPreference)
   }, [videoId, isTV])
 
   useEffect(() => {
@@ -124,7 +137,7 @@ export default function WatchScreen({ route, navigation }: Props) {
       return true
     })
     return () => sub.remove()
-  }, [isFullscreen])
+  }, [isFullscreen, setIsFullscreen])
 
   const loadVideoData = useCallback(() => {
     if (!auth?.token) {

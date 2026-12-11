@@ -96,6 +96,8 @@ export function VideoPlayer({
   const [isPlaying, setIsPlaying] = useState<boolean>(false)
   const [isMuted, setIsMuted] = useState<boolean>(false)
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false)
+  const isFullscreenRef = useRef(false)
+  isFullscreenRef.current = isFullscreen
   const [statusMessage, setStatusMessage] = useState<string>('')
   const [, setPlayerReady] = useState<boolean>(false)
   const [showControls, setShowControls] = useState<boolean>(false)
@@ -221,6 +223,19 @@ export function VideoPlayer({
   const handleToggleFullscreen = useCallback(() => {
     const doc = document as any
     const container = containerRef.current as any
+    const hasNativeApi = Boolean(
+      container?.requestFullscreen || container?.webkitRequestFullscreen
+      || container?.mozRequestFullScreen || container?.msRequestFullscreen,
+    )
+
+    // iPhone Safari (and some embedded browsers) have no Fullscreen API for non-<video> elements:
+    // fall back to a CSS fullscreen layer so the button always works.
+    if (!hasNativeApi) {
+      setIsFullscreen(prev => !prev)
+      setStatusMessage('Plein écran ⛶')
+      resetHideTimer()
+      return
+    }
 
     if (!doc.fullscreenElement && !doc.webkitFullscreenElement && !doc.mozFullScreenElement && !doc.msFullscreenElement) {
       if (container?.requestFullscreen) {
@@ -247,6 +262,20 @@ export function VideoPlayer({
     }
     resetHideTimer()
   }, [resetHideTimer])
+
+  // Fullscreen side effects: landscape lock on phones (best effort), page scroll lock for the CSS fallback.
+  useEffect(() => {
+    const orientation = (screen as unknown as { orientation?: { lock?: (o: string) => Promise<void>; unlock?: () => void } }).orientation
+    if (isFullscreen) {
+      orientation?.lock?.('landscape').catch(() => {})
+      const prevOverflow = document.documentElement.style.overflow
+      document.documentElement.style.overflow = 'hidden'
+      return () => {
+        document.documentElement.style.overflow = prevOverflow
+        try { orientation?.unlock?.() } catch { /* unsupported */ }
+      }
+    }
+  }, [isFullscreen])
 
   // Click on video: afficher commandes, basculer play/pause, ou entrer plein écran
   const handleVideoClick = useCallback(() => {
@@ -367,6 +396,19 @@ export function VideoPlayer({
       // Any player keypress displays controls and resets timer
       setShowControls(true)
       resetHideTimer()
+
+      // TV remote BACK (Tizen 10009, webOS 461, generic) / Escape in CSS fullscreen: leave fullscreen first
+      const isBackKey = e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.key === 'XF86Back'
+        || keyCode === 10009 || keyCode === 461
+      const nativeActive = Boolean((document as unknown as { fullscreenElement?: Element; webkitFullscreenElement?: Element }).fullscreenElement
+        || (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement)
+      // Escape in real fullscreen is consumed by the browser itself: never toggle again (would re-enter).
+      if (isBackKey && isFullscreenRef.current && !(e.key === 'Escape' && nativeActive)) {
+        e.preventDefault()
+        e.stopPropagation()
+        handleToggleFullscreen()
+        return
+      }
 
       // Fullscreen quick command (F)
       if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
