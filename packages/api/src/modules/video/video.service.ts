@@ -20,6 +20,7 @@ import { VideoValidationService, extractRejectionReason } from './video-validati
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { allowedAgeRatings } from '../../common/age-utils'
+import { getViewingDenial, VIEWING_DENIAL_MESSAGES, type ViewingDenialReason } from '../../common/viewing-policy'
 import { safeFetch } from '../../common/http/safe-fetch'
 import { SubmitVideoDto } from './dto/submit-video.dto'
 
@@ -386,20 +387,28 @@ export class VideoService implements OnModuleInit {
 
   async findById(id: string, userId?: string, profileId?: string) {
     if (profileId && userId) {
-      let isBlocked = false
+      let denial: ViewingDenialReason | null = null
       try {
         const profile = await this.prisma.childProfile.findFirst({
           where: { id: profileId, userId, deletedAt: null },
-          select: { isViewingBlocked: true },
+          select: { isViewingBlocked: true, viewingSchedule: true, bedtimeStart: true, bedtimeEnd: true },
         })
-        isBlocked = Boolean(profile?.isViewingBlocked)
+        if (profile) {
+          denial = getViewingDenial({
+            isViewingBlocked: profile.isViewingBlocked,
+            viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+            bedtimeStart: profile.bedtimeStart,
+            bedtimeEnd: profile.bedtimeEnd,
+          })
+        }
       } catch (err: any) {
         if (!err?.message?.includes('is_viewing_blocked') && err?.code !== 'P2021' && err?.code !== 'P2022') {
           throw err
         }
       }
-      if (isBlocked) {
-        throw new ForbiddenException('Le visionnage a été mis en pause par un parent.')
+      // Server-side authority: a parent block, schedule or bedtime applies even if a client ignores realtime events.
+      if (denial) {
+        throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
       }
     }
     const video = await this.prisma.video.findUnique({

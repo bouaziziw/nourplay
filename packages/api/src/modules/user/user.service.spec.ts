@@ -291,7 +291,7 @@ describe('UserService', () => {
       const profile = { id: 'p-1', displayName: 'Alice' }
       prisma.childProfile.findFirst.mockResolvedValue(profile)
 
-      expect(await service.getProfile('u-1', 'p-1')).toBe(profile)
+      expect(await service.getProfile('u-1', 'p-1')).toEqual({ ...profile, serverTime: expect.any(Number) })
     })
 
     it('throws NotFoundException when profile not found', async () => {

@@ -362,6 +362,18 @@ describe('VideoService', () => {
       prisma.video.findUnique.mockResolvedValue(null)
       await expect(service.findById('missing')).rejects.toThrow(NotFoundException)
     })
+
+    it('refuses playback for a profile blocked by the parent (server is the source of truth)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: true, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(ForbiddenException)
+      expect(prisma.video.findUnique).not.toHaveBeenCalled()
+    })
+
+    it('refuses playback outside the allowed schedule', async () => {
+      // No slot for any day: always outside the schedule
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, bedtimeStart: null, bedtimeEnd: null })
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(/plages horaires/)
+    })
   })
 
   // ── search ────────────────────────────────────────────────────

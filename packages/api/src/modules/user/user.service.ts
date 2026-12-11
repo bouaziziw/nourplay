@@ -20,6 +20,7 @@ import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
+import { getViewingDenial, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -46,6 +47,7 @@ const PIN_SELECT = {
   bedtimeEnd: true,
   breakIntervalMin: true,
   breakDurationMin: true,
+  updatedAt: true,
 }
 
 @Injectable()
@@ -304,7 +306,8 @@ export class UserService implements OnModuleInit {
         select: PIN_SELECT,
       })
       if (!profile) throw new NotFoundException('Profil introuvable')
-      return profile
+      // serverTime lets clients measure realtime latency without trusting their own clock.
+      return { ...profile, serverTime: Date.now() }
     } catch (err: any) {
       if (err instanceof NotFoundException) throw err
       if (err?.message?.includes('is_viewing_blocked') || err?.code === 'P2021' || err?.code === 'P2022') {
@@ -572,15 +575,13 @@ export class UserService implements OnModuleInit {
 
     if (!profile) throw new NotFoundException('Profil introuvable')
     if (!video) throw new NotFoundException('Vidéo introuvable')
-    if (profile.isViewingBlocked) {
-      throw new ForbiddenException('Le visionnage a été mis en pause par un parent.')
-    }
-    if (!this.isWithinSchedule(profile.viewingSchedule as Record<string, string[]> | null)) {
-      throw new ForbiddenException('Visionnage non autorisé en dehors des plages horaires configurées')
-    }
-    if (!this.isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd)) {
-      throw new ForbiddenException('Mode coucher actif : le visionnage est suspendu pendant l’heure du coucher')
-    }
+    const denial = getViewingDenial({
+      isViewingBlocked: profile.isViewingBlocked,
+      viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+      bedtimeStart: profile.bedtimeStart,
+      bedtimeEnd: profile.bedtimeEnd,
+    })
+    if (denial) throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
 
     const entry = await this.prisma.watchHistory.create({
       data: {
@@ -1503,32 +1504,6 @@ export class UserService implements OnModuleInit {
       select: { id: true, status: true, requestedAt: true, resolvedAt: true },
     })
     return { status: req?.status ?? null, requestId: req?.id ?? null, requestedAt: req?.requestedAt ?? null }
-  }
-
-  private isOutsideBedtime(bedtimeStart?: string | null, bedtimeEnd?: string | null): boolean {
-    if (!bedtimeStart || !bedtimeEnd) return true
-    const now = new Date()
-    const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    if (bedtimeStart <= bedtimeEnd) {
-      // Same-day window (e.g. 13:00 -> 15:00)
-      return current < bedtimeStart || current > bedtimeEnd
-    }
-    // Overnight window (e.g. 20:30 -> 07:00)
-    return current < bedtimeStart && current > bedtimeEnd
-  }
-
-  private isWithinSchedule(schedule: Record<string, string[]> | null): boolean {
-    if (!schedule) return true
-    const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
-    const day = DAY_KEYS[new Date().getDay()]
-    const slots = schedule[day]
-    if (!slots?.length) return false
-    const now = new Date()
-    const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    return slots.some((slot: string) => {
-      const [start, end] = slot.split('-')
-      return current >= start && current <= end
-    })
   }
 
   private csvEscape(value: string | null | undefined): string {
