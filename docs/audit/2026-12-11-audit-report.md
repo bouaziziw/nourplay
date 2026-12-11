@@ -1,14 +1,17 @@
 # NourPlay audit report — 2026-12-11
 
 Scope covered: embed-blocked videos, child lockdown, session persistence, fullscreen, realtime
-sync, child content scope, performance baseline. **Not covered yet:** UI/design-system refresh,
-full page-by-page walkthrough, query caching layer, E2E (Playwright/Detox) runs, push for
-background devices. Nothing was tested on a real Android/iOS/TV device (see "Risks").
+sync, child content scope, performance baseline, accessibility (contrast, touch targets, reduced
+motion), UI error states, parent "unavailable" badge, aggregated TV home request. **Not covered
+yet:** dark mode, child UI redesign, a real page-by-page walkthrough of authenticated pages
+(code review only), query caching layer, E2E (Playwright/Detox) runs, push for background devices. Nothing was tested on a real Android/iOS/TV device (see "Risks").
 
 Branches are stacked, in this order (each contains the previous):
 `fix/embed-blocked-and-child-lockdown` → `fix/session-persistence` → `fix/fullscreen` →
 `feat/realtime-sync` → `perf/realtime-latency-measure` → `perf/web-baseline` →
-`fix/child-content-scope` → `docs/audit-report`. 15 commits, 53 files. Nothing is pushed.
+`fix/child-content-scope` → `docs/audit-report` → `fix/a11y-contrast-tokens` →
+`fix/a11y-touch-motion-focus` → `fix/states-and-unavailable-badge` → `perf/tv-home-aggregate` →
+`docs/audit-report-update`. 21 commits since `main`. Nothing is pushed.
 
 ## 1. Findings, root cause, severity
 
@@ -26,8 +29,11 @@ Branches are stacked, in this order (each contains the previous):
 | 10 | Web child session limits never updated after profile selection (parent timer changes ignored) | Limits copied at selection; `updateLimits` existed but nothing called it | High | E |
 | 11 | Server enforced block/schedule/bedtime only when *recording* a watch, and only the block when *serving* a video | Rules duplicated and partially applied | High | E1 |
 | 12 | Child web home/watch leaked content outside the parent's playlists (global search row, similar videos, next-video fallback, unfiltered playlist list/detail); a video id in the URL was enough to open any approved video | Client omitted `profileId`; server `findById` didn't check playlist membership | High | child-content-scope |
-| 13 | Brand blue `#1c90d8` on white is 3.48:1 (WCAG AA needs 4.5:1) | Design token | Medium | **open** |
-| 14 | TV home issues ~24 requests at startup (one per playlist, sequential batches of 5) | N+1 in `PlaylistsScreen` | High | **open** |
+| 13 | Brand blue `#1c90d8` on white is 3.48:1 (WCAG AA needs 4.5:1) | Design token | Medium | G1 |
+| 14 | TV home issues ~24 requests at startup (one per playlist, sequential batches of 5); on a TV without a child profile it fell back to the parent's unfiltered playlist list | N+1 in `PlaylistsScreen` | High | perf/tv-home-aggregate |
+| 15 | No error boundary anywhere (render error = blank/default page); child favorites/history swallowed network errors and showed a false empty state ("Aucun favori") | No `error.tsx`; `.catch(() => {})` | Medium | G5 |
+| 16 | Icon-only buttons without accessible name (4), no `<main>` on auth pages, no `prefers-reduced-motion`, small touch targets (47 controls of 24–36 px, mostly parent dashboard) | Missing a11y basics | Medium | G2 |
+| 17 | Parent could not see which videos are hidden from children (embedStatus not exposed) | API select omitted the field | Low | G5 |
 
 ## 2. Fixes and files
 
@@ -55,13 +61,23 @@ Branches are stacked, in this order (each contains the previous):
   additive (new enum, three nullable/defaulted columns on `videos`, one nullable on `refresh_tokens`).
   **Not applied to any database.** Run `prisma migrate deploy` before deploying this API.
 
+- **G1 contrast** — `apps/web/tailwind.config.ts` (`primary` #1479be), 8 web files (hex → `primary-600`,
+  child area excluded), `packages/ui/src/components/Logo.tsx`, landing footer.
+- **G2 accessibility** — `apps/web/src/app/globals.css` (44 px on coarse pointers, reduced motion),
+  `AddToFavoritesModal`, `AddToPlaylistModal`, `AvatarPicker`, watch-party chat button, auth `layout.tsx`.
+- **G5 states** — `web/src/components/LoadError.tsx`, `web/src/app/[locale]/error.tsx`, child
+  favorites/history pages, parent `dashboard/playlists/[id]/page.tsx` badge, API `playlist.service.ts`
+  (exposes `embedStatus`).
+- **TV aggregate** — API `GET /playlists/child-home` (`playlist.controller.ts`, `playlist.service.ts`
+  `findChildHome`), mobile `api.ts` (`childHome`), `PlaylistsScreen.tsx`.
+
 ## 3. Tests added and results
 
 | Suite | Result at end of this work | New tests cover |
 |---|---|---|
-| API (vitest) | **295 / 295 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation |
-| Web (node:test) | **20 / 20 pass** | embed errors, refresh status, parent re-lock, realtime controller |
-| Mobile (node:test) | **43 / 44 pass** | embed errors, nav policy, refresh status, realtime controller |
+| API (vitest) | **297 / 297 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate |
+| Web (node:test) | **27 / 27 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
+| Mobile (node:test) | **45 / 46 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
 
 (Baseline test counts at the start of the work were not recorded, so no before/after is given for tests.)
 
@@ -75,10 +91,14 @@ path relative to the repo root; it passes when run from the root (7/7). It faile
 |---|---|---|---|
 | Parent block → child device (socket up) | up to 15 s on mobile/TV (mean 7.5 s, p95 14.25 s); web page-local socket only on the watch page | median 0.55 ms, p95 3.8 ms, max 8.6 ms (loopback, 50 samples) | measured; excludes WAN/DB, add network RTT |
 | Same, socket down (fallback) | n/a | mean 2.5 s, p95 4.75 s, max 5 s | analytic (5 s poll). **Misses the <2 s goal**; lower the interval if required |
-| Public pages LCP | — | 0.9–1.1 s (target <2.5 s: met) | Lighthouse, local prod build; no "before/after" yet because no perf code was changed |
+| Public pages LCP | — | 0.9–1.1 s (target <2.5 s: met) | Lighthouse, local prod build; no "before/after" because no web perf code was changed |
+| Lighthouse accessibility, landing | 95 | **100** | Lighthouse, local prod build |
+| Lighthouse accessibility, login | 94 | **100** | same |
+| Lighthouse accessibility, register | 94 (measured after G1) | **100** | same |
+| Lighthouse accessibility, CGU | 98 | 98 | same |
 | Landing TBT | — | 250 ms (target <200 ms: missed) | Lighthouse |
 | First Load JS | — | shared 105 kB; routes 105–154 kB | `next build` |
-| TV home requests at start | ~24 (20 playlists) | unchanged | code reading, not yet fixed |
+| TV home HTTP requests at start (20 playlists) | ~24, in 3–6 sequential waves | **4**, in parallel | code reading; load time **not measured**, needs a TV |
 
 Authenticated web pages and mobile (React Native profiler) were **not measured**: they need a
 seeded backend / device.
@@ -92,12 +112,16 @@ Open items, most important first:
 2. **Daily limit** is still client-enforced (and notified), not refused when serving a video.
 3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
    (existing behaviour); only parent block does.
-4. **N+1 on TV home** (#14) → aggregated endpoint; **no request cache/dedup layer** (React Query/SWR).
-5. **UI/design system** (lot G): contrast token (#13), dark mode, touch targets, screen-reader
-   pass, state-by-state review of every page.
+4. **No request cache/dedup layer** (React Query/SWR) on web or mobile. The TV aggregate re-reads the
+   profile/blocks once per playlist server-side (`buildVideoVisibilityWhere`); can be factored.
+5. **UI/design system** (lot G): **dark mode (G3) and child UI redesign (G4) not done**. Authenticated
+   pages and mobile screens were never audited in a browser/device: other pages still swallow
+   errors (`dashboard`, `approvals`, `videos`), the 44 px rule may enlarge dense parent controls on
+   tablets (not checked), the child area still uses the old blue, `ProfileAvatar` keeps a hard-coded
+   `#1c90d8` on a light tint, and `indigo`/`purple` Tailwind aliases still point to the brand blue.
 6. **Native fullscreen polish** needs `expo-screen-orientation` + `expo-navigation-bar` (new EAS
    build); not added to avoid breaking installed binaries.
-7. **Parent-facing "unavailable" badge/notification** not built (API exposes the field).
+7. **Parent "unavailable" badge** is on the playlist detail page only: not on the edit page or mobile, and no notification when a video becomes unavailable.
 8. **Re-verification** of `UNAVAILABLE` videos (owner may re-enable embedding) not built.
 9. **Push** for backgrounded devices (E4) not built; no Redis socket adapter (needed if >1 API instance).
 10. Child session stored in clear in localStorage on web; server enforces rules on playback, but
