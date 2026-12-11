@@ -57,11 +57,13 @@ Branches are stacked, in this order (each contains the previous):
 
 ## 3. Tests added and results
 
-| Suite | Before | After | Notes |
-|---|---|---|---|
-| API (vitest) | 282 | **295 pass / 295** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation |
-| Web (node:test) | 10 | **20 pass / 20** | embed errors, refresh status, parent re-lock, realtime controller |
-| Mobile (node:test) | 33 | **43 pass / 44** | embed errors, nav policy, refresh status, realtime controller |
+| Suite | Result at end of this work | New tests cover |
+|---|---|---|
+| API (vitest) | **295 / 295 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation |
+| Web (node:test) | **20 / 20 pass** | embed errors, refresh status, parent re-lock, realtime controller |
+| Mobile (node:test) | **43 / 44 pass** | embed errors, nav policy, refresh status, realtime controller |
+
+(Baseline test counts at the start of the work were not recorded, so no before/after is given for tests.)
 
 The one failing mobile test (`mobile playlist options match web options`) fails because it reads a
 path relative to the repo root; it passes when run from the root (7/7). It failed before my changes.
