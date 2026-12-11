@@ -18,6 +18,7 @@ import { PrismaService } from '../../common/prisma/prisma.service'
 import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { allowedAgeRatings } from '../../common/age-utils'
+import { getViewingDenial, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
 import { UpdatePlaylistDto } from './dto/update-playlist.dto'
 import { AddVideoDto } from './dto/add-video.dto'
@@ -923,6 +924,47 @@ export class PlaylistService {
     }))
   }
 
+  /**
+   * Server authority over playback for a child profile: block, schedule, bedtime and daily limit.
+   * Playlist reads carry the embed URLs, so they must refuse when viewing is not allowed (a client
+   * that ignores realtime events or the limit screen gets nothing to play).
+   */
+  private async assertChildMayWatch(userId: string, profileId: string): Promise<void> {
+    const profile = await this.prisma.childProfile.findFirst({
+      where: { id: profileId, userId, deletedAt: null },
+      select: {
+        isViewingBlocked: true,
+        viewingSchedule: true,
+        bedtimeStart: true,
+        bedtimeEnd: true,
+        dailyLimitMin: true,
+        user: { select: { timezone: true } },
+      },
+    })
+    if (!profile) return
+    let watchedTodaySec = 0
+    if (profile.dailyLimitMin && profile.dailyLimitMin > 0) {
+      const agg = await this.prisma.watchHistory.aggregate({
+        where: { profileId, watchedAt: { gte: startOfLocalDay(new Date(), profile.user?.timezone) } },
+        _sum: { durationWatchedSec: true },
+      })
+      watchedTodaySec = agg._sum.durationWatchedSec ?? 0
+    }
+    const denial = getViewingDenial(
+      {
+        isViewingBlocked: profile.isViewingBlocked,
+        viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+        bedtimeStart: profile.bedtimeStart,
+        bedtimeEnd: profile.bedtimeEnd,
+        dailyLimitMin: profile.dailyLimitMin,
+        watchedTodaySec,
+      },
+      new Date(),
+      profile.user?.timezone,
+    )
+    if (denial) throw new ForbiddenException(VIEWING_DENIAL_MESSAGES[denial])
+  }
+
   private async buildVideoVisibilityWhere(
     userId: string,
     profileId?: string,
@@ -1001,6 +1043,7 @@ export class PlaylistService {
     profileId?: string,
     options?: { page?: number; limit?: number; q?: string },
   ) {
+    if (profileId) await this.assertChildMayWatch(userId, profileId)
     const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId, options?.q)
     const take = options?.limit ? Math.min(Math.max(options.limit, 1), 100) : undefined
     const page = options?.page ? Math.max(options.page, 1) : 1
@@ -1052,6 +1095,7 @@ export class PlaylistService {
    */
   async findChildHome(userId: string, profileId: string, perPlaylist = 16) {
     const limit = Math.min(Math.max(Math.trunc(perPlaylist) || 16, 1), 50)
+    await this.assertChildMayWatch(userId, profileId)
     const playlists = await this.findAll(userId, profileId)
     const withVideos = playlists.filter((p) => (p._count?.playlistVideos ?? 0) > 0)
 
@@ -1077,6 +1121,7 @@ export class PlaylistService {
     playlistId: string,
     options: { page?: number; limit?: number; q?: string; profileId?: string },
   ) {
+    if (options.profileId) await this.assertChildMayWatch(userId, options.profileId)
     const playlist = await this.prisma.playlist.findFirst({
       where: {
         id: playlistId,

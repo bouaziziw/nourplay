@@ -69,6 +69,10 @@ Branches are stacked, in this order (each contains the previous):
 - **G5 states** — `web/src/components/LoadError.tsx`, `web/src/app/[locale]/error.tsx`, child
   favorites/history pages, parent `dashboard/playlists/[id]/page.tsx` badge, API `playlist.service.ts`
   (exposes `embedStatus`).
+- **Playback authority / timezone PIN / limit message** — API `playlist.service.ts` (`assertChildMayWatch`),
+  `user.service.ts` (`updateTimezone` needs credential), web `lib/viewingDenial.ts`, `lib/householdTimezone.ts`,
+  `hooks/useAuth.tsx`, watch page; mobile `utils/viewingDenial.ts`, `utils/householdTimezone.ts`,
+  `hooks/useAuth.ts`, `WatchScreen.tsx`.
 - **Timezone** — `packages/db` (`User.timezone`, migration `20261211150000_user_timezone`, **not applied**),
   API `common/viewing-policy.ts` (zone-aware `clock`, `isValidTimeZone`), `user.service.ts`/`user.controller.ts`
   (`PATCH /users/me/timezone`), `video.service.ts`, web + mobile `useHouseholdTimezone`.
@@ -79,9 +83,9 @@ Branches are stacked, in this order (each contains the previous):
 
 | Suite | Result at end of this work | New tests cover |
 |---|---|---|
-| API (vitest) | **311 / 311 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
-| Web (node:test) | **28 / 28 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
-| Mobile (node:test) | **46 / 47 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
+| API (vitest) | **317 / 317 pass** | viewing policy, refresh reuse window, embed-status, child playlist scope, latency/isolation, child-home aggregate, timezone-aware schedule/bedtime |
+| Web (node:test) | **31 / 31 pass** | embed errors, refresh status, parent re-lock, realtime controller, contrast token, a11y CSS/labels, error states (source-level checks, not rendered) |
+| Mobile (node:test) | **47 / 48 pass** | embed errors, nav policy, refresh status, realtime controller, TV home single request |
 
 (Baseline test counts at the start of the work were not recorded, so no before/after is given for tests.)
 
@@ -112,15 +116,23 @@ seeded backend / device.
 Open items, most important first:
 1. **Timezone (fixed in `fix/viewing-timezone`, needs the migration)**: `User.timezone` (nullable IANA
    zone) is set by the parent web/mobile apps (unlocked parent area only) and used by the server for
-   schedules and bedtime. Until it is set, behaviour is unchanged (server clock). Residual risk: the
-   child app runs with the parent's token, so a tampered client could call `PATCH /users/me/timezone`
-   to shift the zone; the real fix is requiring the parent PIN/password for that call. Families with
-   several time zones are not supported (one zone per account).
-2. **Daily limit (fixed in `fix/daily-limit-server`)**: `GET /videos/:id` for a child profile now refuses
-   a new video once the day's watched time reaches the limit (same rule as the clients; day boundary
-   in the household timezone). Not enforced on `recordWatch` (would drop the final progress event),
-   so a video already playing is not cut by the server; clients still end it. Web/mobile show the
-   generic load error for that 403 rather than a dedicated "limit reached" message.
+   schedules, bedtime and the daily-limit day boundary. Until it is set, behaviour is unchanged (server
+   clock). `PATCH /users/me/timezone` now **requires the account password or parent PIN** (child PINs
+   are not accepted, 5 tries/min); web and mobile send the device zone only right after the parent
+   typed that secret (login or unlock), never from a child session. Residual: if a parent unlocked with
+   a child PIN the zone is simply not updated. One zone per account (multi-zone families unsupported).
+2. **Daily limit and server-side playback authority (fixed in `fix/daily-limit-server` and
+   `fix/timezone-pin-and-limit-message`)**: block, schedule, bedtime and daily limit (same rule as the
+   clients, day boundary in the household timezone) are now refused with 403 by `GET /videos/:id`
+   **and** by the playlist reads that carry the embed URLs for a child profile (`GET /playlists/:id`,
+   `/playlists/:id/videos`, `/playlists/child-home`). **Correction:** an earlier version of this
+   report implied schedule/bedtime/block were enforced when serving videos; they were only enforced
+   on `GET /videos/:id`, which the playlist watch flow never calls, so a client could still obtain
+   embed URLs from the playlist endpoints. Not enforced on `recordWatch` (would drop the final
+   progress event), so a video already playing is not cut by the server. Web and mobile now show a
+   dedicated child-facing message per rule (daily limit "Objectif du jour atteint", schedule,
+   bedtime, pause) instead of a generic load error. The embed URL itself is a public YouTube link:
+   a determined client can still play it outside the app; the server can only withhold it.
 3. **Mobile does not cut playback live** when a session timer or daily limit expires mid-video
    (existing behaviour); only parent block does.
 4. **No request cache/dedup layer** (React Query/SWR) on web or mobile. The TV aggregate re-reads the

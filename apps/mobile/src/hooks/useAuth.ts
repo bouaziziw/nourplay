@@ -1,3 +1,4 @@
+import { syncHouseholdTimezone } from '../utils/householdTimezone'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
@@ -173,7 +174,10 @@ export function useAuthState() {
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
-    if (result.accessToken) await loadUser(result.accessToken)
+    if (result.accessToken) {
+      await loadUser(result.accessToken)
+      syncHouseholdTimezone(result.accessToken, password)
+    }
     return result
   }, [loadUser])
 
@@ -205,6 +209,7 @@ export function useAuthState() {
     if (!currentToken) throw new Error('Vous devez être connecté pour déverrouiller le mode parent.')
 
     await api.auth.verifyParentPassword(currentToken, password)
+    syncHouseholdTimezone(currentToken, password)
     setState(current => ({
       ...current,
       token: current.token ?? currentToken,

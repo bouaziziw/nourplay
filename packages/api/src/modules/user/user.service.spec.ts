@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, ConflictException } from '@nestjs/common'
+import * as argon2 from 'argon2'
 import { UserService } from './user.service'
 
 vi.mock('argon2', () => ({
@@ -7,6 +8,8 @@ vi.mock('argon2', () => ({
   verify: vi.fn().mockResolvedValue(true),
   argon2id: 2,
 }))
+
+const argon2Verify = vi.mocked(argon2.verify)
 
 const makePrisma = () => ({
   user: {
@@ -73,14 +76,36 @@ describe('UserService', () => {
   })
 
   describe('updateTimezone', () => {
-    it('stores a valid IANA zone', async () => {
+    const owner = { passwordHash: 'pwd-hash', parentPinHash: 'pin-hash' }
+    afterEach(() => { argon2Verify.mockReset(); argon2Verify.mockResolvedValue(true) }) // restore the file-wide default
+
+    it('stores a valid zone when the account password is given', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockImplementation(async (hash: string, secret: string) => hash === 'pwd-hash' && secret === 'secret-pass')
       prisma.user.update.mockResolvedValue({ id: 'u-1', timezone: 'Europe/Paris' })
-      expect(await service.updateTimezone('u-1', 'Europe/Paris')).toEqual({ id: 'u-1', timezone: 'Europe/Paris' })
+      expect(await service.updateTimezone('u-1', 'Europe/Paris', 'secret-pass')).toEqual({ id: 'u-1', timezone: 'Europe/Paris' })
       expect(prisma.user.update.mock.calls[0][0].data).toEqual({ timezone: 'Europe/Paris' })
     })
 
-    it('rejects an unknown zone and writes nothing', async () => {
-      await expect(service.updateTimezone('u-1', 'Mars/Olympus')).rejects.toThrow(BadRequestException)
+    it('accepts the parent PIN', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockImplementation(async (hash: string, secret: string) => hash === 'pin-hash' && secret === '123456')
+      prisma.user.update.mockResolvedValue({ id: 'u-1', timezone: 'Europe/Paris' })
+      await service.updateTimezone('u-1', 'Europe/Paris', '123456')
+      expect(prisma.user.update).toHaveBeenCalled()
+    })
+
+    it('rejects a wrong or missing credential (e.g. a child using the parent token) and writes nothing', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockResolvedValue(false)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', 'nope')).rejects.toThrow(UnauthorizedException)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', '')).rejects.toThrow(UnauthorizedException)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', undefined as never)).rejects.toThrow(UnauthorizedException)
+      expect(prisma.user.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects an unknown zone before checking anything', async () => {
+      await expect(service.updateTimezone('u-1', 'Mars/Olympus', 'secret-pass')).rejects.toThrow(BadRequestException)
       expect(prisma.user.update).not.toHaveBeenCalled()
     })
   })

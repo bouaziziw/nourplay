@@ -10,7 +10,8 @@ import { ChildSessionContext } from '../../hooks/useChildSession'
 import { VideoPlayer } from '../../components/VideoPlayer'
 import { TvFocusable } from '../../components/TvFocusable'
 import { OptimizedImage } from '../../components/OptimizedImage'
-import { api, PlaylistDetail, PlaylistVideo, VideoSummary } from '../../api'
+import { api, ApiError, PlaylistDetail, PlaylistVideo, VideoSummary } from '../../api'
+import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../utils/viewingDenial'
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
@@ -107,6 +108,7 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [directVideo, setDirectVideo] = useState<VideoSummary | null>(fallbackVideo ?? null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [viewingDenial, setViewingDenial] = useState<ViewingDenialKind | null>(null)
   const [isLoved, setIsLoved] = useState(false)
   const [favoriteLoading, setFavoriteLoading] = useState(false)
   const [isFullscreen, setIsFullscreenState] = useState<boolean>(() => isTV || phoneFullscreenPreference)
@@ -153,8 +155,11 @@ export default function WatchScreen({ route, navigation }: Props) {
         .then((data) => {
           if (active) setPlaylist(data)
         })
-        .catch(() => {
-          if (active) setLoadError('Impossible de charger la playlist vidéo.')
+        .catch((err) => {
+          if (!active) return
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          if (kind) setViewingDenial(kind)
+          else setLoadError('Impossible de charger la playlist vidéo.')
         })
         .finally(() => {
           if (active) setLoading(false)
@@ -164,8 +169,11 @@ export default function WatchScreen({ route, navigation }: Props) {
         .then((v) => {
           if (active) setDirectVideo(v)
         })
-        .catch(() => {
-          if (active) setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
+        .catch((err) => {
+          if (!active) return
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          if (kind) setViewingDenial(kind)
+          else setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
         })
         .finally(() => {
           if (active) setLoading(false)
@@ -290,6 +298,25 @@ export default function WatchScreen({ route, navigation }: Props) {
           Lancement de la vidéo... 🍿
         </Text>
       </View>
+    )
+  }
+
+  if (viewingDenial && !video) {
+    const copy = VIEWING_DENIAL_COPY[viewingDenial]
+    return (
+      <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
+        <Text style={styles.emptyEmoji}>{copy.emoji}</Text>
+        <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>{copy.title}</Text>
+        <Text style={[styles.notFound, { fontSize: 16 }, isTV && { color: TV_THEME.textPrimary }]}>{copy.message}</Text>
+        <TvFocusable
+          onPress={() => navigation.goBack()}
+          style={styles.backHomeBtn}
+          focusColor={TV_THEME.focusAccent}
+          hasTVPreferredFocus
+        >
+          <Text style={styles.backHomeText}>‹ Retour</Text>
+        </TvFocusable>
+      </SafeAreaView>
     )
   }
 

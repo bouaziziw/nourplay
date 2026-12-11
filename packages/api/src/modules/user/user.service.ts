@@ -207,8 +207,24 @@ export class UserService implements OnModuleInit {
     })
   }
 
-  async updateTimezone(userId: string, timezone: string) {
+  /**
+   * Changing the household zone shifts every schedule/bedtime/daily-limit boundary, so it needs
+   * proof that the caller is the parent: account password or parent PIN. A child PIN is NOT accepted
+   * (the child app runs with the parent's access token).
+   */
+  async updateTimezone(userId: string, timezone: string, credential: string) {
     if (!isValidTimeZone(timezone)) throw new BadRequestException('Fuseau horaire invalide')
+    const owner = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, parentPinHash: true },
+    })
+    const ok =
+      typeof credential === 'string' &&
+      credential.length > 0 &&
+      credential.length <= 128 &&
+      ((owner?.passwordHash ? await argon2.verify(owner.passwordHash, credential).catch(() => false) : false) ||
+        (owner?.parentPinHash ? await argon2.verify(owner.parentPinHash, credential).catch(() => false) : false))
+    if (!ok) throw new UnauthorizedException('Mot de passe ou code PIN parent incorrect')
     return this.prisma.user.update({
       where: { id: userId },
       data: { timezone },

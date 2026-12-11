@@ -1,5 +1,6 @@
 'use client'
 
+import { syncHouseholdTimezone } from '../lib/householdTimezone'
 import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react'
 import { api, ApiError, setOnTokenUpdate } from '../lib/api'
 
@@ -153,7 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
     } catch {}
-    if (result.accessToken) await loadUser(result.accessToken)
+    if (result.accessToken) {
+      await loadUser(result.accessToken)
+      syncHouseholdTimezone(result.accessToken, password)
+    }
     setState(current => ({ ...current, parentModeUnlocked: true }))
     return result
   }
@@ -200,6 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (session?.accessToken) {
           await loadUser(session.accessToken)
           await api.auth.verifyParentPassword(session.accessToken, passwordOrPin)
+          syncHouseholdTimezone(session.accessToken, passwordOrPin)
           try {
             sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
           } catch {}
@@ -209,6 +214,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw err
     }
+    syncHouseholdTimezone(currentToken, passwordOrPin)
     try {
       sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
     } catch {}

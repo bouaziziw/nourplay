@@ -84,6 +84,35 @@ describe('PlaylistService', () => {
     })
   })
 
+  // ── server authority over playback (embed URLs live in these reads) ────────
+
+  describe('child playback authority', () => {
+    const allowed = { isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: null, user: { timezone: null } }
+
+    it('findOne refuses a blocked profile and returns nothing to play', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, isViewingBlocked: true })
+      await expect(service.findOne('user-1', 'pl-1', 'profile-1')).rejects.toThrow(/pause/)
+      expect(prisma.playlist.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('findVideosPaginated refuses once the daily limit is reached', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, dailyLimitMin: 20 })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 20 * 60 } }) }
+      await expect(service.findVideosPaginated('user-1', 'pl-1', { profileId: 'profile-1' })).rejects.toThrow(/Limite de temps quotidienne/)
+    })
+
+    it('findChildHome refuses outside the allowed schedule', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] } })
+      await expect(service.findChildHome('user-1', 'profile-1')).rejects.toThrow(/plages horaires/)
+    })
+
+    it('parent reads without profileId are not affected', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(null)
+      await expect(service.findOne('user-1', 'pl-1')).rejects.toThrow() // not found, but no policy lookup
+      expect(prisma.childProfile.findFirst).not.toHaveBeenCalled()
+    })
+  })
+
   // ── findChildHome ─────────────────────────────────────────────
 
   describe('findChildHome', () => {

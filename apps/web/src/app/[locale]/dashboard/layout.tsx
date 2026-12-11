@@ -1,6 +1,5 @@
 'use client'
 
-import { useHouseholdTimezone } from '../../../hooks/useHouseholdTimezone'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useLocale } from 'next-intl'
@@ -24,8 +23,7 @@ function DashboardNav() {
   const locale = useLocale()
   const pathname = usePathname()
   const router = useRouter()
-  const { user, token, logout, lockParentMode, parentModeUnlocked } = useAuth()
-  useHouseholdTimezone(parentModeUnlocked ? token : null)
+  const { user, token, logout, lockParentMode } = useAuth()
   const [loggingOut, setLoggingOut] = useState(false)
 
   const handleLogout = async () => {

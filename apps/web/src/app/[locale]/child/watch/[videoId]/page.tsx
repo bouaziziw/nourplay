@@ -8,7 +8,8 @@ import { useAuth } from '../../../../../hooks/useAuth'
 import { useChildSession } from '../../../../../hooks/useChildSession'
 import { VideoPlayer } from '../../../../../components/VideoPlayer'
 import { RemoteImage } from '../../../../../components/RemoteImage'
-import { api, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
+import { api, ApiError, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
+import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../../../../lib/viewingDenial'
 import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
 
 const AGE_RATING_ORDER = ['ALL', 'AGE_4_PLUS', 'AGE_7_PLUS', 'AGE_10_PLUS', 'AGE_13_PLUS']
@@ -48,6 +49,7 @@ export default function ChildWatchPage() {
   const [showResume, setShowResume] = useState(false)
   const [approvalStatus, setApprovalStatus] = useState<'PENDING' | 'APPROVED' | 'DENIED' | null | 'unchecked'>('unchecked')
   const [requestingApproval, setRequestingApproval] = useState(false)
+  const [viewingDenial, setViewingDenial] = useState<ViewingDenialKind | null>(null)
   const [playlistVisibleCount, setPlaylistVisibleCount] = useState(12)
   const [loadingMorePlaylist, setLoadingMorePlaylist] = useState(false)
   const playlistSentinelRef = useRef<HTMLDivElement | null>(null)
@@ -57,15 +59,19 @@ export default function ChildWatchPage() {
     if (playlistId) {
       api.playlists.getById(token, playlistId, session?.profileId)
         .then(setPlaylist)
-        .catch(() => {})
+        .catch((err: unknown) => {
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          if (kind === 'BLOCKED') updateViewingBlocked(true)
+          else if (kind) setViewingDenial(kind)
+        })
         .finally(() => setLoading(false))
     } else {
       api.videos.getById(token, videoId, session?.profileId)
         .then(setDirectVideo)
         .catch((err: unknown) => {
-          if (err instanceof Error && (err.message.includes('pause') || err.message.includes('bloqué'))) {
-            updateViewingBlocked(true)
-          }
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message) : null
+          if (kind === 'BLOCKED') updateViewingBlocked(true)
+          else if (kind) setViewingDenial(kind)
         })
         .finally(() => setLoading(false))
     }
@@ -215,6 +221,24 @@ export default function ChildWatchPage() {
         <p className="text-base font-bold text-sky-800 animate-pulse">
           Préparation de ta vidéo... 🍿
         </p>
+      </div>
+    )
+  }
+
+  if (viewingDenial && !video) {
+    const copy = VIEWING_DENIAL_COPY[viewingDenial]
+    return (
+      <div role="status" className="rounded-3xl border-2 border-dashed border-sky-200 bg-white/80 p-16 text-center shadow-sm max-w-xl mx-auto my-12">
+        <p className="text-6xl mb-4" aria-hidden="true">{copy.emoji}</p>
+        <h2 className="text-xl font-extrabold text-gray-900 mb-2">{copy.title}</h2>
+        <p className="text-gray-700 mb-6">{copy.message}</p>
+        <button
+          type="button"
+          onClick={() => router.push(`/${locale}/child`)}
+          className="inline-flex h-11 items-center justify-center rounded-xl bg-primary px-6 text-sm font-semibold text-white hover:bg-primary-700"
+        >
+          Retour
+        </button>
       </div>
     )
   }
