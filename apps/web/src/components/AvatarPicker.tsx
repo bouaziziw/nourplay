@@ -29,6 +29,7 @@ export function AvatarPicker({ current, onSelect, onClose }: Props) {
           <h2 className="font-semibold text-gray-900 text-base">Choisir un avatar</h2>
           <button
             onClick={onClose}
+            aria-label="Fermer"
             className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
