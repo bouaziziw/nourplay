@@ -1045,6 +1045,33 @@ export class PlaylistService {
     return playlist
   }
 
+  /**
+   * One round trip for the child TV/home screen: the child's visible playlists plus the first
+   * `perPlaylist` visible videos of each. Replaces one HTTP request per playlist from the client.
+   * Visibility, access and unavailable-embed rules are exactly those of findAll/findVideosPaginated.
+   */
+  async findChildHome(userId: string, profileId: string, perPlaylist = 16) {
+    const limit = Math.min(Math.max(Math.trunc(perPlaylist) || 16, 1), 50)
+    const playlists = await this.findAll(userId, profileId)
+    const withVideos = playlists.filter((p) => (p._count?.playlistVideos ?? 0) > 0)
+
+    const pages: Array<{ playlistId: string; playlistName: string; items: Awaited<ReturnType<PlaylistService['findVideosPaginated']>>['items'] }> = []
+    const CONCURRENCY = 5
+    for (let i = 0; i < withVideos.length; i += CONCURRENCY) {
+      const batch = withVideos.slice(i, i + CONCURRENCY)
+      const settled = await Promise.allSettled(
+        batch.map((p) => this.findVideosPaginated(userId, p.id, { page: 1, limit, profileId })),
+      )
+      settled.forEach((res, idx) => {
+        // A playlist that fails to load is skipped, like the per-request client behaviour it replaces.
+        if (res.status === 'fulfilled') {
+          pages.push({ playlistId: batch[idx].id, playlistName: batch[idx].name, items: res.value.items })
+        }
+      })
+    }
+    return { playlists, pages }
+  }
+
   async findVideosPaginated(
     userId: string,
     playlistId: string,

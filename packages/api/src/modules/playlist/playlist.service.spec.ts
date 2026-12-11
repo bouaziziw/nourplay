@@ -84,6 +84,39 @@ describe('PlaylistService', () => {
     })
   })
 
+  // ── findChildHome ─────────────────────────────────────────────
+
+  describe('findChildHome', () => {
+    it('returns visible playlists with their first videos in one call, skipping empty and failing playlists', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([
+        { id: 'pl-1', name: 'A', _count: { playlistVideos: 2 } },
+        { id: 'pl-2', name: 'B', _count: { playlistVideos: 0 } },
+        { id: 'pl-3', name: 'C', _count: { playlistVideos: 1 } },
+      ])
+      const paginated = vi.spyOn(service, 'findVideosPaginated')
+        .mockResolvedValueOnce({ items: [{ id: 'pv-1' }] } as never)
+        .mockRejectedValueOnce(new Error('boom'))
+
+      const res = await service.findChildHome('user-1', 'profile-1', 8)
+
+      expect(res.playlists).toHaveLength(3)
+      expect(res.pages).toEqual([{ playlistId: 'pl-1', playlistName: 'A', items: [{ id: 'pv-1' }] }])
+      expect(paginated).toHaveBeenCalledTimes(2) // pl-2 is empty: no request
+      expect(paginated).toHaveBeenCalledWith('user-1', 'pl-1', { page: 1, limit: 8, profileId: 'profile-1' })
+    })
+
+    it('caps perPlaylist so one request cannot pull the whole library', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([{ id: 'pl-1', name: 'A', _count: { playlistVideos: 1 } }])
+      const paginated = vi.spyOn(service, 'findVideosPaginated').mockResolvedValue({ items: [] } as never)
+      await service.findChildHome('user-1', 'profile-1', 9999)
+      expect(paginated.mock.calls[0][2].limit).toBe(50)
+    })
+  })
+
   // ── create ────────────────────────────────────────────────────
 
   describe('create', () => {

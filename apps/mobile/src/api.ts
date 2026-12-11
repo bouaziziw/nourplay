@@ -633,6 +633,16 @@ export const api = {
         bearer(token),
       ),
 
+    /** Child home in one request: visible playlists + first videos of each (replaces N per-playlist requests). */
+    childHome: (token: string, profileId: string, perPlaylist = 16) =>
+      request<{
+        playlists: PlaylistSummary[]
+        pages: Array<{ playlistId: string; playlistName: string; items: PlaylistVideo[] }>
+      }>(
+        `/playlists/child-home?profileId=${encodeURIComponent(profileId)}&perPlaylist=${perPlaylist}`,
+        bearer(token),
+      ),
+
     getById: (token: string, id: string, params?: { page?: number; limit?: number; q?: string; profileId?: string }) => {
       const qs = new URLSearchParams()
       if (params?.page) qs.set('page', String(params.page))

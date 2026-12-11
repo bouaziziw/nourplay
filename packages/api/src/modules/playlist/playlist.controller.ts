@@ -55,6 +55,16 @@ export class PlaylistController {
     return this.playlistService.create(user.sub, dto, user.role)
   }
 
+  @Get('child-home')
+  @ApiOperation({ summary: 'Accueil enfant (TV/mobile) : playlists visibles + premières vidéos de chacune, en une requête' })
+  findChildHome(
+    @CurrentUser() user: JwtPayload,
+    @Query('profileId', ParseUUIDPipe) profileId: string,
+    @Query('perPlaylist') perPlaylist?: string,
+  ) {
+    return this.playlistService.findChildHome(user.sub, profileId, perPlaylist ? Number(perPlaylist) : undefined)
+  }
+
   @Get('scheduled')
   @ApiOperation({ summary: 'Calendrier de publication (admin/modérateur)' })
   findScheduled(@CurrentUser() user: JwtPayload) {
