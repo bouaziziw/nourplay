@@ -16,7 +16,7 @@ export default function DashboardPage() {
   const t = useTranslations('dashboard')
   const locale = useLocale()
   const router = useRouter()
-  const { user, token, loading } = useAuth()
+  const { user, token, loading, lockParentMode } = useAuth()
   const { set: setChildSession } = useChildSession()
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [playlists, setPlaylists] = useState<Playlist[]>([])
@@ -56,6 +56,8 @@ export default function DashboardPage() {
   const handlePinSuccess = (pin: string) => {
     if (!token || !selectedProfile) return Promise.reject()
     return api.users.verifyPin(token, selectedProfile.id, pin).then(() => {
+      // Child session started from the parent area: re-lock it so the child cannot reach /dashboard.
+      lockParentMode()
       setChildSession({
         profileId: selectedProfile.id,
         displayName: selectedProfile.displayName,
