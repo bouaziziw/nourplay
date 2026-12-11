@@ -21,6 +21,9 @@ import { RedisTokenService } from '../../common/redis/redis-token.service'
 import { isRedisReady } from '../../common/bull/bull.module'
 import { RegisterDto } from './dto/register.dto'
 
+/** Window during which a just-rotated refresh token may be replayed (lost response / concurrent client). */
+export const REFRESH_REUSE_WINDOW_MS = 30_000
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name)
@@ -429,7 +432,15 @@ export class AuthService {
       },
     })
 
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date() || stored.user.deletedAt) {
+    // A token revoked by *rotation* a few seconds ago is a retry whose response was lost (mobile
+    // timeout) or a concurrent tab/device: serve it again instead of logging the user out.
+    const isRecentRotation = Boolean(
+      stored?.revokedAt
+      && stored.rotatedAt
+      && Date.now() - stored.rotatedAt.getTime() <= REFRESH_REUSE_WINDOW_MS,
+    )
+
+    if (!stored || (stored.revokedAt && !isRecentRotation) || stored.expiresAt < new Date() || stored.user.deletedAt) {
       throw new UnauthorizedException('Session expirée, reconnectez-vous')
     }
 
@@ -449,7 +460,10 @@ export class AuthService {
       throw new UnauthorizedException('Session compromise, reconnectez-vous')
     }
 
-    await this.prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: new Date() } })
+    if (!isRecentRotation) {
+      const now = new Date()
+      await this.prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: now, rotatedAt: now } })
+    }
     const { user } = stored
     if (this.isSuperAdminEmail(user.email) && user.role !== 'ADMIN') {
       await this.prisma.user.update({

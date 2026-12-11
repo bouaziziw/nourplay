@@ -76,10 +76,10 @@ describe('PlaylistService', () => {
       expect(await service.findAll('user-1', 'profile-1')).toBe(filtered)
       const call = prisma.playlist.findMany.mock.calls[0][0]
       expect(call.where.playlistVideos.some.video.OR).toEqual([
-        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' },
       ])
       expect(call.select.playlistVideos.where.video.OR).toEqual([
-        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' },
       ])
     })
   })
@@ -420,7 +420,7 @@ describe('PlaylistService', () => {
       await service.findOne('user-1', 'pl-1', 'profile-1')
 
       expect(prisma.playlist.findFirst.mock.calls[0][0].include.playlistVideos.where.video.OR)
-        .toEqual([{ validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } }])
+        .toEqual([{ validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' }])
     })
 
     it('throws NotFoundException when playlist does not exist', async () => {

@@ -700,6 +700,32 @@ export class VideoService implements OnModuleInit {
     })
   }
 
+  /**
+   * Records that a video cannot be played in an embed (owner disabled embedding, removed/private).
+   * Only permanent kinds are accepted, and only from a user who has the video in one of their
+   * playlists, so one account cannot flag arbitrary videos for everyone.
+   */
+  async reportEmbedUnavailable(userId: string, videoId: string, kind: 'embed-disabled' | 'removed') {
+    const entry = await this.prisma.playlistVideo.findFirst({
+      where: {
+        videoId,
+        playlist: {
+          deletedAt: null,
+          OR: [{ ownerId: userId }, { accesses: { some: { grantedTo: userId } } }],
+        },
+      },
+      select: { playlistId: true },
+    })
+    if (!entry) throw new NotFoundException('Vidéo introuvable')
+
+    await this.prisma.video.update({
+      where: { id: videoId },
+      data: { embedStatus: 'UNAVAILABLE', embedErrorKind: kind, embedCheckedAt: new Date() },
+    })
+    this.logger.warn(`Video ${videoId} flagged UNAVAILABLE (${kind}) by ${userId}`)
+    return { videoId, embedStatus: 'UNAVAILABLE' as const, kind }
+  }
+
   // ── Sources vidéo ────────────────────────────────────────────
 
   async listSources() {

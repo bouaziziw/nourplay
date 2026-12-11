@@ -407,6 +407,29 @@ describe('VideoService', () => {
     })
   })
 
+  describe('reportEmbedUnavailable', () => {
+    it('flags the video UNAVAILABLE when the user has it in an accessible playlist', async () => {
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      prisma.video.update.mockResolvedValue({})
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'embed-disabled')
+
+      expect(res).toEqual({ videoId: 'vid-1', embedStatus: 'UNAVAILABLE', kind: 'embed-disabled' })
+      expect(prisma.video.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'vid-1' },
+          data: expect.objectContaining({ embedStatus: 'UNAVAILABLE', embedErrorKind: 'embed-disabled' }),
+        }),
+      )
+    })
+
+    it('refuses users who do not have the video in any of their playlists (no global griefing)', async () => {
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue(null) }
+      await expect(service.reportEmbedUnavailable('user-2', 'vid-1', 'removed')).rejects.toThrow(NotFoundException)
+      expect(prisma.video.update).not.toHaveBeenCalled()
+    })
+  })
+
   // ── bulkUpdateStatus ──────────────────────────────────────────
 
   describe('bulkUpdateStatus', () => {

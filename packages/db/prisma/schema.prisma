@@ -239,6 +239,8 @@ model RefreshToken {
   fingerprint String // hash user-agent + IP subnet
   expiresAt   DateTime
   revokedAt   DateTime?
+  // Set only when revoked by rotation (not logout): allows a short reuse window for lost responses.
+  rotatedAt   DateTime?
   createdAt   DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -289,6 +291,11 @@ model VideoSource {
 //  Vidéos
 // ─────────────────────────────────────────────────────────────
 
+enum VideoEmbedStatus {
+  OK
+  UNAVAILABLE
+}
+
 model Video {
   id                  String                @id @default(uuid()) @db.Uuid
   sourceId            String                @db.Uuid
@@ -310,6 +317,10 @@ model Video {
   updatedAt           DateTime              @updatedAt
   submittedById       String?               @db.Uuid
   submitterApprovedAt DateTime?
+  // Embed playability (owner disabled embedding, removed...). Hidden from child views when UNAVAILABLE.
+  embedStatus         VideoEmbedStatus      @default(OK)
+  embedErrorKind      String?
+  embedCheckedAt      DateTime?
 
   // Relations
   source           VideoSource               @relation(fields: [sourceId], references: [id])

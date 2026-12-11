@@ -293,6 +293,29 @@ describe('AuthService', () => {
       await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
     })
 
+    it("accepte le rejeu d'un token tout juste tourné (réponse perdue) sans le re-révoquer", async () => {
+      const fiveSecAgo = new Date(Date.now() - 5000)
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-1', userId: 'u-1', revokedAt: fiveSecAgo, rotatedAt: fiveSecAgo,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', email: 'parent@example.test', role: 'PARENT', status: 'ACTIVE', emailVerified: true, deletedAt: null },
+      })
+      prisma.refreshToken.create.mockResolvedValue({})
+      const result = await service.refreshTokens('token-hash', 'fp')
+      expect(result.accessToken).toBeDefined()
+      expect(prisma.refreshToken.update).not.toHaveBeenCalled()
+    })
+
+    it("refuse le rejeu d'un token tourné il y a plus de 30 s", async () => {
+      const longAgo = new Date(Date.now() - 60000)
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-1', userId: 'u-1', revokedAt: longAgo, rotatedAt: longAgo,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', email: 'parent@example.test', role: 'PARENT', status: 'ACTIVE', deletedAt: null },
+      })
+      await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
+    })
+
     it('lève UnauthorizedException si le token est expiré', async () => {
       prisma.refreshToken.findUnique.mockResolvedValue({
         id: 'rt-1', userId: 'u-1', revokedAt: null,

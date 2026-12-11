@@ -988,6 +988,8 @@ export class PlaylistService {
       OR: visibleVideoStatuses.map(status => ({
         ...status,
         ...(ageFilter ? { ageRating: { in: ageFilter } } : {}),
+        // Child views never list videos whose embed is known to be unplayable (parents still see them).
+        ...(profileId ? { embedStatus: 'OK' as const } : {}),
         ...(blockConditions.length > 0 ? { AND: blockConditions } : {}),
       })),
     }
