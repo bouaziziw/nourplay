@@ -1241,8 +1241,9 @@ export class PlaylistService {
     const current = await this.assertOwner(userId, playlistId)
 
     // Une playlist ne peut jamais perdre son profil : on interdit profileId null/vide.
-    const wantsProfileChange = 'profileId' in dto
-    if (wantsProfileChange && !dto.profileId) {
+    // (ValidationPipe crée l'objet avec profileId = undefined quand il est absent : on teste la valeur, pas la clé.)
+    const explicitlyEmpty = dto.profileId === null || dto.profileId === ''
+    if (explicitlyEmpty) {
       throw new BadRequestException({
         message: 'Une playlist doit rester rattachée à un profil.',
         code: 'PROFILE_REQUIRED',
@@ -1253,9 +1254,9 @@ export class PlaylistService {
     await this.assertPlaylistProfileLive(userId, current.profileId)
 
     let nextProfileId: string | undefined
-    if (wantsProfileChange && dto.profileId !== current.profileId) {
+    if (dto.profileId && dto.profileId !== current.profileId) {
       await this.assertProfileOwnedBy(userId, dto.profileId)
-      await this.assertPlaylistQuota(userId, dto.profileId as string)
+      await this.assertPlaylistQuota(userId, dto.profileId)
       nextProfileId = dto.profileId
     }
 

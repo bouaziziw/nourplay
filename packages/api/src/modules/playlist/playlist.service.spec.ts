@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common'
 import { PlaylistService } from './playlist.service'
+import { UpdatePlaylistDto } from './dto/update-playlist.dto'
 
 const makePrisma = () => ({
   playlist: {
@@ -610,6 +611,19 @@ describe('PlaylistService', () => {
         response: { code: 'PROFILE_REQUIRED' },
       })
       expect(prisma.playlist.update).not.toHaveBeenCalled()
+    })
+
+    it('a class-instance DTO without profileId (as built by ValidationPipe) does not touch the profile', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.playlist.update.mockResolvedValue({ id: 'pl-1' })
+      const dto = new UpdatePlaylistDto()
+      dto.name = 'Renamed' // profileId stays an own `undefined` property after class-transformer
+
+      await service.update('user-1', 'pl-1', dto)
+
+      expect(prisma.playlist.update.mock.calls[0][0].data.profileId).toBeUndefined()
+      expect(prisma.playlist.update.mock.calls[0][0].data.name).toBe('Renamed')
     })
 
     it('refuses to detach the playlist from its profile (profileId null/empty)', async () => {

@@ -45,7 +45,9 @@ export class AuthService {
 
   // ── Register & Email verification ───────────────────────────
 
-  async register(dto: RegisterDto) {
+  async register(rawDto: RegisterDto) {
+    // L'e-mail est stocké normalisé : la connexion et le renvoi de validation le comparent en minuscules.
+    const dto = { ...rawDto, email: rawDto.email.trim().toLowerCase() }
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } })
     if (existing) {
       if (this.isSuperAdminEmail(dto.email) || this.isModeratorEmail(dto.email)) {

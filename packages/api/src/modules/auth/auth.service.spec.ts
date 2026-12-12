@@ -88,6 +88,19 @@ describe('AuthService', () => {
       expect(prisma.user.create).toHaveBeenCalledOnce()
     })
 
+    it('normalise l\'e-mail en minuscules à l\'inscription (sinon la connexion échoue)', async () => {
+      prisma.user.findUnique.mockResolvedValue(null)
+      prisma.user.create.mockResolvedValue({
+        id: 'uuid-1', email: 'parent@example.com', role: UserRole.PARENT, locale: 'fr', createdAt: new Date(),
+      })
+
+      await service.register({ email: '  Parent@Example.COM ', password: 'TestPassword1!', role: UserRole.PARENT, locale: 'fr' })
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'parent@example.com' } })
+      expect(prisma.user.create.mock.calls[0][0].data.email).toBe('parent@example.com')
+      expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('parent@example.com', 'test-verify-token', 'fr')
+    })
+
     it('envoie un email de vérification après la création', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
       prisma.user.create.mockResolvedValue({
