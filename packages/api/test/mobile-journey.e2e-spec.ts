@@ -196,6 +196,14 @@ describe('Mobile Full Journey Contract (E2E)', () => {
       .expect(400)
   })
 
+  it('accepts a non-RFC but well-formed profile id (seed/legacy ids)', async () => {
+    await supertest(app.getHttpServer())
+      .post('/api/v1/playlists')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ profileId: '00000000-0000-0000-0000-000000000001', name: 'Seed profile', visibility: 'PRIVATE' })
+      .expect(201)
+  })
+
   it('executes full playlist CRUD, video submission, favorites, account & support flows', async () => {
     await supertest(app.getHttpServer())
       .post('/api/v1/playlists')
