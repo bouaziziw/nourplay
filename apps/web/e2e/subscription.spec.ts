@@ -49,8 +49,8 @@ test.describe('Subscription page (public plans)', () => {
     await page.locator('nav').getByRole('link', { name: /Abonnement/i }).first().click()
 
     await expect(page.locator('text=Gratuit').first()).toBeVisible({ timeout: 10_000 })
-    // Features like "1 profil enfant" should be visible in the free plan
-    await expect(page.locator('text=1 profil enfant')).toBeVisible()
+    // Features like "2 profils enfants" should be visible in the free plan
+    await expect(page.locator('text=2 profils enfants')).toBeVisible()
   })
 })
 

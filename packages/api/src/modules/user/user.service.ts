@@ -256,16 +256,27 @@ export class UserService implements OnModuleInit {
   }
 
   async getMyLimits(userId: string) {
-    const [{ maxProfiles, maxPlaylists, planSlug }, currentProfiles, currentPlaylists] =
+    const [{ maxProfiles, maxPlaylists, planSlug }, currentProfiles, perProfile] =
       await Promise.all([
         this.subscriptionService.getUserPlanLimits(userId),
         this.prisma.childProfile.count({ where: { userId, deletedAt: null } }),
-        this.prisma.playlist.count({ where: { ownerId: userId, deletedAt: null } }),
+        this.prisma.playlist.groupBy({
+          by: ['profileId'],
+          where: { ownerId: userId, deletedAt: null },
+          _count: { _all: true },
+        }),
       ])
+    const byProfile: Record<string, number> = {}
+    let currentPlaylists = 0
+    for (const row of perProfile) {
+      byProfile[row.profileId] = row._count._all
+      currentPlaylists += row._count._all
+    }
     return {
       planSlug,
       profiles: { current: currentProfiles, max: maxProfiles },
-      playlists: { current: currentPlaylists, max: maxPlaylists },
+      // `max` applies PER PROFILE; `current` is the account total, `byProfile` the per-profile counts.
+      playlists: { current: currentPlaylists, max: maxPlaylists, perProfile: true, byProfile },
     }
   }
 
@@ -296,11 +307,13 @@ export class UserService implements OnModuleInit {
 
       const { maxProfiles, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
       if (count >= maxProfiles) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 1 profil enfant. Passez à Premium pour créer des profils illimités.'
-            : `Maximum de profils enfants atteint (${maxProfiles})`,
-        )
+        throw new BadRequestException({
+          message:
+            planSlug === 'free'
+              ? 'Limite atteinte : 2 profils maximum avec le forfait gratuit. Passez à Premium.'
+              : `Maximum de profils enfants atteint (${maxProfiles})`,
+          code: 'PROFILE_LIMIT_REACHED',
+        })
       }
     }
 
@@ -379,10 +392,18 @@ export class UserService implements OnModuleInit {
 
   async deleteProfile(userId: string, profileId: string) {
     await this.assertProfileOwner(userId, profileId)
-    await this.prisma.childProfile.update({
-      where: { id: profileId },
-      data: { deletedAt: new Date() },
-    })
+    const now = new Date()
+    // A profile's playlists go with it (soft delete, same as the profile itself).
+    await this.prisma.$transaction([
+      this.prisma.playlist.updateMany({
+        where: { profileId, deletedAt: null },
+        data: { deletedAt: now },
+      }),
+      this.prisma.childProfile.update({
+        where: { id: profileId },
+        data: { deletedAt: now },
+      }),
+    ])
   }
 
   async setViewingBlocked(userId: string, profileId: string, blocked: boolean) {
@@ -503,7 +524,8 @@ export class UserService implements OnModuleInit {
     })
     if (!profile) throw new NotFoundException('Profil introuvable')
 
-    const valid = await argon2.verify(profile.pinHash, pin)
+    // A malformed hash (e.g. the locked placeholder given to backfilled profiles) must read as "wrong PIN", not a 500.
+    const valid = await argon2.verify(profile.pinHash, pin).catch(() => false)
     if (!valid) {
       if (this.redis) {
         try {

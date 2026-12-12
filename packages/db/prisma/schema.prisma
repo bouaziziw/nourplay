@@ -225,6 +225,7 @@ model ChildProfile {
   categoryLimits   ProfileCategoryLimit[]
   approvalRequests ParentalApprovalRequest[]
   classrooms       ClassroomMember[]
+  playlists        Playlist[]
 
   @@index([userId])
   @@map("child_profiles")
@@ -411,6 +412,8 @@ model ParentalApprovalRequest {
 model Playlist {
   id                 String             @id @default(uuid()) @db.Uuid
   ownerId            String             @db.Uuid
+  /// Profil auquel la playlist est rattachée (obligatoire : jamais de playlist sans profil).
+  profileId          String             @db.Uuid
   name               String
   description        String?
   visibility         PlaylistVisibility @default(PRIVATE)
@@ -424,6 +427,7 @@ model Playlist {
 
   // Relations
   owner          User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  profile        ChildProfile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
   playlistVideos PlaylistVideo[]
   categories     Category[]
   accesses       PlaylistAccess[]
@@ -431,6 +435,7 @@ model Playlist {
   importJobs     PlaylistImportJob[]
 
   @@index([ownerId])
+  @@index([profileId, deletedAt])
   @@index([visibility])
   @@map("playlists")
 }

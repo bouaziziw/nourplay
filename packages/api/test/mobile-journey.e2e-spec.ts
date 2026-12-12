@@ -37,7 +37,7 @@ describe('Mobile Full Journey Contract (E2E)', () => {
 
   const mockUserService = {
     findById: vi.fn().mockResolvedValue({ id: USER_ID, email: 'parent@nourplay.app', role: 'PARENT', locale: 'fr', twoFactorEnabled: false, weeklyDigestEnabled: true }),
-    getMyLimits: vi.fn().mockResolvedValue({ planSlug: 'free', profiles: { current: 1, max: 1 }, playlists: { current: 1, max: 3 } }),
+    getMyLimits: vi.fn().mockResolvedValue({ planSlug: 'free', profiles: { current: 1, max: 2 }, playlists: { current: 1, max: 5, perProfile: true, byProfile: {} } }),
     updateLocale: vi.fn().mockResolvedValue({ id: USER_ID, locale: 'en' }),
     updateDigestPreference: vi.fn().mockResolvedValue({ id: USER_ID, weeklyDigestEnabled: false }),
     changePassword: vi.fn().mockResolvedValue({ success: true, message: 'OK' }),
@@ -188,11 +188,19 @@ describe('Mobile Full Journey Contract (E2E)', () => {
       .expect(204)
   })
 
+  it('refuses a playlist without a profile at the HTTP boundary (400, never reaches the service)', async () => {
+    await supertest(app.getHttpServer())
+      .post('/api/v1/playlists')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Orpheline', visibility: 'PRIVATE' })
+      .expect(400)
+  })
+
   it('executes full playlist CRUD, video submission, favorites, account & support flows', async () => {
     await supertest(app.getHttpServer())
       .post('/api/v1/playlists')
       .set('Authorization', `Bearer ${token}`)
-      .send({ name: 'Sciences', description: 'Éducatif', visibility: 'PRIVATE', targetAgeGroup: ['AGE_4_6'], languages: ['fr'] })
+      .send({ profileId: PROFILE_ID, name: 'Sciences', description: 'Éducatif', visibility: 'PRIVATE', targetAgeGroup: ['AGE_4_6'], languages: ['fr'] })
       .expect(201)
 
     await supertest(app.getHttpServer())

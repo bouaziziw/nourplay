@@ -1,9 +1,11 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useLocale } from 'next-intl'
 import { useAuth } from '../../../../../hooks/useAuth'
+import { useAccountLimits, isPlaylistLimitReached } from '../../../../../hooks/useAccountLimits'
 import { api } from '../../../../../lib/api'
 import {
   PLAYLIST_CATEGORIES,
@@ -29,6 +31,24 @@ export default function NewPlaylistPage() {
   const locale = useLocale()
   const router = useRouter()
   const { token } = useAuth()
+  const searchParams = useSearchParams()
+  const { limits, profiles, loading: limitsLoading, error: limitsError } = useAccountLimits(token)
+  const [profileId, setProfileId] = useState(searchParams.get('profileId') ?? '')
+
+  // A playlist always belongs to a profile: default to the requested one, else the first.
+  useEffect(() => {
+    if (profiles.length === 0) return
+    setProfileId(current => (profiles.some(p => p.id === current) ? current : profiles[0].id))
+  }, [profiles])
+
+  const noProfile = !limitsLoading && !limitsError && profiles.length === 0
+
+  // No profile yet: a playlist cannot exist without one, so send the user to profile creation.
+  useEffect(() => {
+    if (noProfile) router.replace(`/${locale}/dashboard/profiles/new?from=playlist`)
+  }, [noProfile, router, locale])
+  const limitReached = isPlaylistLimitReached(limits, profileId)
+  const playlistMax = limits?.playlists.max ?? null
 
   const [form, setForm] = useState({
     name: '',
@@ -55,6 +75,11 @@ export default function NewPlaylistPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!token) return
+    if (!profileId) {
+      setError('Créez d’abord un profil : une playlist doit être rattachée à un profil.')
+      return
+    }
+    if (limitReached) return
     if (!form.name.trim()) {
       setError('Le nom de la playlist est obligatoire.')
       return
@@ -64,6 +89,7 @@ export default function NewPlaylistPage() {
     try {
       const packedDesc = packPlaylistDescription(form.category, form.description)
       const pl = await api.playlists.create(token, {
+        profileId,
         name: form.name.trim(),
         description: packedDesc || undefined,
         visibility: form.visibility,
@@ -102,7 +128,49 @@ export default function NewPlaylistPage() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-gray-200 p-6 space-y-6">
+      {noProfile && (
+        <div role="alert" className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-3">
+          <p className="font-semibold text-amber-900">Aucun profil : créez-en un avant d’ajouter une playlist.</p>
+          <p className="text-sm text-amber-800">Chaque playlist est rattachée à un profil. Créez d’abord un profil, puis revenez ici.</p>
+          <Link
+            href={`/${locale}/dashboard/profiles/new`}
+            className="inline-flex items-center h-10 px-4 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700"
+          >
+            Créer un profil
+          </Link>
+        </div>
+      )}
+
+      {limitsError && (
+        <div role="alert" className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">{limitsError}</div>
+      )}
+
+      <form onSubmit={handleSubmit} className={`bg-white rounded-2xl border border-gray-200 p-6 space-y-6 ${noProfile ? 'hidden' : ''}`}>
+        <div>
+          <label htmlFor="playlist-profile" className="block text-sm font-semibold text-gray-800 mb-1.5">Profil *</label>
+          <select
+            id="playlist-profile"
+            value={profileId}
+            onChange={e => setProfileId(e.target.value)}
+            disabled={limitsLoading || profiles.length === 0}
+            className="w-full h-11 px-3.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {profiles.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.displayName}
+                {playlistMax != null ? ` — ${limits?.playlists.byProfile?.[p.id] ?? 0}/${playlistMax} playlists` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {limitReached && (
+          <div role="alert" className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 text-sm text-indigo-900 flex flex-wrap items-center gap-3">
+            <span>Limite atteinte : {playlistMax} playlists maximum par profil. Passez à Premium.</span>
+            <Link href={`/${locale}/dashboard/subscription`} className="font-bold underline">Passer à Premium</Link>
+          </div>
+        )}
+
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">{error}</div>
         )}
@@ -291,7 +359,7 @@ export default function NewPlaylistPage() {
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || limitsLoading || limitReached || !profileId}
           className="w-full h-12 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 active:bg-indigo-800 transition-colors disabled:opacity-50 shadow-sm text-sm"
         >
           {saving

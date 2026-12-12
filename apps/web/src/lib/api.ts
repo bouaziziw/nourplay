@@ -264,8 +264,17 @@ export interface PlaylistDetail {
   playlistVideos: PlaylistVideo[]
 }
 
+/** Quotas du compte. `playlists.max` s'applique PAR profil ; `byProfile` donne le nombre par profil. */
+export interface AccountLimits {
+  planSlug: string
+  profiles: { current: number; max: number | null }
+  playlists: { current: number; max: number | null; perProfile?: boolean; byProfile?: Record<string, number> }
+}
+
 export interface PlaylistSummary {
   id: string
+  /** Profil auquel la playlist est rattachée (toujours défini côté serveur). */
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -631,6 +640,9 @@ export const api = {
     profiles: (token: string) =>
       request<ProfileSummary[]>('/users/me/profiles', bearer(token)),
 
+    getLimits: (token: string) =>
+      request<AccountLimits>('/users/me/limits', bearer(token)),
+
     getProfile: (token: string, profileId: string) =>
       request<ProfileSummary>(`/users/me/profiles/${profileId}`, bearer(token)),
 
@@ -921,6 +933,8 @@ export const api = {
     create: (
       token: string,
       data: {
+        /** Obligatoire : une playlist appartient toujours à un profil. */
+        profileId: string
         name: string
         description?: string
         visibility?: string

@@ -50,7 +50,7 @@ export type RootStackParamList = {
       queueFailed: number
     }
   } | undefined
-  ParentProfileEdit: { profileId?: string; displayName?: string } | undefined
+  ParentProfileEdit: { profileId?: string; displayName?: string; fromPlaylist?: boolean } | undefined
 }
 
 const Stack = createNativeStackNavigator<RootStackParamList>()

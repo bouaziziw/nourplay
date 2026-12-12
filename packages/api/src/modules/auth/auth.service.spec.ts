@@ -130,6 +130,29 @@ describe('AuthService', () => {
 
       await expect(service.verifyEmail('invalid-token')).rejects.toThrow('Token invalide ou expiré')
     })
+
+    it('signale un lien expiré avec le code TOKEN_EXPIRED', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'EXPIRED', userId: 'uuid-1' })
+
+      await expect(service.verifyEmail('old')).rejects.toMatchObject({ response: { code: 'TOKEN_EXPIRED' } })
+    })
+
+    it('signale un compte déjà activé avec ACCOUNT_ALREADY_ACTIVE', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'USED', userId: 'uuid-1' })
+      prisma.user.findUnique.mockResolvedValue({ status: 'ACTIVE', emailVerified: true })
+
+      await expect(service.verifyEmail('used')).rejects.toMatchObject({ response: { code: 'ACCOUNT_ALREADY_ACTIVE' } })
+    })
+
+    it('un lien remplacé par un renvoi (compte encore inactif) est TOKEN_INVALID', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'USED', userId: 'uuid-1' })
+      prisma.user.findUnique.mockResolvedValue({ status: 'PENDING', emailVerified: false })
+
+      await expect(service.verifyEmail('superseded')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } })
+    })
   })
 
   describe('validateUser', () => {

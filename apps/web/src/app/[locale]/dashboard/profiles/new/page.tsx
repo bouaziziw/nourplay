@@ -2,9 +2,10 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useLocale } from 'next-intl'
 import { useAuth } from '../../../../../hooks/useAuth'
+import { useAccountLimits, isProfileLimitReached } from '../../../../../hooks/useAccountLimits'
 import { api } from '../../../../../lib/api'
 
 const AGE_GROUPS = [
@@ -19,6 +20,9 @@ export default function NewProfilePage() {
   const locale = useLocale()
   const router = useRouter()
   const { token } = useAuth()
+  const fromPlaylist = useSearchParams().get('from') === 'playlist'
+  const { limits } = useAccountLimits(token)
+  const profileLimitReached = isProfileLimitReached(limits)
 
   const [form, setForm] = useState({
     displayName: '',
@@ -57,7 +61,7 @@ export default function NewProfilePage() {
         ...(timerEnabled && form.dailyLimitMin && { dailyLimitMin: Number(form.dailyLimitMin) }),
         ...(timerEnabled && form.sessionLimitMin && { sessionLimitMin: Number(form.sessionLimitMin) }),
       })
-      router.push(`/${locale}/dashboard`)
+      router.push(fromPlaylist ? `/${locale}/dashboard/playlists/new` : `/${locale}/dashboard`)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue.')
     } finally {
@@ -77,6 +81,19 @@ export default function NewProfilePage() {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-gray-200 p-6 space-y-5">
+        {fromPlaylist && (
+          <div role="status" className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 text-sm text-indigo-900">
+            Créez d’abord un profil : chaque playlist est rattachée à un profil. Vous pourrez ensuite ajouter vos playlists.
+          </div>
+        )}
+
+        {profileLimitReached && (
+          <div role="alert" className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 text-sm text-indigo-900 flex flex-wrap items-center gap-3">
+            <span>Limite atteinte : {limits?.profiles.max} profils maximum avec le forfait gratuit. Passez à Premium.</span>
+            <Link href={`/${locale}/dashboard/subscription`} className="font-bold underline">Passer à Premium</Link>
+          </div>
+        )}
+
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700 space-y-2">
             <p className="font-medium">{error}</p>
@@ -87,7 +104,7 @@ export default function NewProfilePage() {
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-white border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors shadow-2xs"
                 >
                   <span>⭐</span>
-                  <span>Passer à Premium pour des profils illimités</span>
+                  <span>Passer à Premium</span>
                 </Link>
               </div>
             )}
@@ -268,7 +285,7 @@ export default function NewProfilePage() {
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || profileLimitReached}
           className="w-full h-11 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {saving ? 'Création...' : 'Créer le profil'}

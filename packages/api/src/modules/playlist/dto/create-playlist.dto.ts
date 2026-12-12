@@ -1,9 +1,13 @@
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator'
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator'
 import { ApiProperty } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
 import { AgeGroup, PlaylistVisibility } from '@nourplay/db'
 
 export class CreatePlaylistDto {
+  @ApiProperty({ description: 'Profil auquel rattacher la playlist (obligatoire)' })
+  @IsUUID()
+  profileId: string
+
   @ApiProperty({ example: 'Sciences naturelles CE1' })
   @IsString()
   @Length(1, 100)
