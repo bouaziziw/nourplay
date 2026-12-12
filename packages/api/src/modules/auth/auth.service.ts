@@ -20,6 +20,13 @@ import { EmailService } from '../../common/email/email.service'
 import { RedisTokenService } from '../../common/redis/redis-token.service'
 import { isRedisReady } from '../../common/bull/bull.module'
 import { RegisterDto } from './dto/register.dto'
+import { PARENT_TOKEN_TTL_SEC, signParentToken } from '../../common/parent-token'
+
+export interface ParentUnlockResult {
+  verified: true
+  parentToken: string
+  expiresIn: number
+}
 
 /** Window during which a just-rotated refresh token may be replayed (lost response / concurrent client). */
 export const REFRESH_REUSE_WINDOW_MS = 30_000
@@ -331,10 +338,16 @@ export class AuthService {
     return Boolean(user?.passwordHash && await argon2.verify(user.passwordHash, password))
   }
 
-  async verifyParentPassword(userId: string, passwordOrPin: string): Promise<{ verified: true }> {
+  /** Jeton de déverrouillage du mode parent (courte durée), exigé par `ParentModeGuard`. */
+  private parentUnlocked(userId: string): ParentUnlockResult {
+    const secret = this.config.get<string>('jwt.accessSecret') ?? ''
+    return { verified: true, parentToken: signParentToken(userId, secret), expiresIn: PARENT_TOKEN_TTL_SEC }
+  }
+
+  async verifyParentPassword(userId: string, passwordOrPin: string): Promise<ParentUnlockResult> {
     // 1. Vérifier si c'est le mot de passe principal du compte
     if (await this.verifyAccountPassword(userId, passwordOrPin)) {
-      return { verified: true }
+      return this.parentUnlocked(userId)
     }
 
     // 2. Vérifier si c'est le code PIN parent configuré
@@ -343,22 +356,10 @@ export class AuthService {
       select: { parentPinHash: true },
     })
     if (user?.parentPinHash && (await argon2.verify(user.parentPinHash, passwordOrPin))) {
-      return { verified: true }
+      return this.parentUnlocked(userId)
     }
 
-    // 3. Secours : vérifier si le parent a saisi le PIN d'un de ses profils enfants
-    if (this.prisma.childProfile?.findMany) {
-      const childProfiles = await this.prisma.childProfile.findMany({
-        where: { userId, deletedAt: null },
-        select: { pinHash: true },
-      })
-      for (const cp of childProfiles) {
-        if (cp.pinHash && (await argon2.verify(cp.pinHash, passwordOrPin))) {
-          return { verified: true }
-        }
-      }
-    }
-
+    // Le PIN d'un profil enfant ne déverrouille JAMAIS le mode parent : l'enfant le connaît.
     throw new UnauthorizedException('Mot de passe ou code PIN incorrect')
   }
 
@@ -419,7 +420,7 @@ export class AuthService {
     return { success: true, message: 'Mot de passe modifié avec succès' }
   }
 
-  async verifyParentPin(userId: string, pin: string): Promise<{ verified: true }> {
+  async verifyParentPin(userId: string, pin: string): Promise<ParentUnlockResult> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId, deletedAt: null },
       select: { parentPinHash: true },
@@ -427,7 +428,7 @@ export class AuthService {
     if (!user?.parentPinHash || !(await argon2.verify(user.parentPinHash, pin))) {
       throw new UnauthorizedException('Code PIN incorrect')
     }
-    return { verified: true }
+    return this.parentUnlocked(userId)
   }
 
   async login(userId: string, email: string, role: string, fingerprint: string) {

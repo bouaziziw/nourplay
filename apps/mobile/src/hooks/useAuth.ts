@@ -4,6 +4,8 @@ import { AppState } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import {
   api,
+  onParentLockRequired,
+  setParentToken,
   REFRESH_KEY,
   refreshMobileAccessToken,
   setMobileAuthCallbacks,
@@ -98,6 +100,7 @@ export function useAuthState() {
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
+    setParentToken(null)
     setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
   }, [])
 
@@ -218,8 +221,12 @@ export function useAuthState() {
   }, [state.token, refreshSession])
 
   const lockParentMode = useCallback(() => {
+    setParentToken(null)
     setState(current => ({ ...current, parentModeUnlocked: false }))
   }, [])
+
+  // Le serveur a refuse l'acces parent (jeton expire) : on reverrouille l'interface.
+  useEffect(() => onParentLockRequired(lockParentMode), [lockParentMode])
 
   return { state, login, loginWith2fa, loginWithMagicLink, logout, unlockParentMode, lockParentMode }
 }

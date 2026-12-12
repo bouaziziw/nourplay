@@ -215,7 +215,11 @@ describe('AuthService', () => {
     it('valide le mot de passe du compte', async () => {
       prisma.user.findUnique.mockResolvedValue({ passwordHash: '$argon2id$hashed' })
 
-      await expect(service.verifyParentPassword('uuid-1', 'correct')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPassword('uuid-1', 'correct')).resolves.toMatchObject({
+        verified: true,
+        parentToken: expect.any(String),
+        expiresIn: 900,
+      })
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'uuid-1', deletedAt: null },
         select: { passwordHash: true },
@@ -241,7 +245,19 @@ describe('AuthService', () => {
         .mockResolvedValueOnce(false) // passwordHash check fails
         .mockResolvedValueOnce(true)  // parentPinHash check succeeds
 
-      await expect(service.verifyParentPassword('uuid-1', '1234')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPassword('uuid-1', '1234')).resolves.toMatchObject({ verified: true })
+    })
+
+    it('refuse le PIN d\'un profil enfant : un enfant ne doit pas pouvoir ouvrir le mode parent', async () => {
+      prisma.user.findUnique.mockResolvedValue({ passwordHash: '$argon2id$x', parentPinHash: null })
+      prisma.childProfile.findMany.mockResolvedValue([{ pinHash: '$argon2id$child' }])
+      const argon2 = await import('argon2')
+      // Même si le PIN correspondait au hash de l'enfant, aucune vérification n'est faite contre lui.
+      vi.mocked(argon2.verify).mockResolvedValue(false)
+      vi.mocked(argon2.verify).mockResolvedValueOnce(false)
+
+      await expect(service.verifyParentPassword('uuid-1', '0000')).rejects.toThrow(UnauthorizedException)
+      expect(prisma.childProfile.findMany).not.toHaveBeenCalled()
     })
   })
 
@@ -249,7 +265,10 @@ describe('AuthService', () => {
     it('valide le PIN depuis son hash', async () => {
       prisma.user.findUnique.mockResolvedValue({ parentPinHash: '$argon2id$hashed' })
 
-      await expect(service.verifyParentPin('uuid-1', '123456')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPin('uuid-1', '123456')).resolves.toMatchObject({
+        verified: true,
+        parentToken: expect.any(String),
+      })
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'uuid-1', deletedAt: null },
         select: { parentPinHash: true },

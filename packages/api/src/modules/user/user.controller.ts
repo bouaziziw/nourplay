@@ -20,6 +20,7 @@ import { Throttle } from '@nestjs/throttler'
 import type { Response } from 'express'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
+import { ParentModeGuard } from '../../common/guards/parent-mode.guard'
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator'
 import { UserService } from './user.service'
 import { CreateProfileDto } from './dto/create-profile.dto'
@@ -214,6 +215,7 @@ export class UserController {
   }
 
   @Get('me/history')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Historique détaillé multi-enfants pour les parents (filtres, recherche, pagination)' })
   getParentHistory(
     @CurrentUser() user: JwtPayload,
@@ -239,6 +241,7 @@ export class UserController {
   }
 
   @Get('me/history/stats')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Statistiques temps d’écran et vidéos les plus vues' })
   getParentHistoryStats(
     @CurrentUser() user: JwtPayload,
@@ -252,6 +255,7 @@ export class UserController {
   }
 
   @Get('me/history/export')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Exporter l’historique détaillé (CSV ou JSON)' })
   async exportParentHistory(
     @CurrentUser() user: JwtPayload,
@@ -346,6 +350,7 @@ export class UserController {
   }
 
   @Get('me/profiles/:profileId/history/export')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Export CSV de l\'historique de visionnage' })
   async exportHistory(
     @CurrentUser() user: JwtPayload,

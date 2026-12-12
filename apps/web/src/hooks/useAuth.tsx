@@ -2,7 +2,7 @@
 
 import { syncHouseholdTimezone } from '../lib/householdTimezone'
 import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react'
-import { api, ApiError, setOnTokenUpdate } from '../lib/api'
+import { api, ApiError, setOnTokenUpdate, setParentToken, PARENT_LOCK_EVENT } from '../lib/api'
 
 interface User {
   id: string
@@ -164,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     try {
+      setParentToken(null)
       sessionStorage.removeItem(PARENT_UNLOCKED_STORAGE_KEY)
     } catch {}
     if (state.token) await api.auth.logout(state.token).catch(() => {})
@@ -222,11 +223,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [state.token, loadUser])
 
   const lockParentMode = useCallback(() => {
+    setParentToken(null)
     try {
       sessionStorage.removeItem(PARENT_UNLOCKED_STORAGE_KEY)
     } catch {}
     setState(current => ({ ...current, parentModeUnlocked: false }))
   }, [])
+
+  // Le serveur a refuse l'acces parent (jeton expire) : on reverrouille l'interface.
+  useEffect(() => {
+    window.addEventListener(PARENT_LOCK_EVENT, lockParentMode)
+    return () => window.removeEventListener(PARENT_LOCK_EVENT, lockParentMode)
+  }, [lockParentMode])
 
   return (
     <AuthCtx.Provider value={{ ...state, login, logout, refreshToken, setToken, reloadUser, unlockParentMode, lockParentMode }}>
