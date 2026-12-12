@@ -253,6 +253,7 @@ export interface PlaylistImportJob {
 
 export interface PlaylistDetail {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -985,7 +986,7 @@ export const api = {
     update: (
       token: string,
       id: string,
-      data: { name?: string; description?: string; visibility?: string; targetAgeGroup?: string[]; languages?: string[] },
+      data: { profileId?: string; name?: string; description?: string; visibility?: string; targetAgeGroup?: string[]; languages?: string[] },
     ) => request<PlaylistSummary>(`/playlists/${id}`, { method: 'PATCH', body: JSON.stringify(data), ...bearer(token) }),
 
     delete: (token: string, id: string) =>

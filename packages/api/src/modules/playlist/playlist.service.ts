@@ -1238,10 +1238,31 @@ export class PlaylistService {
   }
 
   async update(userId: string, playlistId: string, dto: UpdatePlaylistDto) {
-    await this.assertOwner(userId, playlistId)
+    const current = await this.assertOwner(userId, playlistId)
+
+    // Une playlist ne peut jamais perdre son profil : on interdit profileId null/vide.
+    const wantsProfileChange = 'profileId' in dto
+    if (wantsProfileChange && !dto.profileId) {
+      throw new BadRequestException({
+        message: 'Une playlist doit rester rattachée à un profil.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+
+    // Le profil actuel doit exister encore (sinon la sauvegarde est refusée).
+    await this.assertPlaylistProfileLive(userId, current.profileId)
+
+    let nextProfileId: string | undefined
+    if (wantsProfileChange && dto.profileId !== current.profileId) {
+      await this.assertProfileOwnedBy(userId, dto.profileId)
+      await this.assertPlaylistQuota(userId, dto.profileId as string)
+      nextProfileId = dto.profileId
+    }
+
     return this.prisma.playlist.update({
       where: { id: playlistId },
       data: {
+        ...(nextProfileId && { profileId: nextProfileId }),
         ...(dto.name && { name: dto.name }),
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.visibility && { visibility: dto.visibility }),
@@ -1261,7 +1282,9 @@ export class PlaylistService {
   }
 
   async addVideo(userId: string, playlistId: string, dto: AddVideoDto) {
-    await this.assertOwnerOrEditor(userId, playlistId)
+    const target = await this.assertOwnerOrEditor(userId, playlistId)
+    // Une vidéo n'entre que dans une playlist rattachée à un profil existant (celui du propriétaire).
+    await this.assertPlaylistProfileLive(target.ownerId ?? userId, target.profileId)
 
     const video = await this.prisma.video.findFirst({
       where: { id: dto.videoId, validationStatus: 'APPROVED' },
@@ -1520,6 +1543,23 @@ export class PlaylistService {
       where: { id: playlistId, ownerId: userId, deletedAt: null },
     })
     if (!playlist) throw new NotFoundException('Playlist introuvable')
+    return playlist
+  }
+
+  /** Le profil auquel la playlist est rattachée doit exister (non supprimé) pour toute sauvegarde. */
+  private async assertPlaylistProfileLive(ownerId: string, profileId: string | null | undefined): Promise<void> {
+    const profile = profileId
+      ? await this.prisma.childProfile.findFirst({
+          where: { id: profileId, userId: ownerId, deletedAt: null },
+          select: { id: true },
+        })
+      : null
+    if (!profile) {
+      throw new BadRequestException({
+        message: 'Le profil de cette playlist n’existe plus : rattachez-la à un profil existant.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
   }
 
   async exportCsv(userId: string, playlistId: string): Promise<string> {
@@ -1577,6 +1617,7 @@ export class PlaylistService {
       },
     })
     if (!playlist) throw new ForbiddenException('Accès refusé à cette playlist')
+    return playlist
   }
 
   private csvEscape(value: string | null | undefined): string {

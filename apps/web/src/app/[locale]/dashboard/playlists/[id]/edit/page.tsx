@@ -6,6 +6,7 @@ import { useLocale } from 'next-intl'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { useAuth } from '../../../../../../hooks/useAuth'
+import { useAccountLimits } from '../../../../../../hooks/useAccountLimits'
 import { api, PlaylistDetail, PlaylistImportJob, PlaylistVideo, VideoSearchResult, PlaylistAccess } from '../../../../../../lib/api'
 import { RemoteImage } from '../../../../../../components/RemoteImage'
 import { VirtualizedVideoList } from '../../../../../../components/VirtualizedVideoList'
@@ -43,6 +44,9 @@ export default function EditPlaylistPage() {
   const locale = useLocale()
   const router = useRouter()
   const { token } = useAuth()
+  const { limits, profiles } = useAccountLimits(token)
+  // Une playlist est toujours rattachée à un profil : le choix est obligatoire avant d'enregistrer.
+  const [profileId, setProfileId] = useState('')
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
@@ -180,6 +184,7 @@ export default function EditPlaylistPage() {
         setVideoPage(vPage.page)
         setVideoPages(vPage.pages)
         const { category, cleanDescription } = unpackPlaylistDescription(pl.description, pl.name)
+        setProfileId(pl.profileId ?? '')
         setMeta({
           name: pl.name,
           description: cleanDescription,
@@ -319,7 +324,13 @@ export default function EditPlaylistPage() {
     setError('')
     try {
       const packedDesc = packPlaylistDescription(meta.category, meta.description)
+      if (!profileId) {
+        setError('Choisissez un profil : une playlist doit être rattachée à un profil.')
+        setSaving(false)
+        return
+      }
       await api.playlists.update(token, id, {
+        profileId,
         name: meta.name.trim(),
         description: packedDesc || undefined,
         visibility: meta.visibility,
@@ -647,6 +658,25 @@ export default function EditPlaylistPage() {
           {/* Metadata */}
           <form onSubmit={handleSaveMeta} className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
             <h2 className="font-semibold text-gray-900">Informations</h2>
+
+            <div>
+              <label htmlFor="edit-playlist-profile" className="block text-xs text-gray-500 mb-1">Profil *</label>
+              <select
+                id="edit-playlist-profile"
+                value={profileId}
+                onChange={ev => setProfileId(ev.target.value)}
+                required
+                className="w-full h-9 px-3 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              >
+                {!profileId && <option value="">Choisir un profil…</option>}
+                {profiles.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.displayName}
+                    {limits?.playlists.max != null ? ` — ${limits.playlists.byProfile?.[p.id] ?? 0}/${limits.playlists.max} playlists` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div>
               <label className="block text-xs text-gray-500 mb-1">Nom</label>

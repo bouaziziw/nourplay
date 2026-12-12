@@ -275,6 +275,7 @@ export interface PlaylistImportJob {
 
 export interface PlaylistDetail {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -756,6 +757,7 @@ export const api = {
       token: string,
       id: string,
       data: {
+        profileId?: string
         name?: string
         description?: string
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'

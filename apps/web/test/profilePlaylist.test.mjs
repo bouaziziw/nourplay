@@ -30,3 +30,16 @@ test('limit helpers treat max=null as unlimited and are per profile', () => {
   assert.match(s, /limits\.playlists\.max == null/)
   assert.match(s, /byProfile\?\.\[profileId\]/)
 })
+
+test('edit playlist page requires a profile and sends profileId when saving', () => {
+  const s = read('app/[locale]/dashboard/playlists/[id]/edit/page.tsx')
+  assert.match(s, /setProfileId\(pl\.profileId \?\? ''\)/)
+  assert.match(s, /if \(!profileId\) \{/)
+  assert.match(s, /api\.playlists\.update\(token, id, \{\s*profileId,/)
+})
+
+test('parent history requests carry the parent token and re-lock on PARENT_UNLOCK_REQUIRED', () => {
+  const s = read('lib/api.ts')
+  assert.match(s, /'X-Parent-Token': parent/)
+  assert.match(s, /PARENT_UNLOCK_REQUIRED/)
+})
