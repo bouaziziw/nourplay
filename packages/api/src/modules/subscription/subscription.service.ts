@@ -122,7 +122,13 @@ export class SubscriptionService implements OnModuleInit {
   private static readonly PLAN_LIMITS: Record<string, { maxProfiles: number; maxPlaylists: number }> = {
     free: { maxProfiles: 2, maxPlaylists: 5 },
   }
-  private static readonly PREMIUM_LIMITS = { maxProfiles: 999, maxPlaylists: 999 }
+  /** Limites premium : configurables (PREMIUM_MAX_PROFILES / PREMIUM_MAX_PLAYLISTS). */
+  private get premiumLimits() {
+    return {
+      maxProfiles: this.config.get<number>('plans.premium.maxProfiles', 10),
+      maxPlaylists: this.config.get<number>('plans.premium.maxPlaylists', 100),
+    }
+  }
 
   async getUserPlanLimits(userId: string): Promise<{
     maxProfiles: number
@@ -147,11 +153,11 @@ export class SubscriptionService implements OnModuleInit {
 
     const isActive = sub?.status === 'ACTIVE' || sub?.status === 'TRIALING'
     const planSlug = isActive && sub?.plan.slug ? sub.plan.slug : 'free'
-    const limits = SubscriptionService.PLAN_LIMITS[planSlug] ?? SubscriptionService.PREMIUM_LIMITS
+    const limits = SubscriptionService.PLAN_LIMITS[planSlug] ?? this.premiumLimits
 
     const isModeratorOrAdmin = user?.role === 'MODERATOR' || user?.role === 'ADMIN' || user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com'
-    const maxPlaylists = isModeratorOrAdmin ? SubscriptionService.PREMIUM_LIMITS.maxPlaylists : limits.maxPlaylists
-    const maxProfiles = isModeratorOrAdmin ? SubscriptionService.PREMIUM_LIMITS.maxProfiles : limits.maxProfiles
+    const maxPlaylists = isModeratorOrAdmin ? 999 : limits.maxPlaylists
+    const maxProfiles = isModeratorOrAdmin ? 999 : limits.maxProfiles
 
     const result: PlanLimits = {
       maxProfiles,

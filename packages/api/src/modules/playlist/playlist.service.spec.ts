@@ -84,6 +84,48 @@ describe('PlaylistService', () => {
     })
   })
 
+  describe('findAll — profile scoping and search', () => {
+    beforeEach(() => {
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([])
+    })
+
+    it('rejects a profileId that does not belong to the caller', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue(null)
+      await expect(service.findAll('user-1', 'foreign-profile')).rejects.toBeInstanceOf(BadRequestException)
+      expect(prisma.playlist.findMany).not.toHaveBeenCalled()
+    })
+
+    it('returns only playlists bound to the profile (no shared-access playlists)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      await service.findAll('user-1', 'profile-1')
+      const where = prisma.playlist.findMany.mock.calls[0][0].where
+      expect(where.ownerId).toBe('user-1')
+      expect(where.profileId).toBe('profile-1')
+      expect(JSON.stringify(where)).not.toContain('accesses')
+    })
+
+    it('applies name, visibility and creation-date filters', async () => {
+      await service.findAll('user-1', undefined, {
+        q: 'nature',
+        visibility: 'SHARED_LINK',
+        createdFrom: '2026-01-01',
+        createdTo: '2026-02-01',
+      })
+      const where = prisma.playlist.findMany.mock.calls[0][0].where
+      expect(where.ownerId).toBe('user-1')
+      expect(where.name).toEqual({ contains: 'nature', mode: 'insensitive' })
+      expect(where.visibility).toBe('SHARED_LINK')
+      expect(where.createdAt.gte).toEqual(new Date('2026-01-01'))
+      expect(where.createdAt.lte).toEqual(new Date('2026-02-01'))
+    })
+
+    it('ignores an invalid visibility value', async () => {
+      await service.findAll('user-1', undefined, { visibility: 'NOPE' })
+      expect(prisma.playlist.findMany.mock.calls[0][0].where.visibility).toBeUndefined()
+    })
+  })
+
   // ── server authority over playback (embed URLs live in these reads) ────────
 
   describe('child playback authority', () => {

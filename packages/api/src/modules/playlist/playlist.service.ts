@@ -13,7 +13,7 @@ import {
 import { Queue } from 'bullmq'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { createHash, randomBytes } from 'crypto'
-import { Prisma, VideoValidationStatus } from '@nourplay/db'
+import { Prisma, VideoValidationStatus, type PlaylistVisibility } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
@@ -30,6 +30,13 @@ import { VIDEO_VALIDATION_QUEUE } from '../../common/bull/bull.module'
 import { safeFetchWithRetry, type FetchResult } from '../../common/http/safe-fetch'
 import { NotificationService } from '../notification/notification.service'
 import type { PlaylistImportService } from './playlist-import.service'
+
+export interface PlaylistListFilters {
+  q?: string
+  visibility?: string
+  createdFrom?: string
+  createdTo?: string
+}
 
 const PLAYLIST_SELECT = {
   id: true,
@@ -128,23 +135,26 @@ export class PlaylistService {
     @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
-  async findAll(userId: string, profileId?: string) {
+  async findAll(userId: string, profileId?: string, filters: PlaylistListFilters = {}) {
+    const filterWhere = this.buildListFilters(filters)
+
     if (!profileId) {
       return this.prisma.playlist.findMany({
-        where: { ownerId: userId, deletedAt: null },
+        where: { ownerId: userId, deletedAt: null, ...filterWhere },
         select: PLAYLIST_SELECT,
         orderBy: { updatedAt: 'desc' },
       })
     }
 
+    // Une vue de profil ne montre que les playlists rattachées à CE profil, rien d'autre.
+    await this.assertProfileOwnedBy(userId, profileId)
     const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId)
     return this.prisma.playlist.findMany({
       where: {
         deletedAt: null,
-        OR: [
-          { ownerId: userId, profileId },
-          { accesses: { some: { grantedTo: userId } } },
-        ],
+        ownerId: userId,
+        profileId,
+        ...filterWhere,
         playlistVideos: { some: { video: videoWhere } },
       },
       select: {
@@ -169,6 +179,23 @@ export class PlaylistService {
       },
       orderBy: { updatedAt: 'desc' },
     })
+  }
+
+  /** Recherche (nom) + filtres (visibilité, date de création) de la liste des playlists. */
+  private buildListFilters(f: PlaylistListFilters): Prisma.PlaylistWhereInput {
+    const where: Prisma.PlaylistWhereInput = {}
+    const q = f.q?.trim()
+    if (q) where.name = { contains: q, mode: 'insensitive' }
+    if (f.visibility && ['PRIVATE', 'SHARED_LINK', 'SHARED_USERS'].includes(f.visibility)) {
+      where.visibility = f.visibility as PlaylistVisibility
+    }
+    const from = f.createdFrom ? new Date(f.createdFrom) : null
+    const to = f.createdTo ? new Date(f.createdTo) : null
+    const createdAt: Prisma.DateTimeFilter = {}
+    if (from && !Number.isNaN(from.getTime())) createdAt.gte = from
+    if (to && !Number.isNaN(to.getTime())) createdAt.lte = to
+    if (Object.keys(createdAt).length > 0) where.createdAt = createdAt
+    return where
   }
 
   /** A playlist must always hang off a live profile owned by the caller. */
