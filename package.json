@@ -80,13 +80,13 @@
     "vercel:build:admin": "cd ../.. && pnpm --filter @nourplay/admin build"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.11",
     "@typescript-eslint/eslint-plugin": "^8.57.0",
     "dotenv-cli": "^7.1.0",
     "eslint": "^8.57.1",
-    "eslint-config-next": "15.5.29",
-    "prettier": "^3.3.3",
-    "turbo": "^2.3.3",
-    "typescript": "^5.5.4"
+    "eslint-config-next": "16.5.1",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "^7.0.2"
   }
 }
