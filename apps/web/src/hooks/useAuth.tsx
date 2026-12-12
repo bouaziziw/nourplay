@@ -1,5 +1,6 @@
 'use client'
 
+import { syncHouseholdTimezone } from '../lib/householdTimezone'
 import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react'
 import { api, ApiError, setOnTokenUpdate } from '../lib/api'
 
@@ -31,6 +32,9 @@ interface AuthContext extends AuthState {
 
 const AuthCtx = createContext<AuthContext | null>(null)
 
+/** Backoff between retries when the API is unreachable at startup / refresh. */
+const TRANSIENT_RETRY_DELAYS_MS = [1000, 3000, 8000]
+
 const PARENT_UNLOCKED_STORAGE_KEY = 'nourplay_parent_unlocked'
 
 function isParentUnlockedStored(): boolean {
@@ -50,7 +54,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }))
   const refreshInFlight = useRef<Promise<void> | null>(null)
 
-  const loadUser = useCallback(async (token: string, skipRefreshRetry = false) => {
+  const lastRefreshAtRef = useRef(0)
+
+  /**
+   * 'invalid'  → server rejected the session (4xx): logged out.
+   * 'transient'→ network/5xx/429: state untouched, caller may retry. Never log out on these.
+   */
+  const loadUser = useCallback(async (token: string, skipRefreshRetry = false): Promise<'ok' | 'invalid' | 'transient'> => {
     try {
       const user = await api.users.me(token, skipRefreshRetry)
       setState(current => ({
@@ -59,8 +69,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading: false,
         parentModeUnlocked: current.parentModeUnlocked || isParentUnlockedStored(),
       }))
-    } catch {
-      setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+      return 'ok'
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+        setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+        return 'invalid'
+      }
+      return 'transient'
     }
   }, [])
 
@@ -69,14 +84,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const refresh = (async () => {
       try {
-        const session = await api.auth.refresh()
-        if (session?.accessToken) {
-          await loadUser(session.accessToken, true)
-        } else {
-          setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+        for (let attempt = 0; attempt <= TRANSIENT_RETRY_DELAYS_MS.length; attempt++) {
+          const outcome = await api.auth.refreshSession()
+          if (outcome.status === 'invalid') {
+            setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+            return
+          }
+          if (outcome.status === 'ok') {
+            const result = await loadUser(outcome.accessToken, true)
+            if (result !== 'transient') {
+              lastRefreshAtRef.current = Date.now()
+              return
+            }
+          }
+          const delay = TRANSIENT_RETRY_DELAYS_MS[attempt]
+          if (delay === undefined) break
+          await new Promise(resolve => setTimeout(resolve, delay))
         }
+        // Still unreachable: keep the current session (cookie is intact) and stop showing the
+        // loading state; the online/visibility listeners below retry without a re-login.
+        setState(current => ({ ...current, loading: false }))
       } catch {
-        setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
+        setState(current => ({ ...current, loading: false }))
       } finally {
         refreshInFlight.current = null
       }
@@ -87,6 +116,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadUser])
 
   useEffect(() => { refreshToken() }, [refreshToken])
+
+  // Recover after offline periods, sleeping laptops and throttled background tabs.
+  useEffect(() => {
+    const maybeRefresh = () => {
+      if (document.visibilityState === 'hidden') return
+      const stale = Date.now() - lastRefreshAtRef.current > 8 * 60 * 1000
+      if (!state.user || stale) void refreshToken()
+    }
+    window.addEventListener('online', maybeRefresh)
+    document.addEventListener('visibilitychange', maybeRefresh)
+    return () => {
+      window.removeEventListener('online', maybeRefresh)
+      document.removeEventListener('visibilitychange', maybeRefresh)
+    }
+  }, [state.user, refreshToken])
 
   useEffect(() => {
     setOnTokenUpdate((newToken: string) => {
@@ -110,7 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
     } catch {}
-    if (result.accessToken) await loadUser(result.accessToken)
+    if (result.accessToken) {
+      await loadUser(result.accessToken)
+      syncHouseholdTimezone(result.accessToken, password)
+    }
     setState(current => ({ ...current, parentModeUnlocked: true }))
     return result
   }
@@ -157,6 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (session?.accessToken) {
           await loadUser(session.accessToken)
           await api.auth.verifyParentPassword(session.accessToken, passwordOrPin)
+          syncHouseholdTimezone(session.accessToken, passwordOrPin)
           try {
             sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
           } catch {}
@@ -166,6 +214,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw err
     }
+    syncHouseholdTimezone(currentToken, passwordOrPin)
     try {
       sessionStorage.setItem(PARENT_UNLOCKED_STORAGE_KEY, '1')
     } catch {}

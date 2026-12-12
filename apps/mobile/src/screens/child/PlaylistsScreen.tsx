@@ -12,6 +12,7 @@ import { ChildCountdownTimer } from '../../components/ChildCountdownTimer'
 import {
   api,
   InProgressItem,
+  PlaylistVideo,
   PlaylistSummary,
   VideoFavorite,
   VideoSummary,
@@ -97,34 +98,28 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
         profileId = eligible.id
       }
 
-      const pl = await api.playlists.list(token, profileId)
-      lastFetchedRef.current = { profileId, at: Date.now() }
-
       if (!isTV) {
+        const pl = await api.playlists.list(token, profileId)
+        lastFetchedRef.current = { profileId, at: Date.now() }
         setPlaylists(pl)
         setLoading(false)
         initialLoadedRef.current = true
         return
       }
 
-      // Progressive non-blocking hydration on TV:
-      // Fetch approved videos across ALL parent playlists in bounded batches of 5
-      // (strictly limited to videos inside parent playlists with APPROVED status).
-      const playlistsWithVideos = pl.filter((p) => (p._count?.playlistVideos ?? 0) > 0)
-      const playlistPages: Array<PromiseSettledResult<{ playlistId: string; playlistName: string; items: Awaited<ReturnType<typeof api.playlists.getVideos>>['items'] }>> = []
-      for (let i = 0; i < playlistsWithVideos.length; i += 5) {
-        const batch = playlistsWithVideos.slice(i, i + 5)
-        const batchRes = await Promise.allSettled(
-          batch.map((p) =>
-            api.playlists
-              .getVideos(token, p.id, { page: 1, limit: 16, profileId })
-              .then((res) => ({ playlistId: p.id, playlistName: p.name, items: res.items })),
-          ),
-        )
-        playlistPages.push(...batchRes)
+      if (!profileId) {
+        // TV without an eligible child profile must never fall back to the parent's unfiltered list.
+        setLoading(false)
+        navigation.replace('ProfileSelector')
+        return
       }
 
-      const [ip, favs, hist] = await Promise.all([
+      // TV: ONE request for the visible playlists + first approved videos of each (server applies
+      // the age filter, blocks, approval and unavailable-embed rules), in parallel with the
+      // in-progress / favorites / history requests. Previously: 1 + N playlist requests in
+      // sequential batches of 5, then these three.
+      const [home, ip, favs, hist] = await Promise.all([
+        api.playlists.childHome(token, profileId, 16),
         profileId
           ? api.users.getInProgress(token, profileId).catch(() => [] as InProgressItem[])
           : Promise.resolve([] as InProgressItem[]),
@@ -135,6 +130,10 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
           ? api.users.getWatchHistory(token, profileId, 24).catch(() => [] as WatchHistoryItem[])
           : Promise.resolve([] as WatchHistoryItem[]),
       ])
+      const pl = home.playlists
+      lastFetchedRef.current = { profileId, at: Date.now() }
+      const playlistPages: Array<PromiseSettledResult<{ playlistId: string; playlistName: string; items: PlaylistVideo[] }>> =
+        home.pages.map((value) => ({ status: 'fulfilled' as const, value }))
 
       const seen = new Set<string>()
       const approvedList: ChildApprovedVideo[] = []

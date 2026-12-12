@@ -130,6 +130,29 @@ describe('AuthService', () => {
 
       await expect(service.verifyEmail('invalid-token')).rejects.toThrow('Token invalide ou expiré')
     })
+
+    it('signale un lien expiré avec le code TOKEN_EXPIRED', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'EXPIRED', userId: 'uuid-1' })
+
+      await expect(service.verifyEmail('old')).rejects.toMatchObject({ response: { code: 'TOKEN_EXPIRED' } })
+    })
+
+    it('signale un compte déjà activé avec ACCOUNT_ALREADY_ACTIVE', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'USED', userId: 'uuid-1' })
+      prisma.user.findUnique.mockResolvedValue({ status: 'ACTIVE', emailVerified: true })
+
+      await expect(service.verifyEmail('used')).rejects.toMatchObject({ response: { code: 'ACCOUNT_ALREADY_ACTIVE' } })
+    })
+
+    it('un lien remplacé par un renvoi (compte encore inactif) est TOKEN_INVALID', async () => {
+      tokenService.consumeEmailVerificationToken.mockResolvedValue(null)
+      tokenService.diagnoseEmailVerificationToken = vi.fn().mockResolvedValue({ reason: 'USED', userId: 'uuid-1' })
+      prisma.user.findUnique.mockResolvedValue({ status: 'PENDING', emailVerified: false })
+
+      await expect(service.verifyEmail('superseded')).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } })
+    })
   })
 
   describe('validateUser', () => {
@@ -293,6 +316,29 @@ describe('AuthService', () => {
       await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
     })
 
+    it("accepte le rejeu d'un token tout juste tourné (réponse perdue) sans le re-révoquer", async () => {
+      const fiveSecAgo = new Date(Date.now() - 5000)
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-1', userId: 'u-1', revokedAt: fiveSecAgo, rotatedAt: fiveSecAgo,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', email: 'parent@example.test', role: 'PARENT', status: 'ACTIVE', emailVerified: true, deletedAt: null },
+      })
+      prisma.refreshToken.create.mockResolvedValue({})
+      const result = await service.refreshTokens('token-hash', 'fp')
+      expect(result.accessToken).toBeDefined()
+      expect(prisma.refreshToken.update).not.toHaveBeenCalled()
+    })
+
+    it("refuse le rejeu d'un token tourné il y a plus de 30 s", async () => {
+      const longAgo = new Date(Date.now() - 60000)
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-1', userId: 'u-1', revokedAt: longAgo, rotatedAt: longAgo,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', email: 'parent@example.test', role: 'PARENT', status: 'ACTIVE', deletedAt: null },
+      })
+      await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
+    })
+
     it('lève UnauthorizedException si le token est expiré', async () => {
       prisma.refreshToken.findUnique.mockResolvedValue({
         id: 'rt-1', userId: 'u-1', revokedAt: null,
@@ -327,6 +373,43 @@ describe('AuthService', () => {
       expect(prisma.refreshToken.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'rt-pending' } }),
       )
+    })
+  })
+
+  describe('explicit revocation ends the rotation grace', () => {
+    it("resetPassword clears rotatedAt on the user's tokens so a rotated predecessor cannot be replayed", async () => {
+      tokenService.consumePasswordResetToken.mockResolvedValue('u-1')
+      prisma.user.update.mockResolvedValue({})
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.resetPassword('reset-token', 'N3w-passw0rd-long-enough!')
+
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u-1', rotatedAt: { not: null } },
+        data: { rotatedAt: null },
+      })
+    })
+
+    it('revokeRefreshToken (logout) clears the rotation grace of the same user', async () => {
+      prisma.refreshToken.findUnique.mockResolvedValue({ userId: 'u-1' })
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.revokeRefreshToken('token-hash')
+
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u-1', rotatedAt: { not: null } },
+        data: { rotatedAt: null },
+      })
+    })
+
+    it('a token whose grace was cleared is rejected even if it was rotated a second ago', async () => {
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        id: 'rt-old', userId: 'u-1', revokedAt: new Date(Date.now() - 1000), rotatedAt: null,
+        expiresAt: new Date(Date.now() + 10000), fingerprint: 'fp',
+        user: { id: 'u-1', role: 'PARENT', status: 'ACTIVE', emailVerified: true, deletedAt: null },
+      })
+
+      await expect(service.refreshTokens('token-hash', 'fp')).rejects.toThrow(UnauthorizedException)
     })
   })
 

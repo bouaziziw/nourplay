@@ -18,7 +18,7 @@ const AGE_LABELS: Record<string, string> = {
 export default function ChildProfileSelector() {
   const locale = useLocale()
   const router = useRouter()
-  const { token, loading: authLoading } = useAuth()
+  const { token, loading: authLoading, lockParentMode } = useAuth()
   const { session, set: setSession } = useChildSession()
   const { isTv } = useTvNavigation({ enabled: false })
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
@@ -34,6 +34,7 @@ export default function ChildProfileSelector() {
         // Only auto-select on cold start in TV mode when NO child session is set yet
         if (isTvDevice() && profs.length > 0 && !session) {
           const autoProfile = profs[0]
+          lockParentMode()
           setSession({
             profileId: autoProfile.id,
             displayName: autoProfile.displayName,
@@ -48,11 +49,13 @@ export default function ChildProfileSelector() {
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [token, locale, router, session, setSession])
+  }, [token, locale, router, session, setSession, lockParentMode])
 
   const handlePinSuccess = (pin: string) => {
     if (!token || !selected) return Promise.reject()
     return api.users.verifyPin(token, selected.id, pin).then(() => {
+      // Entering a child session must re-lock the parent area: leaving it requires the parent PIN/password.
+      lockParentMode()
       setSession({
         profileId: selected.id,
         displayName: selected.displayName,

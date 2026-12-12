@@ -122,7 +122,7 @@ export default function ParentPlaylistPage() {
     return (
       <div className="text-center py-16">
         <p className="text-gray-500">{error || 'Playlist introuvable'}</p>
-        <button onClick={() => router.back()} className="mt-4 text-[#1c90d8] hover:underline text-sm font-medium">← Retour</button>
+        <button onClick={() => router.back()} className="mt-4 text-primary-600 hover:underline text-sm font-medium">← Retour</button>
       </div>
     )
   }
@@ -169,7 +169,7 @@ export default function ParentPlaylistPage() {
         <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
           <Link
             href={`/${locale}/dashboard/playlists/${id}/edit`}
-            className="rounded-xl bg-[#1c90d8] px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#1572ab] shadow-sm flex items-center gap-1.5"
+            className="rounded-xl bg-primary-600 px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#1572ab] shadow-sm flex items-center gap-1.5"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -211,7 +211,7 @@ export default function ParentPlaylistPage() {
           </button>
           <Link
             href={`/${locale}/child`}
-            className="text-sm text-[#1c90d8] font-medium border border-sky-200 bg-sky-50 rounded-xl px-3.5 py-1.5 hover:bg-sky-100 transition-colors shadow-sm"
+            className="text-sm text-primary-600 font-medium border border-sky-200 bg-sky-50 rounded-xl px-3.5 py-1.5 hover:bg-sky-100 transition-colors shadow-sm"
           >
             Mode enfant
           </Link>
@@ -254,7 +254,7 @@ export default function ParentPlaylistPage() {
                 {/* Play overlay */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/20">
                   <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-lg">
-                    <svg className="w-5 h-5 text-[#1c90d8] ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-5 h-5 text-primary-600 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
                     </svg>
                   </div>
@@ -268,7 +268,15 @@ export default function ParentPlaylistPage() {
 
               {/* Info */}
               <div className="p-3">
-                <p className="text-sm font-semibold text-gray-900 line-clamp-2 leading-snug group-hover:text-[#1c90d8] transition-colors">{video.title}</p>
+                <p className="text-sm font-semibold text-gray-900 line-clamp-2 leading-snug group-hover:text-primary-600 transition-colors">{video.title}</p>
+                {video.embedStatus === 'UNAVAILABLE' && (
+                  <p
+                    className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200"
+                    title="Le propriétaire de la vidéo a désactivé la lecture sur d'autres sites, ou la vidéo a été retirée. Elle est masquée pour vos enfants."
+                  >
+                    <span aria-hidden="true">⚠</span> Indisponible pour vos enfants
+                  </p>
+                )}
                 <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-xs font-medium text-gray-400">#{position}</span>
                   {video.language && (
@@ -287,7 +295,7 @@ export default function ParentPlaylistPage() {
       {/* Infinite scroll sentinel & status */}
       <div ref={sentinelRef} className="py-6 flex flex-col items-center justify-center gap-2">
         {loadingMore && (
-          <div className="flex items-center gap-2 text-sm text-[#1c90d8] font-medium">
+          <div className="flex items-center gap-2 text-sm text-primary-600 font-medium">
             <div className="animate-spin h-5 w-5 border-2 border-[#1c90d8] border-t-transparent rounded-full" />
             <span>Chargement des vidéos…</span>
           </div>

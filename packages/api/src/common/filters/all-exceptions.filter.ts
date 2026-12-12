@@ -30,8 +30,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.error(`${request.method} ${request.url}`, exception instanceof Error ? exception.stack : String(exception))
     }
 
+    // Stable, non-sensitive machine-readable fields set by domain exceptions (e.g. viewing denials).
+    const extra: { code?: string; reason?: string } = {}
+    if (typeof message === 'object' && message !== null) {
+      const body = message as { code?: unknown; reason?: unknown }
+      if (typeof body.code === 'string') extra.code = body.code
+      if (typeof body.reason === 'string') extra.reason = body.reason
+    }
+
     response.status(status).json({
       statusCode: status,
+      ...extra,
       timestamp: new Date().toISOString(),
       path: request.url,
       message: typeof message === 'object' && 'message' in (message as object)

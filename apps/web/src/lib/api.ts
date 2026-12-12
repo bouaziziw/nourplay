@@ -1,3 +1,4 @@
+import { classifyRefreshStatus } from './refreshStatus'
 function getApiUrl(): string {
   if (process.env.NEXT_PUBLIC_API_URL?.startsWith('/')) {
     return process.env.NEXT_PUBLIC_API_URL
@@ -14,7 +15,7 @@ function getApiUrl(): string {
 const API_URL = getApiUrl()
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public reason?: string) {
     super(message)
   }
 }
@@ -26,8 +27,18 @@ export function setOnTokenUpdate(callback: ((token: string) => void) | null) {
   onTokenUpdateCallback = callback
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-  if (activeRefreshPromise) return activeRefreshPromise
+export type RefreshOutcome =
+  | { status: 'ok'; accessToken: string }
+  /** Server definitively rejected the session (no/expired/revoked refresh token). */
+  | { status: 'invalid' }
+  /** Network error, timeout, 5xx or 429: the session may still be valid, never log out. */
+  | { status: 'transient' }
+
+async function refreshAccessTokenDetailed(): Promise<RefreshOutcome> {
+  if (activeRefreshPromise) {
+    const token = await activeRefreshPromise
+    return token ? { status: 'ok', accessToken: token } : lastRefreshOutcome
+  }
   activeRefreshPromise = (async () => {
     try {
       const res = await fetch(`${API_URL}/auth/refresh`, {
@@ -35,20 +46,34 @@ async function refreshAccessToken(): Promise<string | null> {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       })
-      if (!res.ok) return null
+      const kind = classifyRefreshStatus(res.status)
+      if (kind !== 'ok') {
+        lastRefreshOutcome = { status: kind }
+        return null
+      }
       const data = await res.json().catch(() => null) as { accessToken?: string } | null
       if (data?.accessToken) {
         onTokenUpdateCallback?.(data.accessToken)
         return data.accessToken
       }
+      lastRefreshOutcome = { status: 'invalid' }
       return null
     } catch {
+      lastRefreshOutcome = { status: 'transient' }
       return null
     } finally {
       activeRefreshPromise = null
     }
   })()
-  return activeRefreshPromise
+  const token = await activeRefreshPromise
+  return token ? { status: 'ok', accessToken: token } : lastRefreshOutcome
+}
+
+let lastRefreshOutcome: RefreshOutcome = { status: 'invalid' }
+
+async function refreshAccessToken(): Promise<string | null> {
+  const outcome = await refreshAccessTokenDetailed()
+  return outcome.status === 'ok' ? outcome.accessToken : null
 }
 
 async function request<T>(path: string, init: RequestInit = {}, isRetry = false): Promise<T> {
@@ -77,13 +102,13 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
     const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
     const msg =
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, body.code, body.reason)
   }
 
   if (res.status === 204) return undefined as T
@@ -188,6 +213,8 @@ export interface VideoSummary {
   language: string | null
   ageRating: string
   validationStatus?: string
+  /** UNAVAILABLE: owner disabled embedding / removed; hidden from child profiles. */
+  embedStatus?: 'OK' | 'UNAVAILABLE'
   submitterApprovedAt?: string | null
 }
 
@@ -237,8 +264,17 @@ export interface PlaylistDetail {
   playlistVideos: PlaylistVideo[]
 }
 
+/** Quotas du compte. `playlists.max` s'applique PAR profil ; `byProfile` donne le nombre par profil. */
+export interface AccountLimits {
+  planSlug: string
+  profiles: { current: number; max: number | null }
+  playlists: { current: number; max: number | null; perProfile?: boolean; byProfile?: Record<string, number> }
+}
+
 export interface PlaylistSummary {
   id: string
+  /** Profil auquel la playlist est rattachée (toujours défini côté serveur). */
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -494,13 +530,13 @@ async function requestBlob(path: string, init: RequestInit = {}, isRetry = false
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+    const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
     const rawMsg = Array.isArray(body.message) ? body.message.join(' ') : body.message
     const msg =
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, body.code, body.reason)
   }
   return res.blob()
 }
@@ -533,6 +569,9 @@ export const api = {
       const accessToken = await refreshAccessToken()
       return accessToken ? { accessToken } : undefined
     },
+
+    /** Like refresh() but distinguishes a rejected session from a transient failure. */
+    refreshSession: refreshAccessTokenDetailed,
 
     verifyEmail: (token: string) =>
       request<{ verified: boolean }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
@@ -588,6 +627,10 @@ export const api = {
         ...bearer(token),
       }),
 
+    /** Household timezone (IANA): schedules, bedtime and daily limit use it. Needs the account password or parent PIN. */
+    updateTimezone: (token: string, timezone: string, credential: string) =>
+      request<{ id: string; timezone: string | null }>('/users/me/timezone', { method: 'PATCH', body: JSON.stringify({ timezone, credential }), ...bearer(token) }),
+
     updateLocale: (token: string, locale: string) =>
       request<{ id: string; locale: string }>('/users/me/locale', { method: 'PATCH', body: JSON.stringify({ locale }), ...bearer(token) }),
 
@@ -596,6 +639,9 @@ export const api = {
 
     profiles: (token: string) =>
       request<ProfileSummary[]>('/users/me/profiles', bearer(token)),
+
+    getLimits: (token: string) =>
+      request<AccountLimits>('/users/me/limits', bearer(token)),
 
     getProfile: (token: string, profileId: string) =>
       request<ProfileSummary>(`/users/me/profiles/${profileId}`, bearer(token)),
@@ -827,8 +873,9 @@ export const api = {
   },
 
   playlists: {
-    list: (token: string) =>
-      request<PlaylistSummary[]>('/playlists', bearer(token)),
+    /** Pass the child profileId from child views: the server then applies age filter, blocks and approval rules. */
+    list: (token: string, profileId?: string) =>
+      request<PlaylistSummary[]>(`/playlists${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`, bearer(token)),
 
     getById: (token: string, id: string, profileId?: string, params?: { page?: number; limit?: number; q?: string }) => {
       const qs = new URLSearchParams()
@@ -886,6 +933,8 @@ export const api = {
     create: (
       token: string,
       data: {
+        /** Obligatoire : une playlist appartient toujours à un profil. */
+        profileId: string
         name: string
         description?: string
         visibility?: string
@@ -983,6 +1032,14 @@ export const api = {
 
     getById: (token: string, id: string, profileId?: string) =>
       request<VideoSearchResult>(`/videos/${id}${profileId ? `?profileId=${profileId}` : ''}`, bearer(token)),
+
+    /** Flags a video whose embed is permanently unplayable (owner-disabled / removed). */
+    reportEmbedStatus: (token: string, id: string, kind: 'embed-disabled' | 'removed') =>
+      request<{ videoId: string; embedStatus: string }>(`/videos/${id}/embed-status`, {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
+        ...bearer(token),
+      }),
 
     getSimilar: (token: string, id: string, limit = 4) =>
       request<VideoSummary[]>(`/videos/${id}/similar?limit=${limit}`, bearer(token)),

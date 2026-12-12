@@ -47,3 +47,11 @@ describe('normalizeApiErrorMessage', () => {
     )
   })
 })
+
+import { classifyRefreshStatus } from '../src/utils/token.ts'
+
+it('classifyRefreshStatus only invalidates on definitive rejections', () => {
+  for (const s of [204, 400, 401, 403]) assert.equal(classifyRefreshStatus(s), 'invalid')
+  for (const s of [408, 429, 500, 502, 503]) assert.equal(classifyRefreshStatus(s), 'transient')
+  assert.equal(classifyRefreshStatus(200), 'ok')
+})

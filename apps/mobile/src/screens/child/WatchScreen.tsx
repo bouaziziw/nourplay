@@ -10,7 +10,8 @@ import { ChildSessionContext } from '../../hooks/useChildSession'
 import { VideoPlayer } from '../../components/VideoPlayer'
 import { TvFocusable } from '../../components/TvFocusable'
 import { OptimizedImage } from '../../components/OptimizedImage'
-import { api, PlaylistDetail, PlaylistVideo, VideoSummary } from '../../api'
+import { api, ApiError, PlaylistDetail, PlaylistVideo, VideoSummary } from '../../api'
+import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../utils/viewingDenial'
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
@@ -89,6 +90,12 @@ const CarouselThumbCard = memo(function CarouselThumbCard({
   )
 })
 
+/** Phone fullscreen choice, kept across next-video navigation (TV is always fullscreen). */
+let phoneFullscreenPreference = false
+
+/** Videos found unplayable this app session (survives navigation.replace between videos). */
+const unavailableVideoIds = new Set<string>()
+
 export default function WatchScreen({ route, navigation }: Props) {
   const { videoId, playlistId, fallbackVideo } = route.params
   const auth = useContext(AuthContext)
@@ -101,12 +108,23 @@ export default function WatchScreen({ route, navigation }: Props) {
   const [directVideo, setDirectVideo] = useState<VideoSummary | null>(fallbackVideo ?? null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [viewingDenial, setViewingDenial] = useState<ViewingDenialKind | null>(null)
   const [isLoved, setIsLoved] = useState(false)
   const [favoriteLoading, setFavoriteLoading] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isTV)
+  const [isFullscreen, setIsFullscreenState] = useState<boolean>(() => isTV || phoneFullscreenPreference)
+
+  // navigation.replace() remounts this screen for every next video: keep the phone user's
+  // fullscreen choice instead of dropping out of fullscreen on each auto-advance.
+  const setIsFullscreen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setIsFullscreenState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      if (!isTV) phoneFullscreenPreference = value
+      return value
+    })
+  }, [isTV])
 
   useEffect(() => {
-    setIsFullscreen(isTV)
+    setIsFullscreenState(isTV || phoneFullscreenPreference)
   }, [videoId, isTV])
 
   useEffect(() => {
@@ -121,7 +139,7 @@ export default function WatchScreen({ route, navigation }: Props) {
       return true
     })
     return () => sub.remove()
-  }, [isFullscreen])
+  }, [isFullscreen, setIsFullscreen])
 
   const loadVideoData = useCallback(() => {
     if (!auth?.token) {
@@ -137,31 +155,37 @@ export default function WatchScreen({ route, navigation }: Props) {
         .then((data) => {
           if (active) setPlaylist(data)
         })
-        .catch(() => {
-          if (active) setLoadError('Impossible de charger la playlist vidéo.')
-        })
-        .finally(() => {
-          if (active) setLoading(false)
-        })
-    } else if (!fallbackVideo?.embedUrl) {
-      api.videos.getById(auth.token, videoId, profileId)
-        .then((v) => {
-          if (active) setDirectVideo(v)
-        })
-        .catch(() => {
-          if (active) setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
+        .catch((err) => {
+          if (!active) return
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+          if (kind) setViewingDenial(kind)
+          else setLoadError('Impossible de charger la playlist vidéo.')
         })
         .finally(() => {
           if (active) setLoading(false)
         })
     } else {
-      setLoading(false)
+      // Always ask the server: it enforces bedtime, schedule, daily limit and parent blocks. A cached
+      // card (fallbackVideo) only pre-fills the title; it never authorizes playback by itself.
+      api.videos.getById(auth.token, videoId, profileId)
+        .then((v) => {
+          if (active) setDirectVideo(v)
+        })
+        .catch((err) => {
+          if (!active) return
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+          if (kind) setViewingDenial(kind)
+          else setLoadError('Impossible de charger cette vidéo. Vérifiez votre connexion.')
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
     }
 
     return () => {
       active = false
     }
-  }, [auth?.token, playlistId, videoId, fallbackVideo?.embedUrl, childCtx?.session?.profileId])
+  }, [auth?.token, playlistId, videoId, childCtx?.session?.profileId])
 
   useEffect(() => {
     return loadVideoData()
@@ -216,40 +240,39 @@ export default function WatchScreen({ route, navigation }: Props) {
     }).catch(() => {})
   }, [auth?.token, childCtx?.session?.profileId, videoId, isTV])
 
-  // Poll remote parent block / stop every 15s while child is watching
-  useEffect(() => {
-    const token = auth?.token
-    const profileId = childCtx?.session?.profileId
-    if (!token || !profileId) return
-    const timer = setInterval(() => {
-      void api.users.getProfile(token, profileId)
-        .then((p) => {
-          if (p.isViewingBlocked) {
-            navigation.goBack()
-          }
-        })
-        .catch(() => {})
-    }, 15000)
-    return () => clearInterval(timer)
-  }, [auth?.token, childCtx?.session?.profileId, navigation])
+  // Parent block/unblock/limit changes are applied app-wide by ChildRealtimeBridge (AppNavigator),
+  // which unmounts this screen (and playback) while viewing is paused.
 
   const sorted = useMemo(
     () =>
       playlist
         ? [...playlist.playlistVideos]
             .filter((pv) => !pv.video.validationStatus || pv.video.validationStatus === 'APPROVED')
+            .filter((pv) => pv.video.id === videoId || !unavailableVideoIds.has(pv.video.id))
             .sort((a, b) => a.position - b.position)
         : [],
-    [playlist],
+    [playlist, videoId],
   )
   const currentIdx = sorted.findIndex((pv) => pv.video.id === videoId)
   const candidateVideo = sorted[currentIdx]?.video ?? directVideo ?? fallbackVideo ?? null
   const isApprovedForChild =
     !candidateVideo?.validationStatus || candidateVideo.validationStatus === 'APPROVED'
-  const video = isApprovedForChild ? candidateVideo : null
+  // A server denial is terminal: cached or fallback data must never reach the player after it.
+  const video = isApprovedForChild && !viewingDenial ? candidateVideo : null
   const nextVideo = sorted[currentIdx + 1]?.video ?? null
 
   const theme = playlist ? getPlaylistTheme(playlist.name) : null
+
+  // Videos whose owner disabled embedding / removed them: skipped for this session so the
+  // child never lands on them again. (Server-side flag for the parent: see follow-up.)
+  const handleUnavailable = useCallback((kind: string) => {
+    unavailableVideoIds.add(videoId)
+    // Permanent, video-level failures are recorded server-side so they are hidden from every
+    // child view and flagged to the parent. Region/age restrictions are viewer-specific: not sent.
+    if (auth?.token && (kind === 'embed-disabled' || kind === 'removed')) {
+      api.videos.reportEmbedStatus(auth.token, videoId, kind).catch(() => {})
+    }
+  }, [videoId, auth?.token])
 
   const handleSelectVideo = useCallback(
     (nextId: string) => {
@@ -276,6 +299,25 @@ export default function WatchScreen({ route, navigation }: Props) {
           Lancement de la vidéo... 🍿
         </Text>
       </View>
+    )
+  }
+
+  if (viewingDenial) {
+    const copy = VIEWING_DENIAL_COPY[viewingDenial]
+    return (
+      <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
+        <Text style={styles.emptyEmoji}>{copy.emoji}</Text>
+        <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>{copy.title}</Text>
+        <Text style={[styles.notFound, { fontSize: 16 }, isTV && { color: TV_THEME.textPrimary }]}>{copy.message}</Text>
+        <TvFocusable
+          onPress={() => navigation.goBack()}
+          style={styles.backHomeBtn}
+          focusColor={TV_THEME.focusAccent}
+          hasTVPreferredFocus
+        >
+          <Text style={styles.backHomeText}>‹ Retour</Text>
+        </TvFocusable>
+      </SafeAreaView>
     )
   }
 
@@ -382,6 +424,7 @@ export default function WatchScreen({ route, navigation }: Props) {
           title={video.title}
           onWatched={handleWatched}
           onNext={nextVideo && playlistId ? () => handleSelectVideo(nextVideo.id) : undefined}
+          onUnavailable={handleUnavailable}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
         />

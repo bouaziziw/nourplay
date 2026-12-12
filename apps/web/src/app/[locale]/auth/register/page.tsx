@@ -165,7 +165,7 @@ export default function RegisterPage() {
         </div>
       </div>
 
-      <p className="mt-4 text-xs text-gray-400">
+      <p className="mt-4 text-xs text-gray-500">
         En créant un compte, vous acceptez nos{' '}
         <Link href={`/${locale}/legal/cgu`} className="underline hover:text-gray-600">CGU</Link> et notre{' '}
         <Link href={`/${locale}/legal/privacy`} className="underline hover:text-gray-600">politique de confidentialité</Link>.

@@ -335,6 +335,7 @@ export default function WatchRoomPage() {
             />
             <button
               onClick={sendChat}
+              aria-label="Envoyer le message"
               disabled={!chatInput.trim()}
               className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors disabled:opacity-40"
             >

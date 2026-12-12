@@ -3,7 +3,8 @@ import {
   UseGuards, Query, HttpCode, HttpStatus,
 } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
-import { IsBoolean, IsString, IsOptional, IsArray, IsUUID, IsEnum, IsNotEmpty, IsUrl, IsObject, MaxLength } from 'class-validator'
+import { IsBoolean, IsString, IsOptional, IsArray, IsUUID, IsEnum, IsNotEmpty, IsUrl, IsObject, IsIn, MaxLength } from 'class-validator'
+import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@nourplay/db'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
 import { RolesGuard } from '../../common/guards/roles.guard'
@@ -38,6 +39,10 @@ class UpdateSourceDto {
 class ReportVideoDto {
   @IsString() reason: string
   @IsOptional() @IsString() description?: string
+}
+
+class EmbedStatusDto {
+  @IsIn(['embed-disabled', 'removed']) kind: 'embed-disabled' | 'removed'
 }
 
 class UpdateOwnSubmissionDto {
@@ -271,6 +276,18 @@ export class VideoController {
     @Query('profileId') profileId?: string,
   ) {
     return this.videoService.findById(id, user.sub, profileId)
+  }
+
+  @Post(':id/embed-status')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiOperation({ summary: 'Signaler une vidéo non lisible en intégration (101/150, supprimée)' })
+  reportEmbedStatus(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: EmbedStatusDto,
+  ) {
+    return this.videoService.reportEmbedUnavailable(user.sub, id, dto.kind)
   }
 
   @Post(':id/report')

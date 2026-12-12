@@ -86,3 +86,13 @@ export function normalizeApiErrorMessage(status: number, rawMessage?: string | s
   }
   return joined || fallback
 }
+
+/**
+ * Maps a refresh-endpoint HTTP status to a session outcome.
+ * Only a definitive rejection may clear stored credentials; 5xx/429/network must never log out.
+ */
+export function classifyRefreshStatus(status: number): 'ok' | 'invalid' | 'transient' {
+  if (status === 200 || status === 201) return 'ok'
+  if (status === 204 || status === 400 || status === 401 || status === 403) return 'invalid'
+  return 'transient'
+}

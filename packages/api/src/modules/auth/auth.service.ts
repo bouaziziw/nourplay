@@ -21,6 +21,9 @@ import { RedisTokenService } from '../../common/redis/redis-token.service'
 import { isRedisReady } from '../../common/bull/bull.module'
 import { RegisterDto } from './dto/register.dto'
 
+/** Window during which a just-rotated refresh token may be replayed (lost response / concurrent client). */
+export const REFRESH_REUSE_WINDOW_MS = 30_000
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name)
@@ -111,7 +114,32 @@ export class AuthService {
 
   async verifyEmail(token: string) {
     const userId = await this.tokenService.consumeEmailVerificationToken(token)
-    if (!userId) throw new BadRequestException('Token invalide ou expiré')
+    if (!userId) {
+      const diag = await this.tokenService.diagnoseEmailVerificationToken?.(token)
+      if (diag?.reason === 'EXPIRED') {
+        throw new BadRequestException({
+          message: 'Ce lien de confirmation a expiré. Demandez un nouvel e-mail de confirmation.',
+          code: 'TOKEN_EXPIRED',
+        })
+      }
+      if (diag?.reason === 'USED' && diag.userId) {
+        const owner = await this.prisma.user.findUnique({
+          where: { id: diag.userId },
+          select: { status: true, emailVerified: true },
+        })
+        if (owner?.status === 'ACTIVE' && owner.emailVerified) {
+          throw new BadRequestException({
+            message: 'Ce compte est déjà activé. Vous pouvez vous connecter.',
+            code: 'ACCOUNT_ALREADY_ACTIVE',
+          })
+        }
+        throw new BadRequestException({
+          message: 'Ce lien a été remplacé par un e-mail plus récent. Utilisez le dernier e-mail reçu ou demandez-en un nouveau.',
+          code: 'TOKEN_INVALID',
+        })
+      }
+      throw new BadRequestException({ message: 'Token invalide ou expiré', code: 'TOKEN_INVALID' })
+    }
 
     await this.prisma.user.update({
       where: { id: userId },
@@ -429,7 +457,15 @@ export class AuthService {
       },
     })
 
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date() || stored.user.deletedAt) {
+    // A token revoked by *rotation* a few seconds ago is a retry whose response was lost (mobile
+    // timeout) or a concurrent tab/device: serve it again instead of logging the user out.
+    const isRecentRotation = Boolean(
+      stored?.revokedAt
+      && stored.rotatedAt
+      && Date.now() - stored.rotatedAt.getTime() <= REFRESH_REUSE_WINDOW_MS,
+    )
+
+    if (!stored || (stored.revokedAt && !isRecentRotation) || stored.expiresAt < new Date() || stored.user.deletedAt) {
       throw new UnauthorizedException('Session expirée, reconnectez-vous')
     }
 
@@ -449,7 +485,10 @@ export class AuthService {
       throw new UnauthorizedException('Session compromise, reconnectez-vous')
     }
 
-    await this.prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: new Date() } })
+    if (!isRecentRotation) {
+      const now = new Date()
+      await this.prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: now, rotatedAt: now } })
+    }
     const { user } = stored
     if (this.isSuperAdminEmail(user.email) && user.role !== 'ADMIN') {
       await this.prisma.user.update({
@@ -470,9 +509,21 @@ export class AuthService {
   }
 
   async revokeRefreshToken(tokenHash: string) {
+    const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash }, select: { userId: true } })
     await this.prisma.refreshToken.updateMany({
       where: { tokenHash, revokedAt: null },
       data: { revokedAt: new Date() },
+    })
+    // An explicit logout must also end the rotation grace of this user's recently rotated tokens,
+    // otherwise a stolen predecessor could be replayed for REFRESH_REUSE_WINDOW_MS after the logout.
+    if (stored) await this.clearRotationGrace(stored.userId)
+  }
+
+  /** Makes every recently rotated token of the user non-replayable (explicit security revocation). */
+  private async clearRotationGrace(userId: string) {
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, rotatedAt: { not: null } },
+      data: { rotatedAt: null },
     })
   }
 
@@ -511,6 +562,8 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     })
+    // Tokens rotated moments ago are already revoked, so the call above skips them: end their grace too.
+    await this.clearRotationGrace(userId)
     return { reset: true }
   }
 

@@ -106,7 +106,7 @@ test('TV streaming components expose Netflix-style Hero, Info Modal, persistent 
   assert.match(detailSrc, /removeClippedSubviews={false}/)
   assert.match(watchSrc, /profileId/)
   assert.match(watchSrc, /APPROVED/)
-  assert.match(watchSrc, /useState<boolean>\(\(\) => isTV\)/)
+  assert.match(watchSrc, /useState<boolean>\(\(\) => isTV \|\| phoneFullscreenPreference\)/)
   assert.match(watchSrc, /BackHandler\.addEventListener\('hardwareBackPress'/)
   assert.doesNotMatch(profileSelectorSrc, /tvHeaderLogoutBtn/)
 

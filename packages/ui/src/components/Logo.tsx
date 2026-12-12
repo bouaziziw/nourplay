@@ -68,7 +68,7 @@ export function Logo({
               textClassName || (isDark ? 'text-white' : 'text-gray-900')
             }`}
           >
-            Nour<span style={{ color: '#1c90d8' }}>Play</span>
+            Nour<span style={{ color: isDark ? '#1c90d8' : '#1479be' }}>Play</span>
           </span>
           {subtitle && (
             <span

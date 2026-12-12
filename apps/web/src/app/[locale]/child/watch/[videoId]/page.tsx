@@ -4,12 +4,12 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useLocale } from 'next-intl'
-import { io } from 'socket.io-client'
 import { useAuth } from '../../../../../hooks/useAuth'
 import { useChildSession } from '../../../../../hooks/useChildSession'
 import { VideoPlayer } from '../../../../../components/VideoPlayer'
 import { RemoteImage } from '../../../../../components/RemoteImage'
-import { api, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
+import { api, ApiError, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
+import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../../../../lib/viewingDenial'
 import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
 
 const AGE_RATING_ORDER = ['ALL', 'AGE_4_PLUS', 'AGE_7_PLUS', 'AGE_10_PLUS', 'AGE_13_PLUS']
@@ -35,7 +35,6 @@ export default function ChildWatchPage() {
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [directVideo, setDirectVideo] = useState<VideoSearchResult | null>(null)
   const [loading, setLoading] = useState(true)
-  const [similarVideos, setSimilarVideos] = useState<VideoSummary[]>([])
   const [myRating, setMyRating] = useState<'THUMBS_UP' | 'THUMBS_DOWN' | null>(null)
   const [ccEnabled, setCcEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
@@ -50,6 +49,7 @@ export default function ChildWatchPage() {
   const [showResume, setShowResume] = useState(false)
   const [approvalStatus, setApprovalStatus] = useState<'PENDING' | 'APPROVED' | 'DENIED' | null | 'unchecked'>('unchecked')
   const [requestingApproval, setRequestingApproval] = useState(false)
+  const [viewingDenial, setViewingDenial] = useState<ViewingDenialKind | null>(null)
   const [playlistVisibleCount, setPlaylistVisibleCount] = useState(12)
   const [loadingMorePlaylist, setLoadingMorePlaylist] = useState(false)
   const playlistSentinelRef = useRef<HTMLDivElement | null>(null)
@@ -57,52 +57,27 @@ export default function ChildWatchPage() {
   useEffect(() => {
     if (!token) { setLoading(false); return }
     if (playlistId) {
-      api.playlists.getById(token, playlistId)
+      api.playlists.getById(token, playlistId, session?.profileId)
         .then(setPlaylist)
-        .catch(() => {})
+        .catch((err: unknown) => {
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+          if (kind === 'BLOCKED') updateViewingBlocked(true)
+          else if (kind) setViewingDenial(kind)
+        })
         .finally(() => setLoading(false))
     } else {
       api.videos.getById(token, videoId, session?.profileId)
         .then(setDirectVideo)
         .catch((err: unknown) => {
-          if (err instanceof Error && (err.message.includes('pause') || err.message.includes('bloqué'))) {
-            updateViewingBlocked(true)
-          }
+          const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+          if (kind === 'BLOCKED') updateViewingBlocked(true)
+          else if (kind) setViewingDenial(kind)
         })
         .finally(() => setLoading(false))
     }
   }, [token, playlistId, videoId, session?.profileId, updateViewingBlocked])
 
-  useEffect(() => {
-    if (!token || !videoId) return
-    api.videos.getSimilar(token, videoId)
-      .then(setSimilarVideos)
-      .catch(() => {})
-  }, [token, videoId])
-
-  useEffect(() => {
-    if (!token || !session?.profileId) return
-    const apiEnv = process.env.NEXT_PUBLIC_API_URL
-    const baseUrl = apiEnv && apiEnv.startsWith('http')
-      ? apiEnv.replace(/\/api\/v1\/?$/, '')
-      : typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'
-    const socket = io(`${baseUrl}/cast`, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-    })
-    socket.on('connect', () => {
-      socket.emit('join-child-session', { profileId: session.profileId })
-    })
-    socket.on('child:remote-command', (cmd: { profileId?: string; type?: string }) => {
-      if (cmd.profileId && cmd.profileId !== session.profileId) return
-      if (cmd.type === 'STOP' || cmd.type === 'BLOCK') {
-        updateViewingBlocked(true)
-      } else if (cmd.type === 'UNBLOCK') {
-        updateViewingBlocked(false)
-      }
-    })
-    return () => { socket.disconnect() }
-  }, [token, session?.profileId, updateViewingBlocked])
+  // Parent block/unblock/limit changes are handled for every child page by useChildRealtime (child layout).
 
   // Check parental approval if video is age-restricted for this profile
   useEffect(() => {
@@ -136,6 +111,14 @@ export default function ChildWatchPage() {
       })
       .catch(() => {})
   }, [token, session?.profileId, videoId])
+
+  // Permanent embed failure (owner-disabled / removed): record it so it is hidden from child
+  // views and flagged to the parent. Other kinds are viewer-specific and not reported.
+  const handleUnavailable = (kind: string) => {
+    if (token && (kind === 'embed-disabled' || kind === 'removed')) {
+      api.videos.reportEmbedStatus(token, videoId, kind).catch(() => {})
+    }
+  }
 
   const handleWatched = (durationSec: number, completed: boolean) => {
     if (!token || !session?.profileId) return
@@ -202,7 +185,7 @@ export default function ChildWatchPage() {
     ? [...playlist.playlistVideos].sort((a, b) => a.position - b.position)
     : []
   const currentSortedIndex = sortedVideos.findIndex(pv => pv.video.id === videoId)
-  const nextVideo = sortedVideos[currentSortedIndex + 1]?.video ?? (similarVideos[0] ?? null)
+  const nextVideo = sortedVideos[currentSortedIndex + 1]?.video ?? null
   const visiblePlaylistVideos = sortedVideos.slice(0, playlistVisibleCount)
   const hasMorePlaylist = playlistVisibleCount < sortedVideos.length
 
@@ -238,6 +221,24 @@ export default function ChildWatchPage() {
         <p className="text-base font-bold text-sky-800 animate-pulse">
           Préparation de ta vidéo... 🍿
         </p>
+      </div>
+    )
+  }
+
+  if (viewingDenial && !video) {
+    const copy = VIEWING_DENIAL_COPY[viewingDenial]
+    return (
+      <div role="status" className="rounded-3xl border-2 border-dashed border-sky-200 bg-white/80 p-16 text-center shadow-sm max-w-xl mx-auto my-12">
+        <p className="text-6xl mb-4" aria-hidden="true">{copy.emoji}</p>
+        <h2 className="text-xl font-extrabold text-gray-900 mb-2">{copy.title}</h2>
+        <p className="text-gray-700 mb-6">{copy.message}</p>
+        <button
+          type="button"
+          onClick={() => router.push(`/${locale}/child`)}
+          className="inline-flex h-11 items-center justify-center rounded-xl bg-primary px-6 text-sm font-semibold text-white hover:bg-primary-700"
+        >
+          Retour
+        </button>
       </div>
     )
   }
@@ -367,6 +368,7 @@ export default function ChildWatchPage() {
                 startAt={startAt}
                 ccEnabled={ccEnabled}
                 onWatched={handleWatched}
+                onUnavailable={handleUnavailable}
                 onProgress={handleProgress}
                 onNext={nextVideo ? () => router.push(`/${locale}/child/watch/${nextVideo.id}${playlistId ? `?playlist=${playlistId}` : ''}`) : undefined}
                 onBack={() => router.push(playlistId ? `/${locale}/child/playlists/${playlistId}` : `/${locale}/child/playlists`)}
@@ -608,49 +610,6 @@ export default function ChildWatchPage() {
             </section>
           )}
 
-          {/* Similar Videos if not in playlist */}
-          {!playlistId && similarVideos.length > 0 && (
-            <section
-              aria-label="Tu pourrais aimer"
-              className="rounded-3xl bg-white/95 p-5 shadow-sm backdrop-blur-md border border-white/80 space-y-3"
-            >
-              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-                <span className="text-xl">✨</span>
-                <h2 className="text-base font-extrabold text-gray-900">
-                  Tu pourrais aimer aussi
-                </h2>
-              </div>
-              <div className="space-y-2.5 max-h-[650px] overflow-y-auto pr-1">
-                {similarVideos.map(sv => (
-                  <button
-                    key={sv.id}
-                    onClick={() => router.push(`/${locale}/child/watch/${sv.id}`)}
-                    className="w-full group flex items-center gap-3 p-2.5 rounded-2xl bg-white border border-gray-100 text-left transition hover:border-sky-300 hover:shadow-xs"
-                  >
-                    <div className="relative w-28 sm:w-32 aspect-video rounded-xl bg-gray-100 overflow-hidden shrink-0">
-                      {sv.thumbnailUrl ? (
-                        <RemoteImage
-                          src={sv.thumbnailUrl}
-                          alt={sv.title}
-                          fill
-                          className="h-full w-full object-cover transition group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-2xl">
-                          🎬
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-xs font-bold text-gray-800 group-hover:text-[#1c90d8] leading-snug">
-                        {sv.title}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       </div>
     </div>

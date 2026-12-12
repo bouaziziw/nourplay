@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, ConflictException } from '@nestjs/common'
+import * as argon2 from 'argon2'
 import { UserService } from './user.service'
 
 vi.mock('argon2', () => ({
@@ -7,6 +8,8 @@ vi.mock('argon2', () => ({
   verify: vi.fn().mockResolvedValue(true),
   argon2id: 2,
 }))
+
+const argon2Verify = vi.mocked(argon2.verify)
 
 const makePrisma = () => ({
   user: {
@@ -37,6 +40,8 @@ const makePrisma = () => ({
     create: vi.fn(),
     delete: vi.fn(),
   },
+  playlist: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), groupBy: vi.fn().mockResolvedValue([]) },
+  $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   video: { findUnique: vi.fn() },
   videoProgress: {
     findUnique: vi.fn(),
@@ -57,7 +62,7 @@ const makePrisma = () => ({
 })
 
 const makeSubscriptionService = () => ({
-  getUserPlanLimits: vi.fn().mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' }),
+  getUserPlanLimits: vi.fn().mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' }),
 })
 
 describe('UserService', () => {
@@ -70,6 +75,41 @@ describe('UserService', () => {
     prisma = makePrisma()
     subscriptionService = makeSubscriptionService()
     service = new UserService(prisma as never, subscriptionService as never)
+  })
+
+  describe('updateTimezone', () => {
+    const owner = { passwordHash: 'pwd-hash', parentPinHash: 'pin-hash' }
+    afterEach(() => { argon2Verify.mockReset(); argon2Verify.mockResolvedValue(true) }) // restore the file-wide default
+
+    it('stores a valid zone when the account password is given', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockImplementation(async (hash: string, secret: string) => hash === 'pwd-hash' && secret === 'secret-pass')
+      prisma.user.update.mockResolvedValue({ id: 'u-1', timezone: 'Europe/Paris' })
+      expect(await service.updateTimezone('u-1', 'Europe/Paris', 'secret-pass')).toEqual({ id: 'u-1', timezone: 'Europe/Paris' })
+      expect(prisma.user.update.mock.calls[0][0].data).toEqual({ timezone: 'Europe/Paris' })
+    })
+
+    it('accepts the parent PIN', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockImplementation(async (hash: string, secret: string) => hash === 'pin-hash' && secret === '123456')
+      prisma.user.update.mockResolvedValue({ id: 'u-1', timezone: 'Europe/Paris' })
+      await service.updateTimezone('u-1', 'Europe/Paris', '123456')
+      expect(prisma.user.update).toHaveBeenCalled()
+    })
+
+    it('rejects a wrong or missing credential (e.g. a child using the parent token) and writes nothing', async () => {
+      prisma.user.findUnique.mockResolvedValue(owner)
+      argon2Verify.mockResolvedValue(false)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', 'nope')).rejects.toThrow(UnauthorizedException)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', '')).rejects.toThrow(UnauthorizedException)
+      await expect(service.updateTimezone('u-1', 'Europe/Paris', undefined as never)).rejects.toThrow(UnauthorizedException)
+      expect(prisma.user.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects an unknown zone before checking anything', async () => {
+      await expect(service.updateTimezone('u-1', 'Mars/Olympus', 'secret-pass')).rejects.toThrow(BadRequestException)
+      expect(prisma.user.update).not.toHaveBeenCalled()
+    })
   })
 
   // ── findById ──────────────────────────────────────────────────
@@ -235,7 +275,7 @@ describe('UserService', () => {
 
     it('crée un profil quand le compte est en dessous de la limite', async () => {
       prisma.childProfile.count.mockResolvedValue(0)
-      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
       const profile = { id: 'p-new', displayName: 'Bob' }
       prisma.childProfile.create.mockResolvedValue(profile)
 
@@ -247,10 +287,20 @@ describe('UserService', () => {
     })
 
     it('lève BadRequestException avec message free quand la limite gratuite est atteinte', async () => {
-      prisma.childProfile.count.mockResolvedValue(1)
-      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
+      prisma.childProfile.count.mockResolvedValue(2)
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
 
       await expect(service.createProfile('u-1', dto)).rejects.toThrow(BadRequestException)
+      await expect(service.createProfile('u-1', dto)).rejects.toMatchObject({ response: { code: 'PROFILE_LIMIT_REACHED' } })
+      expect(prisma.childProfile.create).not.toHaveBeenCalled()
+    })
+
+    it('autorise le 2e profil d\'un compte gratuit', async () => {
+      prisma.childProfile.count.mockResolvedValue(1)
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
+      prisma.childProfile.create.mockResolvedValue({ id: 'p-2' })
+
+      await expect(service.createProfile('u-1', dto)).resolves.toEqual({ id: 'p-2' })
     })
 
     it('lève BadRequestException avec message générique pour les plans premium', async () => {
@@ -291,7 +341,7 @@ describe('UserService', () => {
       const profile = { id: 'p-1', displayName: 'Alice' }
       prisma.childProfile.findFirst.mockResolvedValue(profile)
 
-      expect(await service.getProfile('u-1', 'p-1')).toBe(profile)
+      expect(await service.getProfile('u-1', 'p-1')).toEqual({ ...profile, serverTime: expect.any(Number) })
     })
 
     it('throws NotFoundException when profile not found', async () => {
@@ -329,6 +379,32 @@ describe('UserService', () => {
       await service.deleteProfile('u-1', 'p-1')
 
       expect(prisma.childProfile.update.mock.calls[0][0].data.deletedAt).toBeInstanceOf(Date)
+    })
+
+    it('supprime aussi les playlists du profil', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'p-1' })
+      prisma.childProfile.update.mockResolvedValue({})
+
+      await service.deleteProfile('u-1', 'p-1')
+
+      const call = prisma.playlist.updateMany.mock.calls[0][0]
+      expect(call.where).toEqual({ profileId: 'p-1', deletedAt: null })
+      expect(call.data.deletedAt).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('getMyLimits', () => {
+    it('expose le quota de playlists par profil', async () => {
+      prisma.childProfile.count.mockResolvedValue(2)
+      prisma.playlist.groupBy.mockResolvedValue([
+        { profileId: 'p-1', _count: { _all: 5 } },
+        { profileId: 'p-2', _count: { _all: 1 } },
+      ])
+
+      const res = await service.getMyLimits('u-1')
+
+      expect(res.profiles).toEqual({ current: 2, max: 2 })
+      expect(res.playlists).toEqual({ current: 6, max: 5, perProfile: true, byProfile: { 'p-1': 5, 'p-2': 1 } })
     })
   })
 

@@ -1,0 +1,32 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
+
+test('new playlist page sends a profileId, redirects without profile, disables at the quota', () => {
+  const s = read('app/[locale]/dashboard/playlists/new/page.tsx')
+  assert.match(s, /api\.playlists\.create\(token, \{\s*profileId,/)
+  assert.match(s, /router\.replace\(`\/\$\{locale\}\/dashboard\/profiles\/new\?from=playlist`\)/)
+  assert.match(s, /disabled=\{saving \|\| limitsLoading \|\| limitReached \|\| !profileId\}/)
+  assert.match(s, /Limite atteinte : \{playlistMax\} playlists maximum par profil/)
+})
+
+test('new profile page disables creation at the free limit and returns to playlist creation', () => {
+  const s = read('app/[locale]/dashboard/profiles/new/page.tsx')
+  assert.match(s, /disabled=\{saving \|\| profileLimitReached\}/)
+  assert.match(s, /fromPlaylist \? `\/\$\{locale\}\/dashboard\/playlists\/new`/)
+  assert.match(s, /Limite atteinte : \{limits\?\.profiles\.max\} profils maximum/)
+})
+
+test('verify-email page distinguishes expired, invalid and already-active links', () => {
+  const s = read('app/[locale]/auth/verify-email/page.tsx')
+  assert.match(s, /ACCOUNT_ALREADY_ACTIVE/)
+  assert.match(s, /TOKEN_EXPIRED/)
+})
+
+test('limit helpers treat max=null as unlimited and are per profile', () => {
+  const s = read('hooks/useAccountLimits.ts')
+  assert.match(s, /limits\.playlists\.max == null/)
+  assert.match(s, /byProfile\?\.\[profileId\]/)
+})

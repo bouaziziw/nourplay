@@ -151,6 +151,8 @@ model User {
 
   // Méta
   locale              String    @default("fr")
+  /// IANA zone of the household (e.g. "Europe/Paris"). Null = legacy behaviour (server clock) for schedules/bedtime.
+  timezone            String?
   weeklyDigestEnabled Boolean   @default(true) @map("weekly_digest_enabled")
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -223,6 +225,7 @@ model ChildProfile {
   categoryLimits   ProfileCategoryLimit[]
   approvalRequests ParentalApprovalRequest[]
   classrooms       ClassroomMember[]
+  playlists        Playlist[]
 
   @@index([userId])
   @@map("child_profiles")
@@ -239,6 +242,8 @@ model RefreshToken {
   fingerprint String // hash user-agent + IP subnet
   expiresAt   DateTime
   revokedAt   DateTime?
+  // Set only when revoked by rotation (not logout): allows a short reuse window for lost responses.
+  rotatedAt   DateTime?
   createdAt   DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -289,6 +294,11 @@ model VideoSource {
 //  Vidéos
 // ─────────────────────────────────────────────────────────────
 
+enum VideoEmbedStatus {
+  OK
+  UNAVAILABLE
+}
+
 model Video {
   id                  String                @id @default(uuid()) @db.Uuid
   sourceId            String                @db.Uuid
@@ -310,6 +320,10 @@ model Video {
   updatedAt           DateTime              @updatedAt
   submittedById       String?               @db.Uuid
   submitterApprovedAt DateTime?
+  // Embed playability (owner disabled embedding, removed...). Hidden from child views when UNAVAILABLE.
+  embedStatus         VideoEmbedStatus      @default(OK)
+  embedErrorKind      String?
+  embedCheckedAt      DateTime?
 
   // Relations
   source           VideoSource               @relation(fields: [sourceId], references: [id])
@@ -398,6 +412,8 @@ model ParentalApprovalRequest {
 model Playlist {
   id                 String             @id @default(uuid()) @db.Uuid
   ownerId            String             @db.Uuid
+  /// Profil auquel la playlist est rattachée (obligatoire : jamais de playlist sans profil).
+  profileId          String             @db.Uuid
   name               String
   description        String?
   visibility         PlaylistVisibility @default(PRIVATE)
@@ -411,6 +427,7 @@ model Playlist {
 
   // Relations
   owner          User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  profile        ChildProfile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
   playlistVideos PlaylistVideo[]
   categories     Category[]
   accesses       PlaylistAccess[]
@@ -418,6 +435,7 @@ model Playlist {
   importJobs     PlaylistImportJob[]
 
   @@index([ownerId])
+  @@index([profileId, deletedAt])
   @@index([visibility])
   @@map("playlists")
 }

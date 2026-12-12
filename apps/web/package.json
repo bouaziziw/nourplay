@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint --no-cache",
-    "test": "node --test test/routing.test.mjs",
+    "test": "node --test --experimental-strip-types test/routing.test.mjs test/embedError.test.mjs test/refreshStatus.test.mjs test/childLock.test.mjs test/childRealtime.test.mjs test/contrast.test.mjs test/a11yCss.test.mjs test/uiStates.test.mjs test/viewingDenial.test.mjs test/profilePlaylist.test.mjs",
     "typecheck": "tsc --noEmit --incremental false",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",

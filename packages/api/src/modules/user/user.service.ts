@@ -20,6 +20,8 @@ import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
 import { NotificationService } from '../notification/notification.service'
 import { TvCastGateway } from '../tv-cast/tv-cast.gateway'
+import { getViewingDenial, isValidTimeZone, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { viewingDenied } from '../../common/viewing-denied.exception'
 import { CreateProfileDto } from './dto/create-profile.dto'
 import { UpdateProfileDto } from './dto/update-profile.dto'
 import { RecordWatchDto } from './dto/record-watch.dto'
@@ -46,6 +48,7 @@ const PIN_SELECT = {
   bedtimeEnd: true,
   breakIntervalMin: true,
   breakDurationMin: true,
+  updatedAt: true,
 }
 
 @Injectable()
@@ -205,6 +208,31 @@ export class UserService implements OnModuleInit {
     })
   }
 
+  /**
+   * Changing the household zone shifts every schedule/bedtime/daily-limit boundary, so it needs
+   * proof that the caller is the parent: account password or parent PIN. A child PIN is NOT accepted
+   * (the child app runs with the parent's access token).
+   */
+  async updateTimezone(userId: string, timezone: string, credential: string) {
+    if (!isValidTimeZone(timezone)) throw new BadRequestException('Fuseau horaire invalide')
+    const owner = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, parentPinHash: true },
+    })
+    const ok =
+      typeof credential === 'string' &&
+      credential.length > 0 &&
+      credential.length <= 128 &&
+      ((owner?.passwordHash ? await argon2.verify(owner.passwordHash, credential).catch(() => false) : false) ||
+        (owner?.parentPinHash ? await argon2.verify(owner.parentPinHash, credential).catch(() => false) : false))
+    if (!ok) throw new UnauthorizedException('Mot de passe ou code PIN parent incorrect')
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { timezone },
+      select: { id: true, timezone: true },
+    })
+  }
+
   // ── Profils enfants ──────────────────────────────────────────
 
   async getProfiles(userId: string) {
@@ -228,16 +256,27 @@ export class UserService implements OnModuleInit {
   }
 
   async getMyLimits(userId: string) {
-    const [{ maxProfiles, maxPlaylists, planSlug }, currentProfiles, currentPlaylists] =
+    const [{ maxProfiles, maxPlaylists, planSlug }, currentProfiles, perProfile] =
       await Promise.all([
         this.subscriptionService.getUserPlanLimits(userId),
         this.prisma.childProfile.count({ where: { userId, deletedAt: null } }),
-        this.prisma.playlist.count({ where: { ownerId: userId, deletedAt: null } }),
+        this.prisma.playlist.groupBy({
+          by: ['profileId'],
+          where: { ownerId: userId, deletedAt: null },
+          _count: { _all: true },
+        }),
       ])
+    const byProfile: Record<string, number> = {}
+    let currentPlaylists = 0
+    for (const row of perProfile) {
+      byProfile[row.profileId] = row._count._all
+      currentPlaylists += row._count._all
+    }
     return {
       planSlug,
       profiles: { current: currentProfiles, max: maxProfiles },
-      playlists: { current: currentPlaylists, max: maxPlaylists },
+      // `max` applies PER PROFILE; `current` is the account total, `byProfile` the per-profile counts.
+      playlists: { current: currentPlaylists, max: maxPlaylists, perProfile: true, byProfile },
     }
   }
 
@@ -268,11 +307,13 @@ export class UserService implements OnModuleInit {
 
       const { maxProfiles, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
       if (count >= maxProfiles) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 1 profil enfant. Passez à Premium pour créer des profils illimités.'
-            : `Maximum de profils enfants atteint (${maxProfiles})`,
-        )
+        throw new BadRequestException({
+          message:
+            planSlug === 'free'
+              ? 'Limite atteinte : 2 profils maximum avec le forfait gratuit. Passez à Premium.'
+              : `Maximum de profils enfants atteint (${maxProfiles})`,
+          code: 'PROFILE_LIMIT_REACHED',
+        })
       }
     }
 
@@ -304,7 +345,8 @@ export class UserService implements OnModuleInit {
         select: PIN_SELECT,
       })
       if (!profile) throw new NotFoundException('Profil introuvable')
-      return profile
+      // serverTime lets clients measure realtime latency without trusting their own clock.
+      return { ...profile, serverTime: Date.now() }
     } catch (err: any) {
       if (err instanceof NotFoundException) throw err
       if (err?.message?.includes('is_viewing_blocked') || err?.code === 'P2021' || err?.code === 'P2022') {
@@ -350,10 +392,18 @@ export class UserService implements OnModuleInit {
 
   async deleteProfile(userId: string, profileId: string) {
     await this.assertProfileOwner(userId, profileId)
-    await this.prisma.childProfile.update({
-      where: { id: profileId },
-      data: { deletedAt: new Date() },
-    })
+    const now = new Date()
+    // A profile's playlists go with it (soft delete, same as the profile itself).
+    await this.prisma.$transaction([
+      this.prisma.playlist.updateMany({
+        where: { profileId, deletedAt: null },
+        data: { deletedAt: now },
+      }),
+      this.prisma.childProfile.update({
+        where: { id: profileId },
+        data: { deletedAt: now },
+      }),
+    ])
   }
 
   async setViewingBlocked(userId: string, profileId: string, blocked: boolean) {
@@ -474,7 +524,8 @@ export class UserService implements OnModuleInit {
     })
     if (!profile) throw new NotFoundException('Profil introuvable')
 
-    const valid = await argon2.verify(profile.pinHash, pin)
+    // A malformed hash (e.g. the locked placeholder given to backfilled profiles) must read as "wrong PIN", not a 500.
+    const valid = await argon2.verify(profile.pinHash, pin).catch(() => false)
     if (!valid) {
       if (this.redis) {
         try {
@@ -562,6 +613,7 @@ export class UserService implements OnModuleInit {
           isViewingBlocked: true,
           bedtimeStart: true,
           bedtimeEnd: true,
+          user: { select: { timezone: true } },
         },
       }),
       this.prisma.video.findUnique({
@@ -572,15 +624,13 @@ export class UserService implements OnModuleInit {
 
     if (!profile) throw new NotFoundException('Profil introuvable')
     if (!video) throw new NotFoundException('Vidéo introuvable')
-    if (profile.isViewingBlocked) {
-      throw new ForbiddenException('Le visionnage a été mis en pause par un parent.')
-    }
-    if (!this.isWithinSchedule(profile.viewingSchedule as Record<string, string[]> | null)) {
-      throw new ForbiddenException('Visionnage non autorisé en dehors des plages horaires configurées')
-    }
-    if (!this.isOutsideBedtime(profile.bedtimeStart, profile.bedtimeEnd)) {
-      throw new ForbiddenException('Mode coucher actif : le visionnage est suspendu pendant l’heure du coucher')
-    }
+    const denial = getViewingDenial({
+      isViewingBlocked: profile.isViewingBlocked,
+      viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+      bedtimeStart: profile.bedtimeStart,
+      bedtimeEnd: profile.bedtimeEnd,
+    }, new Date(), profile.user?.timezone)
+    if (denial) throw viewingDenied(denial)
 
     const entry = await this.prisma.watchHistory.create({
       data: {
@@ -1258,8 +1308,8 @@ export class UserService implements OnModuleInit {
 
   async getDailyWatchTime(userId: string, profileId: string): Promise<{ watchedSec: number; isViewingBlocked: boolean }> {
     const profile = await this.assertProfileOwner(userId, profileId)
-    const now = new Date()
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } })
+    const startOfDay = startOfLocalDay(new Date(), owner?.timezone)
     const agg = await this.prisma.watchHistory.aggregate({
       where: { profileId, watchedAt: { gte: startOfDay } },
       _sum: { durationWatchedSec: true },
@@ -1503,32 +1553,6 @@ export class UserService implements OnModuleInit {
       select: { id: true, status: true, requestedAt: true, resolvedAt: true },
     })
     return { status: req?.status ?? null, requestId: req?.id ?? null, requestedAt: req?.requestedAt ?? null }
-  }
-
-  private isOutsideBedtime(bedtimeStart?: string | null, bedtimeEnd?: string | null): boolean {
-    if (!bedtimeStart || !bedtimeEnd) return true
-    const now = new Date()
-    const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    if (bedtimeStart <= bedtimeEnd) {
-      // Same-day window (e.g. 13:00 -> 15:00)
-      return current < bedtimeStart || current > bedtimeEnd
-    }
-    // Overnight window (e.g. 20:30 -> 07:00)
-    return current < bedtimeStart && current > bedtimeEnd
-  }
-
-  private isWithinSchedule(schedule: Record<string, string[]> | null): boolean {
-    if (!schedule) return true
-    const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
-    const day = DAY_KEYS[new Date().getDay()]
-    const slots = schedule[day]
-    if (!slots?.length) return false
-    const now = new Date()
-    const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    return slots.some((slot: string) => {
-      const [start, end] = slot.split('-')
-      return current >= start && current <= end
-    })
   }
 
   private csvEscape(value: string | null | undefined): string {

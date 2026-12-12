@@ -18,6 +18,8 @@ import { PrismaService } from '../../common/prisma/prisma.service'
 import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { allowedAgeRatings } from '../../common/age-utils'
+import { getViewingDenial, startOfLocalDay, VIEWING_DENIAL_MESSAGES } from '../../common/viewing-policy'
+import { viewingDenied } from '../../common/viewing-denied.exception'
 import { CreatePlaylistDto } from './dto/create-playlist.dto'
 import { UpdatePlaylistDto } from './dto/update-playlist.dto'
 import { AddVideoDto } from './dto/add-video.dto'
@@ -31,6 +33,7 @@ import type { PlaylistImportService } from './playlist-import.service'
 
 const PLAYLIST_SELECT = {
   id: true,
+  profileId: true,
   name: true,
   description: true,
   visibility: true,
@@ -139,7 +142,7 @@ export class PlaylistService {
       where: {
         deletedAt: null,
         OR: [
-          { ownerId: userId },
+          { ownerId: userId, profileId },
           { accesses: { some: { grantedTo: userId } } },
         ],
         playlistVideos: { some: { video: videoWhere } },
@@ -168,6 +171,43 @@ export class PlaylistService {
     })
   }
 
+  /** A playlist must always hang off a live profile owned by the caller. */
+  private async assertProfileOwnedBy(userId: string, profileId: string | undefined): Promise<void> {
+    if (!profileId) {
+      throw new BadRequestException({
+        message: 'Créez d’abord un profil : une playlist doit être rattachée à un profil.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+    const profile = await this.prisma.childProfile.findFirst({
+      where: { id: profileId, userId, deletedAt: null },
+      select: { id: true },
+    })
+    if (!profile) {
+      throw new BadRequestException({
+        message: 'Profil introuvable : créez un profil avant d’ajouter une playlist.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+  }
+
+  /** Per-profile quota (free plan: 5 playlists per profile). */
+  private async assertPlaylistQuota(userId: string, profileId: string): Promise<void> {
+    const count = await this.prisma.playlist.count({
+      where: { profileId, deletedAt: null },
+    })
+    const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
+    if (count >= maxPlaylists) {
+      throw new BadRequestException({
+        message:
+          planSlug === 'free'
+            ? 'Limite atteinte : 5 playlists maximum par profil avec le forfait gratuit. Passez à Premium.'
+            : `Maximum de playlists atteint pour ce profil (${maxPlaylists})`,
+        code: 'PLAYLIST_LIMIT_REACHED',
+      })
+    }
+  }
+
   async create(userId: string, dto: CreatePlaylistDto, userRole?: string) {
     let role = userRole
     if (role !== 'MODERATOR' && role !== 'ADMIN') {
@@ -188,18 +228,10 @@ export class PlaylistService {
 
     const isUnlimited = role === 'MODERATOR' || role === 'ADMIN'
 
+    await this.assertProfileOwnedBy(userId, dto.profileId)
+
     if (!isUnlimited) {
-      const count = await this.prisma.playlist.count({
-        where: { ownerId: userId, deletedAt: null },
-      })
-      const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
-      if (count >= maxPlaylists) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 5 playlists. Passez à Premium pour créer des playlists illimitées.'
-            : `Maximum de playlists atteint (${maxPlaylists})`,
-        )
-      }
+      await this.assertPlaylistQuota(userId, dto.profileId)
     }
 
     if (dto.importExternalPlaylist) {
@@ -211,6 +243,7 @@ export class PlaylistService {
         const playlist = await this.prisma.playlist.create({
           data: {
             ownerId: userId,
+            profileId: dto.profileId,
             name: dto.name,
             description: dto.description,
             visibility: dto.visibility,
@@ -233,6 +266,7 @@ export class PlaylistService {
     return this.prisma.playlist.create({
       data: {
         ownerId: userId,
+        profileId: dto.profileId,
         name: dto.name,
         description: dto.description,
         visibility: dto.visibility,
@@ -293,6 +327,7 @@ export class PlaylistService {
       const playlist = await tx.playlist.create({
         data: {
           ownerId: userId,
+          profileId: dto.profileId,
           name: dto.name,
           description: dto.description,
           visibility: dto.visibility,
@@ -923,6 +958,47 @@ export class PlaylistService {
     }))
   }
 
+  /**
+   * Server authority over playback for a child profile: block, schedule, bedtime and daily limit.
+   * Playlist reads carry the embed URLs, so they must refuse when viewing is not allowed (a client
+   * that ignores realtime events or the limit screen gets nothing to play).
+   */
+  private async assertChildMayWatch(userId: string, profileId: string): Promise<void> {
+    const profile = await this.prisma.childProfile.findFirst({
+      where: { id: profileId, userId, deletedAt: null },
+      select: {
+        isViewingBlocked: true,
+        viewingSchedule: true,
+        bedtimeStart: true,
+        bedtimeEnd: true,
+        dailyLimitMin: true,
+        user: { select: { timezone: true } },
+      },
+    })
+    if (!profile) return
+    let watchedTodaySec = 0
+    if (profile.dailyLimitMin && profile.dailyLimitMin > 0) {
+      const agg = await this.prisma.watchHistory.aggregate({
+        where: { profileId, watchedAt: { gte: startOfLocalDay(new Date(), profile.user?.timezone) } },
+        _sum: { durationWatchedSec: true },
+      })
+      watchedTodaySec = agg._sum.durationWatchedSec ?? 0
+    }
+    const denial = getViewingDenial(
+      {
+        isViewingBlocked: profile.isViewingBlocked,
+        viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+        bedtimeStart: profile.bedtimeStart,
+        bedtimeEnd: profile.bedtimeEnd,
+        dailyLimitMin: profile.dailyLimitMin,
+        watchedTodaySec,
+      },
+      new Date(),
+      profile.user?.timezone,
+    )
+    if (denial) throw viewingDenied(denial)
+  }
+
   private async buildVideoVisibilityWhere(
     userId: string,
     profileId?: string,
@@ -988,6 +1064,8 @@ export class PlaylistService {
       OR: visibleVideoStatuses.map(status => ({
         ...status,
         ...(ageFilter ? { ageRating: { in: ageFilter } } : {}),
+        // Child views never list videos whose embed is known to be unplayable (parents still see them).
+        ...(profileId ? { embedStatus: 'OK' as const } : {}),
         ...(blockConditions.length > 0 ? { AND: blockConditions } : {}),
       })),
     }
@@ -999,6 +1077,7 @@ export class PlaylistService {
     profileId?: string,
     options?: { page?: number; limit?: number; q?: string },
   ) {
+    if (profileId) await this.assertChildMayWatch(userId, profileId)
     const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId, options?.q)
     const take = options?.limit ? Math.min(Math.max(options.limit, 1), 100) : undefined
     const page = options?.page ? Math.max(options.page, 1) : 1
@@ -1031,6 +1110,7 @@ export class PlaylistService {
                 language: true,
                 ageRating: true,
                 validationStatus: true,
+                embedStatus: true,
                 submitterApprovedAt: true,
               },
             },
@@ -1042,11 +1122,40 @@ export class PlaylistService {
     return playlist
   }
 
+  /**
+   * One round trip for the child TV/home screen: the child's visible playlists plus the first
+   * `perPlaylist` visible videos of each. Replaces one HTTP request per playlist from the client.
+   * Visibility, access and unavailable-embed rules are exactly those of findAll/findVideosPaginated.
+   */
+  async findChildHome(userId: string, profileId: string, perPlaylist = 16) {
+    const limit = Math.min(Math.max(Math.trunc(perPlaylist) || 16, 1), 50)
+    await this.assertChildMayWatch(userId, profileId)
+    const playlists = await this.findAll(userId, profileId)
+    const withVideos = playlists.filter((p) => (p._count?.playlistVideos ?? 0) > 0)
+
+    const pages: Array<{ playlistId: string; playlistName: string; items: Awaited<ReturnType<PlaylistService['findVideosPaginated']>>['items'] }> = []
+    const CONCURRENCY = 5
+    for (let i = 0; i < withVideos.length; i += CONCURRENCY) {
+      const batch = withVideos.slice(i, i + CONCURRENCY)
+      const settled = await Promise.allSettled(
+        batch.map((p) => this.findVideosPaginated(userId, p.id, { page: 1, limit, profileId })),
+      )
+      settled.forEach((res, idx) => {
+        // A playlist that fails to load is skipped, like the per-request client behaviour it replaces.
+        if (res.status === 'fulfilled') {
+          pages.push({ playlistId: batch[idx].id, playlistName: batch[idx].name, items: res.value.items })
+        }
+      })
+    }
+    return { playlists, pages }
+  }
+
   async findVideosPaginated(
     userId: string,
     playlistId: string,
     options: { page?: number; limit?: number; q?: string; profileId?: string },
   ) {
+    if (options.profileId) await this.assertChildMayWatch(userId, options.profileId)
     const playlist = await this.prisma.playlist.findFirst({
       where: {
         id: playlistId,
@@ -1083,6 +1192,7 @@ export class PlaylistService {
               language: true,
               ageRating: true,
               validationStatus: true,
+              embedStatus: true,
               submitterApprovedAt: true,
             },
           },
@@ -1321,23 +1431,14 @@ export class PlaylistService {
     const isUnlimited = role === 'MODERATOR' || role === 'ADMIN'
 
     if (!isUnlimited) {
-      const count = await this.prisma.playlist.count({
-        where: { ownerId: userId, deletedAt: null },
-      })
-      const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
-      if (count >= maxPlaylists) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 5 playlists. Passez à Premium pour créer des playlists illimitées.'
-            : `Maximum de playlists atteint (${maxPlaylists})`,
-        )
-      }
+      await this.assertPlaylistQuota(userId, original.profileId)
     }
 
     return this.prisma.$transaction(async (tx) => {
       const copy = await tx.playlist.create({
         data: {
           ownerId: userId,
+          profileId: original.profileId,
           name: `Copie de ${original.name}`,
           description: original.description,
           visibility: original.visibility,

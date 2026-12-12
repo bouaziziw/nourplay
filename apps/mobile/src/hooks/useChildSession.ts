@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
 const SESSION_KEY = 'nourplay_child_session'
@@ -10,8 +10,12 @@ export interface ChildSession {
   dailyLimitMin: number | null
   sessionLimitMin: number | null
   viewingSchedule: Record<string, string[]> | null
+  /** Mirrors the server flag; set by realtime sync so every child screen can react. */
+  isViewingBlocked?: boolean
   activatedAt: number
 }
+
+export type RemoteChildState = Partial<Pick<ChildSession, 'isViewingBlocked' | 'dailyLimitMin' | 'sessionLimitMin' | 'viewingSchedule'>>
 
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
@@ -37,6 +41,8 @@ interface ChildSessionContextValue {
   hydrated: boolean
   set: (s: Omit<ChildSession, 'activatedAt'>) => Promise<void>
   clear: () => Promise<void>
+  /** Applies server-owned profile state to the stored session; no-op when unchanged. */
+  applyRemoteState: (patch: RemoteChildState) => void
   isSessionExpired: () => boolean
 }
 
@@ -51,6 +57,8 @@ export function useChildSession(): ChildSessionContextValue {
 export function useChildSessionState(): ChildSessionContextValue {
   const [session, setSession] = useState<ChildSession | null>(null)
   const [hydrated, setHydrated] = useState(false)
+  const sessionRef = useRef<ChildSession | null>(null)
+  sessionRef.current = session
 
   useEffect(() => {
     AsyncStorage.getItem(SESSION_KEY)
@@ -77,11 +85,24 @@ export function useChildSessionState(): ChildSessionContextValue {
     await AsyncStorage.removeItem(SESSION_KEY)
   }, [])
 
+  const applyRemoteState = useCallback((patch: RemoteChildState) => {
+    const current = sessionRef.current
+    if (!current) return
+    const changed = (Object.keys(patch) as Array<keyof RemoteChildState>).some(
+      (key) => JSON.stringify(current[key] ?? null) !== JSON.stringify(patch[key] ?? null),
+    )
+    if (!changed) return
+    const next = { ...current, ...patch }
+    sessionRef.current = next
+    setSession(next)
+    void AsyncStorage.setItem(SESSION_KEY, JSON.stringify(next)).catch(() => {})
+  }, [])
+
   const isSessionExpired = useCallback((): boolean => {
     if (!session) return false
     if (!session.sessionLimitMin) return false
     return sessionElapsedMin(session.activatedAt) >= session.sessionLimitMin
   }, [session])
 
-  return { session, hydrated, set, clear, isSessionExpired }
+  return { session, hydrated, set, clear, applyRemoteState, isSessionExpired }
 }

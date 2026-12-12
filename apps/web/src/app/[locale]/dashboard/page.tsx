@@ -16,7 +16,7 @@ export default function DashboardPage() {
   const t = useTranslations('dashboard')
   const locale = useLocale()
   const router = useRouter()
-  const { user, token, loading } = useAuth()
+  const { user, token, loading, lockParentMode } = useAuth()
   const { set: setChildSession } = useChildSession()
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [playlists, setPlaylists] = useState<Playlist[]>([])
@@ -56,6 +56,8 @@ export default function DashboardPage() {
   const handlePinSuccess = (pin: string) => {
     if (!token || !selectedProfile) return Promise.reject()
     return api.users.verifyPin(token, selectedProfile.id, pin).then(() => {
+      // Child session started from the parent area: re-lock it so the child cannot reach /dashboard.
+      lockParentMode()
       setChildSession({
         profileId: selectedProfile.id,
         displayName: selectedProfile.displayName,
@@ -81,7 +83,7 @@ export default function DashboardPage() {
     return (
       <div className="text-center py-16">
         <p className="text-gray-500 mb-4">Vous devez être connecté.</p>
-        <Link href={`/${locale}/auth/login`} className="text-[#1c90d8] font-medium hover:underline">Se connecter</Link>
+        <Link href={`/${locale}/auth/login`} className="text-primary-600 font-medium hover:underline">Se connecter</Link>
       </div>
     )
   }
@@ -103,7 +105,7 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-800">{t('profiles')}</h2>
           <Link href={`/${locale}/dashboard/profiles/new`}
-            className="text-sm text-[#1c90d8] font-medium hover:underline flex items-center gap-1">
+            className="text-sm text-primary-600 font-medium hover:underline flex items-center gap-1">
             + {t('createProfile')}
           </Link>
         </div>
@@ -112,7 +114,7 @@ export default function DashboardPage() {
           <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center">
             <p className="text-gray-400 text-sm mb-3">{t('noProfiles')}</p>
             <Link href={`/${locale}/dashboard/profiles/new`}
-              className="inline-flex items-center justify-center h-9 px-4 bg-[#1c90d8] text-white text-sm rounded-xl font-medium hover:bg-[#1572ab] transition-colors shadow-sm">
+              className="inline-flex items-center justify-center h-9 px-4 bg-primary-600 text-white text-sm rounded-xl font-medium hover:bg-[#1572ab] transition-colors shadow-sm">
               {t('createProfile')}
             </Link>
           </div>
@@ -134,7 +136,7 @@ export default function DashboardPage() {
                       ⏸️ Visionnage bloqué
                     </span>
                   ) : (
-                    <span className="text-xs text-[#1c90d8] font-semibold mt-1 block">▶ Mode enfant</span>
+                    <span className="text-xs text-primary-600 font-semibold mt-1 block">▶ Mode enfant</span>
                   )}
                 </button>
                 <Link
@@ -158,13 +160,13 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-800">Co-visionnage</h2>
           <Link href={`/${locale}/dashboard/watch-party/new`}
-            className="text-sm text-[#1c90d8] font-medium hover:underline">
+            className="text-sm text-primary-600 font-medium hover:underline">
             + Nouvelle salle
           </Link>
         </div>
         <div className="bg-gradient-to-br from-sky-50 to-blue-50 border border-sky-100 rounded-xl p-5 flex items-center gap-4">
           <div className="w-10 h-10 bg-sky-100 rounded-lg flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-5 h-5 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.26a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
             </svg>
           </div>
@@ -174,7 +176,7 @@ export default function DashboardPage() {
           </div>
           <Link
             href={`/${locale}/dashboard/watch-party/new`}
-            className="shrink-0 text-sm font-medium text-white bg-[#1c90d8] hover:bg-[#1572ab] transition-colors px-4 py-2 rounded-xl shadow-sm"
+            className="shrink-0 text-sm font-medium text-white bg-primary-600 hover:bg-[#1572ab] transition-colors px-4 py-2 rounded-xl shadow-sm"
           >
             Démarrer
           </Link>
@@ -186,7 +188,7 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-800">{t('playlists')}</h2>
           <Link href={`/${locale}/dashboard/playlists/new`}
-            className="text-sm text-[#1c90d8] font-medium hover:underline">
+            className="text-sm text-primary-600 font-medium hover:underline">
             + {t('createPlaylist')}
           </Link>
         </div>
@@ -195,7 +197,7 @@ export default function DashboardPage() {
           <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center">
             <p className="text-gray-400 text-sm mb-3">{t('noPlaylists')}</p>
             <Link href={`/${locale}/dashboard/playlists/new`}
-              className="inline-flex items-center justify-center h-9 px-4 bg-[#1c90d8] text-white text-sm rounded-xl font-medium hover:bg-[#1572ab] transition-colors shadow-sm">
+              className="inline-flex items-center justify-center h-9 px-4 bg-primary-600 text-white text-sm rounded-xl font-medium hover:bg-[#1572ab] transition-colors shadow-sm">
               {t('createPlaylist')}
             </Link>
           </div>
@@ -205,7 +207,7 @@ export default function DashboardPage() {
               <div key={pl.id} className="relative group bg-white rounded-2xl border border-gray-200 hover:border-sky-300 hover:shadow-md transition-all active:scale-[0.99]">
                 <Link href={`/${locale}/dashboard/playlists/${pl.id}`} className="block p-5">
                   <div className="w-10 h-10 bg-sky-100 rounded-xl flex items-center justify-center mb-3">
-                    <svg className="w-5 h-5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="w-5 h-5 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h8" />
                     </svg>
                   </div>
@@ -215,7 +217,7 @@ export default function DashboardPage() {
                 <button
                   onClick={() => handleDuplicate(pl.id)}
                   disabled={duplicating === pl.id}
-                  className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-lg bg-gray-100 text-gray-400 hover:bg-sky-100 hover:text-[#1c90d8] transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-50"
+                  className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-lg bg-gray-100 text-gray-400 hover:bg-sky-100 hover:text-primary-600 transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-50"
                   title="Dupliquer la playlist"
                 >
                   {duplicating === pl.id ? (
@@ -235,7 +237,7 @@ export default function DashboardPage() {
       {/* ── Section Contact / Support ── */}
       <section className="rounded-3xl border border-sky-100 bg-gradient-to-r from-sky-50/70 via-indigo-50/50 to-white p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 shadow-xs">
         <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-white border border-sky-200 text-[#1c90d8] flex items-center justify-center text-2xl shrink-0 shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-white border border-sky-200 text-primary-600 flex items-center justify-center text-2xl shrink-0 shadow-xs">
             💬
           </div>
           <div>
@@ -250,7 +252,7 @@ export default function DashboardPage() {
 
         <Link
           href={`/${locale}/dashboard/support`}
-          className="shrink-0 px-5 py-2.5 rounded-xl bg-[#1c90d8] hover:bg-[#1572ab] text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-95 flex items-center gap-2"
+          className="shrink-0 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-[#1572ab] text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-95 flex items-center gap-2"
         >
           <span>✉️</span>
           <span>Contacter le support</span>

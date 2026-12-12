@@ -76,24 +76,132 @@ describe('PlaylistService', () => {
       expect(await service.findAll('user-1', 'profile-1')).toBe(filtered)
       const call = prisma.playlist.findMany.mock.calls[0][0]
       expect(call.where.playlistVideos.some.video.OR).toEqual([
-        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' },
       ])
       expect(call.select.playlistVideos.where.video.OR).toEqual([
-        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } },
+        { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' },
       ])
+    })
+  })
+
+  // ── server authority over playback (embed URLs live in these reads) ────────
+
+  describe('child playback authority', () => {
+    const allowed = { isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: null, user: { timezone: null } }
+
+    it('findOne refuses a blocked profile and returns nothing to play', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, isViewingBlocked: true })
+      await expect(service.findOne('user-1', 'pl-1', 'profile-1')).rejects.toThrow(/pause/)
+      expect(prisma.playlist.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('findVideosPaginated refuses once the daily limit is reached', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, dailyLimitMin: 20 })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 20 * 60 } }) }
+      await expect(service.findVideosPaginated('user-1', 'pl-1', { profileId: 'profile-1' })).rejects.toThrow(/Limite de temps quotidienne/)
+    })
+
+    it('findChildHome refuses outside the allowed schedule', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ...allowed, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] } })
+      await expect(service.findChildHome('user-1', 'profile-1')).rejects.toThrow(/plages horaires/)
+    })
+
+    it('parent reads without profileId are not affected', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(null)
+      await expect(service.findOne('user-1', 'pl-1')).rejects.toThrow() // not found, but no policy lookup
+      expect(prisma.childProfile.findFirst).not.toHaveBeenCalled()
+    })
+  })
+
+  // ── findChildHome ─────────────────────────────────────────────
+
+  describe('findChildHome', () => {
+    it('returns visible playlists with their first videos in one call, skipping empty and failing playlists', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([
+        { id: 'pl-1', name: 'A', _count: { playlistVideos: 2 } },
+        { id: 'pl-2', name: 'B', _count: { playlistVideos: 0 } },
+        { id: 'pl-3', name: 'C', _count: { playlistVideos: 1 } },
+      ])
+      const paginated = vi.spyOn(service, 'findVideosPaginated')
+        .mockResolvedValueOnce({ items: [{ id: 'pv-1' }] } as never)
+        .mockRejectedValueOnce(new Error('boom'))
+
+      const res = await service.findChildHome('user-1', 'profile-1', 8)
+
+      expect(res.playlists).toHaveLength(3)
+      expect(res.pages).toEqual([{ playlistId: 'pl-1', playlistName: 'A', items: [{ id: 'pv-1' }] }])
+      expect(paginated).toHaveBeenCalledTimes(2) // pl-2 is empty: no request
+      expect(paginated).toHaveBeenCalledWith('user-1', 'pl-1', { page: 1, limit: 8, profileId: 'profile-1' })
+    })
+
+    it('caps perPlaylist so one request cannot pull the whole library', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([{ id: 'pl-1', name: 'A', _count: { playlistVideos: 1 } }])
+      const paginated = vi.spyOn(service, 'findVideosPaginated').mockResolvedValue({ items: [] } as never)
+      await service.findChildHome('user-1', 'profile-1', 9999)
+      expect(paginated.mock.calls[0][2].limit).toBe(50)
     })
   })
 
   // ── create ────────────────────────────────────────────────────
 
   describe('create', () => {
+    beforeEach(() => {
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+    })
+
+    it('refuse de créer une playlist sans profil (PROFILE_REQUIRED)', async () => {
+      await expect(
+        service.create('user-1', { name: 'Orpheline', visibility: 'PRIVATE' } as never),
+      ).rejects.toMatchObject({ response: { code: 'PROFILE_REQUIRED' } })
+      expect(prisma.playlist.create).not.toHaveBeenCalled()
+    })
+
+    it('refuse un profil qui n\'appartient pas au compte ou est supprimé', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue(null)
+      await expect(
+        service.create('user-1', { profileId: 'autre-profil', name: 'X', visibility: 'PRIVATE' } as never),
+      ).rejects.toMatchObject({ response: { code: 'PROFILE_REQUIRED' } })
+      expect(prisma.childProfile.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'autre-profil', userId: 'user-1', deletedAt: null } }),
+      )
+      expect(prisma.playlist.create).not.toHaveBeenCalled()
+    })
+
+    it('rattache la playlist au profil et compte la limite PAR profil', async () => {
+      prisma.playlist.count.mockResolvedValue(4)
+      prisma.playlist.create.mockResolvedValue({ id: 'pl-ok' })
+      await service.create('user-1', { profileId: 'profile-1', name: 'Cinquième', visibility: 'PRIVATE' } as never)
+      expect(prisma.playlist.count).toHaveBeenCalledWith({ where: { profileId: 'profile-1', deletedAt: null } })
+      expect(prisma.playlist.create.mock.calls[0][0].data.profileId).toBe('profile-1')
+    })
+
+    it('refuse la 6e playlist d\'un profil gratuit avec PLAYLIST_LIMIT_REACHED', async () => {
+      prisma.playlist.count.mockResolvedValue(5)
+      await expect(
+        service.create('user-1', { profileId: 'profile-1', name: 'Sixième', visibility: 'PRIVATE' } as never),
+      ).rejects.toMatchObject({ response: { code: 'PLAYLIST_LIMIT_REACHED' } })
+      expect(prisma.playlist.create).not.toHaveBeenCalled()
+    })
+
+    it('n\'applique pas la limite aux comptes premium au-delà de 5', async () => {
+      prisma.playlist.count.mockResolvedValue(50)
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 999, maxPlaylists: 999, planSlug: 'premium-monthly' })
+      prisma.playlist.create.mockResolvedValue({ id: 'pl-prem' })
+      await expect(
+        service.create('user-1', { profileId: 'profile-1', name: 'Premium', visibility: 'PRIVATE' } as never),
+      ).resolves.toEqual({ id: 'pl-prem' })
+    })
     it('creates a playlist with default arrays when under the limit', async () => {
       prisma.playlist.count.mockResolvedValue(2)
       subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
       const created = { id: 'pl-new', name: 'Animals' }
       prisma.playlist.create.mockResolvedValue(created)
 
-      const result = await service.create('user-1', { name: 'Animals', visibility: 'PRIVATE' } as never)
+      const result = await service.create('user-1', { profileId: 'profile-1', name: 'Animals', visibility: 'PRIVATE' } as never)
 
       expect(result).toBe(created)
       const data = prisma.playlist.create.mock.calls[0][0].data
@@ -106,7 +214,7 @@ describe('PlaylistService', () => {
       subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
 
       await expect(
-        service.create('user-1', { name: 'Trop', visibility: 'PRIVATE' } as never),
+        service.create('user-1', { profileId: 'profile-1', name: 'Trop', visibility: 'PRIVATE' } as never),
       ).rejects.toThrow(BadRequestException)
     })
 
@@ -115,7 +223,7 @@ describe('PlaylistService', () => {
       const created = { id: 'pl-mod', name: 'Moderator Playlist' }
       prisma.playlist.create.mockResolvedValue(created)
 
-      const result = await service.create('user-mod', { name: 'Moderator Playlist', visibility: 'PRIVATE' } as never, 'MODERATOR')
+      const result = await service.create('user-mod', { profileId: 'profile-1', name: 'Moderator Playlist', visibility: 'PRIVATE' } as never, 'MODERATOR')
 
       expect(result).toBe(created)
       expect(prisma.playlist.create).toHaveBeenCalled()
@@ -127,7 +235,7 @@ describe('PlaylistService', () => {
       const created = { id: 'pl-mod-2', name: 'Moderator Playlist 2' }
       prisma.playlist.create.mockResolvedValue(created)
 
-      const result = await service.create('user-mod-2', { name: 'Moderator Playlist 2', visibility: 'PRIVATE' } as never)
+      const result = await service.create('user-mod-2', { profileId: 'profile-1', name: 'Moderator Playlist 2', visibility: 'PRIVATE' } as never)
 
       expect(result).toBe(created)
       expect(prisma.playlist.create).toHaveBeenCalled()
@@ -135,6 +243,7 @@ describe('PlaylistService', () => {
 
     it('rejects unsupported provider URLs before making an external request', async () => {
       await expect(service.create('user-1', {
+        profileId: 'profile-1',
         name: 'External',
         importExternalPlaylist: true,
         externalPlaylistUrl: 'https://example.com/playlist?list=PLabcdefghij',
@@ -206,6 +315,7 @@ describe('PlaylistService', () => {
 
       try {
         const result = await service.create('user-1', {
+          profileId: 'profile-1',
           name: 'Imported',
           visibility: 'PRIVATE',
           importExternalPlaylist: true,
@@ -283,6 +393,7 @@ describe('PlaylistService', () => {
 
       try {
         const result = await service.create('user-1', {
+          profileId: 'profile-1',
           name: 'Maître Lucas',
           visibility: 'PRIVATE',
           importExternalPlaylist: true,
@@ -331,6 +442,7 @@ describe('PlaylistService', () => {
 
       try {
         const result = await service.create('user-1', {
+          profileId: 'profile-1',
           name: 'Vimeo Pl',
           visibility: 'PRIVATE',
           importExternalPlaylist: true,
@@ -378,6 +490,7 @@ describe('PlaylistService', () => {
 
       try {
         const result = await service.create('user-1', {
+          profileId: 'profile-1',
           name: 'DM Pl',
           visibility: 'PRIVATE',
           importExternalPlaylist: true,
@@ -420,7 +533,7 @@ describe('PlaylistService', () => {
       await service.findOne('user-1', 'pl-1', 'profile-1')
 
       expect(prisma.playlist.findFirst.mock.calls[0][0].include.playlistVideos.where.video.OR)
-        .toEqual([{ validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) } }])
+        .toEqual([{ validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' }])
     })
 
     it('throws NotFoundException when playlist does not exist', async () => {

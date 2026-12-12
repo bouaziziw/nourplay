@@ -104,7 +104,8 @@ async function setupApiMocks(page: Page) {
   })
 
   // 6. Playlists enfant
-  await page.route('**/api/v1/playlists', async route => {
+  // La liste est maintenant demandée avec ?profileId=… (périmètre enfant côté serveur)
+  await page.route(/\/api\/v1\/playlists(\?.*)?$/, async route => {
     if (route.request().method() === 'GET') {
       await route.fulfill({
         status: 200,
@@ -126,7 +127,7 @@ async function setupApiMocks(page: Page) {
   })
 
   // 7. Détail d'une playlist
-  await page.route('**/api/v1/playlists/playlist-comptines', async route => {
+  await page.route(/\/api\/v1\/playlists\/playlist-comptines(\?.*)?$/, async route => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -174,7 +175,7 @@ async function setupApiMocks(page: Page) {
   })
 
   // 9. Détail d'une vidéo individuelle
-  await page.route('**/api/v1/videos/vid-petit-escargot', async route => {
+  await page.route(/\/api\/v1\/videos\/vid-petit-escargot(\?.*)?$/, async route => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

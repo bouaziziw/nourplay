@@ -66,7 +66,7 @@ export function LocaleSwitcher({
             ))}
           </select>
           <svg
-            className="pointer-events-none absolute end-2 h-3.5 w-3.5 text-slate-400 group-hover/locale:text-[#1c90d8] transition-colors"
+            className="pointer-events-none absolute end-2 h-3.5 w-3.5 text-slate-400 group-hover/locale:text-primary-600 transition-colors"
             viewBox="0 0 20 20"
             fill="currentColor"
             aria-hidden="true"
@@ -93,7 +93,7 @@ export function LocaleSwitcher({
           title={name}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all ${
             currentLocale === code
-              ? "bg-sky-50 text-[#1c90d8] border-[#1c90d8] shadow-xs"
+              ? "bg-sky-50 text-primary-600 border-[#1c90d8] shadow-xs"
               : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-300"
           } disabled:cursor-wait disabled:opacity-60`}
         >

@@ -1,9 +1,14 @@
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator'
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator'
 import { ApiProperty } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
 import { AgeGroup, PlaylistVisibility } from '@nourplay/db'
 
 export class CreatePlaylistDto {
+  @ApiProperty({ description: 'Profil auquel rattacher la playlist (obligatoire)' })
+  // Format check only (8-4-4-4-12 hex): ownership is verified server-side, and legacy/seed ids are not RFC-4122 UUIDs.
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, { message: 'profileId must be a UUID' })
+  profileId: string
+
   @ApiProperty({ example: 'Sciences naturelles CE1' })
   @IsString()
   @Length(1, 100)

@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { VideoService } from './video.service'
+import { safeFetch } from '../../common/http/safe-fetch'
+
+vi.mock('../../common/http/safe-fetch', () => ({ safeFetch: vi.fn() }))
 
 const makePrisma = () => ({
   videoSource: { findFirst: vi.fn(), upsert: vi.fn() },
@@ -362,6 +365,58 @@ describe('VideoService', () => {
       prisma.video.findUnique.mockResolvedValue(null)
       await expect(service.findById('missing')).rejects.toThrow(NotFoundException)
     })
+
+    it('refuses playback for a profile blocked by the parent (server is the source of truth)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: true, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(ForbiddenException)
+      expect(prisma.video.findUnique).not.toHaveBeenCalled()
+    })
+
+    it('refuses a video that is in none of the parent playlists (an id alone is not enough)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      prisma.video.findUnique.mockResolvedValue({ id: 'vid-9', title: 'Elsewhere', validationStatus: 'APPROVED' })
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue(null) }
+      await expect(service.findById('vid-9', 'user-1', 'profile-1')).rejects.toThrow(ForbiddenException)
+    })
+
+    it('serves an approved video that is in one of the parent playlists', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null })
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+    })
+
+    it('refuses a new video once the daily limit is reached (server-side, not only the client)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: 30, user: { timezone: 'Europe/Paris' } })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 30 * 60 } }) }
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(/Limite de temps quotidienne/)
+    })
+
+    it('does not query watch history when no daily limit is configured', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: null, user: { timezone: null } })
+      prisma.watchHistory = { aggregate: vi.fn() }
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+      expect(prisma.watchHistory.aggregate).not.toHaveBeenCalled()
+    })
+
+    it('allows a new video while under the daily limit', async () => {
+      const video = { id: 'vid-1', title: 'Ok', validationStatus: 'APPROVED' }
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: null, bedtimeStart: null, bedtimeEnd: null, dailyLimitMin: 30, user: { timezone: null } })
+      prisma.watchHistory = { aggregate: vi.fn().mockResolvedValue({ _sum: { durationWatchedSec: 29 * 60 + 59 } }) }
+      prisma.video.findUnique.mockResolvedValue(video)
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      expect(await service.findById('vid-1', 'user-1', 'profile-1')).toBe(video)
+    })
+
+    it('refuses playback outside the allowed schedule', async () => {
+      // No slot for any day: always outside the schedule
+      prisma.childProfile.findFirst.mockResolvedValue({ isViewingBlocked: false, viewingSchedule: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, bedtimeStart: null, bedtimeEnd: null })
+      await expect(service.findById('vid-1', 'user-1', 'profile-1')).rejects.toThrow(/plages horaires/)
+    })
   })
 
   // ── search ────────────────────────────────────────────────────
@@ -404,6 +459,120 @@ describe('VideoService', () => {
     it('throws NotFoundException when video does not exist', async () => {
       prisma.video.findUnique.mockResolvedValue(null)
       await expect(service.report('user-1', 'missing', 'SPAM')).rejects.toThrow(NotFoundException)
+    })
+  })
+
+  describe('reportEmbedUnavailable', () => {
+    const youtubeVideo = (over: Record<string, unknown> = {}) => ({
+      externalId: 'dQw4w9WgXcQ', embedStatus: 'OK', embedCheckedAt: null, source: { slug: 'youtube' }, ...over,
+    })
+    const oembed = (status: number) => vi.mocked(safeFetch).mockResolvedValue({ ok: status === 200, status } as never)
+
+    beforeEach(() => {
+      vi.mocked(safeFetch).mockReset()
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue({ playlistId: 'pl-1' }) }
+      prisma.video.update.mockResolvedValue({})
+    })
+
+    it('flags the video UNAVAILABLE only when the provider confirms embedding is disabled (401)', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo())
+      oembed(401)
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'embed-disabled')
+
+      expect(res).toEqual({ videoId: 'vid-1', embedStatus: 'UNAVAILABLE', kind: 'embed-disabled', verified: true })
+      expect(prisma.video.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'vid-1' },
+          data: expect.objectContaining({ embedStatus: 'UNAVAILABLE', embedErrorKind: 'embed-disabled' }),
+        }),
+      )
+    })
+
+    it('takes the kind from the provider, not from what the client claimed', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo())
+      oembed(404)
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'embed-disabled')
+
+      expect(res).toMatchObject({ embedStatus: 'UNAVAILABLE', kind: 'removed' })
+    })
+
+    it('ignores a report when the provider says the video is playable (a client cannot hide it)', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo())
+      oembed(200)
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(res).toEqual({ videoId: 'vid-1', embedStatus: 'OK', verified: true })
+      expect(prisma.video.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ embedStatus: 'OK' }) }),
+      )
+    })
+
+    it('restores a video the provider serves again (verified recovery path)', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo({ embedStatus: 'UNAVAILABLE' }))
+      oembed(200)
+
+      await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(prisma.video.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ embedStatus: 'OK', embedErrorKind: null }) }),
+      )
+    })
+
+    it.each([[429], [403], [500]])('changes nothing when the provider answers %i (unknown)', async status => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo())
+      oembed(status)
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(res).toEqual({ videoId: 'vid-1', embedStatus: 'OK', verified: false })
+      expect(prisma.video.update).not.toHaveBeenCalled()
+    })
+
+    it('changes nothing when the provider cannot be reached', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo())
+      vi.mocked(safeFetch).mockRejectedValue(new Error('network down'))
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(res).toMatchObject({ verified: false })
+      expect(prisma.video.update).not.toHaveBeenCalled()
+    })
+
+    it('cannot verify non-YouTube sources, so a report never changes shared state', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo({ source: { slug: 'vimeo' } }))
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(res).toMatchObject({ verified: false })
+      expect(safeFetch).not.toHaveBeenCalled()
+      expect(prisma.video.update).not.toHaveBeenCalled()
+    })
+
+    it('never builds a provider URL from an unexpected external id', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo({ externalId: 'x&url=http://evil' }))
+
+      await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(safeFetch).not.toHaveBeenCalled()
+    })
+
+    it('re-checks a video with the provider at most every 10 minutes', async () => {
+      prisma.video.findUnique.mockResolvedValue(youtubeVideo({ embedCheckedAt: new Date(Date.now() - 60_000) }))
+
+      const res = await service.reportEmbedUnavailable('user-1', 'vid-1', 'removed')
+
+      expect(res).toMatchObject({ verified: false })
+      expect(safeFetch).not.toHaveBeenCalled()
+    })
+
+    it('refuses users who do not have the video in any of their playlists (no global griefing)', async () => {
+      prisma.playlistVideo = { findFirst: vi.fn().mockResolvedValue(null) }
+      await expect(service.reportEmbedUnavailable('user-2', 'vid-1', 'removed')).rejects.toThrow(NotFoundException)
+      expect(safeFetch).not.toHaveBeenCalled()
+      expect(prisma.video.update).not.toHaveBeenCalled()
     })
   })
 

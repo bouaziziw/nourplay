@@ -1,16 +1,17 @@
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
-import { normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
+import { classifyRefreshStatus, normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
 
 export const TOKEN_KEY = 'nourplay_access_token'
+export const USER_KEY = 'nourplay_user'
 export const REFRESH_KEY = 'nourplay_refresh_token'
 
 const metroHost = Constants.expoConfig?.hostUri?.replace(/:\d+$/, '')
-const API_URL = process.env.EXPO_PUBLIC_API_URL
+export const API_URL = process.env.EXPO_PUBLIC_API_URL
   || (metroHost ? `http://${metroHost}:4000/api/v1` : 'http://localhost:4000/api/v1')
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public reason?: string) {
     super(message)
     this.name = 'ApiError'
   }
@@ -61,9 +62,15 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
         clearTimeout(timeoutId)
       }
 
-      if (!res.ok || res.status === 204) {
+      const kind = classifyRefreshStatus(res.status)
+      if (kind === 'transient') {
+        // Server hiccup / rate limit: keep credentials, the session is still valid.
+        return null
+      }
+      if (kind === 'invalid') {
         await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
         await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
         onSessionExpiredCallback?.()
         return null
       }
@@ -121,7 +128,7 @@ async function request<T>(
       headers: { 'Content-Type': 'application/json', ...fetchInit.headers },
     })
     if (!res.ok) {
-      const body = await res.json().catch(() => ({})) as { message?: string | string[] }
+      const body = await res.json().catch(() => ({})) as { message?: string | string[]; code?: string; reason?: string }
       const msg = normalizeApiErrorMessage(res.status, body.message, res.statusText)
       const authHeader = getHeaderValue(fetchInit.headers, 'Authorization')
       const hasBearer = Boolean(authHeader?.startsWith('Bearer '))
@@ -137,7 +144,7 @@ async function request<T>(
         }
       }
 
-      throw new ApiError(res.status, msg)
+      throw new ApiError(res.status, msg, body.code, body.reason)
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>
@@ -262,6 +269,7 @@ export interface PlaylistDetail {
 
 export interface PlaylistSummary {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -343,7 +351,8 @@ export interface VideoSubmission {
 export interface AccountLimits {
   planSlug: string
   profiles: { current: number; max: number | null }
-  playlists: { current: number; max: number | null }
+  /** `max` applies PER PROFILE; `byProfile` holds the playlist count of each profile. */
+  playlists: { current: number; max: number | null; perProfile?: boolean; byProfile?: Record<string, number> }
 }
 
 // ── API client ────────────────────────────────────────────────────────────────
@@ -426,6 +435,14 @@ export const api = {
 
     getLimits: (token: string) =>
       request<AccountLimits>('/users/me/limits', bearer(token)),
+
+    /** Household timezone (IANA): schedules, bedtime and daily limit use it. Needs the account password or parent PIN. */
+    updateTimezone: (token: string, timezone: string, credential: string) =>
+      request<{ id: string; timezone: string | null }>('/users/me/timezone', {
+        method: 'PATCH',
+        body: JSON.stringify({ timezone, credential }),
+        ...bearer(token),
+      }),
 
     updateLocale: (token: string, locale: string) =>
       request<{ id: string; locale: string }>('/users/me/locale', {
@@ -626,6 +643,16 @@ export const api = {
         bearer(token),
       ),
 
+    /** Child home in one request: visible playlists + first videos of each (replaces N per-playlist requests). */
+    childHome: (token: string, profileId: string, perPlaylist = 16) =>
+      request<{
+        playlists: PlaylistSummary[]
+        pages: Array<{ playlistId: string; playlistName: string; items: PlaylistVideo[] }>
+      }>(
+        `/playlists/child-home?profileId=${encodeURIComponent(profileId)}&perPlaylist=${perPlaylist}`,
+        bearer(token),
+      ),
+
     getById: (token: string, id: string, params?: { page?: number; limit?: number; q?: string; profileId?: string }) => {
       const qs = new URLSearchParams()
       if (params?.page) qs.set('page', String(params.page))
@@ -682,6 +709,8 @@ export const api = {
     create: (
       token: string,
       data: {
+        /** Required: a playlist always belongs to a profile. */
+        profileId: string
         name: string
         description?: string
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'
@@ -824,6 +853,14 @@ export const api = {
         `/videos/${id}${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`,
         bearer(token),
       ),
+
+    /** Flags a video whose embed is permanently unplayable (owner-disabled / removed). */
+    reportEmbedStatus: (token: string, id: string, kind: 'embed-disabled' | 'removed') =>
+      request<{ videoId: string; embedStatus: string }>(`/videos/${id}/embed-status`, {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
+        ...bearer(token),
+      }),
 
     getSimilar: (token: string, id: string, limit = 8) =>
       request<VideoSummary[]>(`/videos/${id}/similar?limit=${limit}`, bearer(token)),

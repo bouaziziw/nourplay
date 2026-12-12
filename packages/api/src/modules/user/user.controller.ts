@@ -16,6 +16,7 @@ import {
   DefaultValuePipe,
   Res,
 } from '@nestjs/common'
+import { Throttle } from '@nestjs/throttler'
 import type { Response } from 'express'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
@@ -65,6 +66,13 @@ export class UserController {
   @ApiOperation({ summary: 'Mettre à jour la langue de l\'interface' })
   updateLocale(@CurrentUser() user: JwtPayload, @Body() body: { locale: string }) {
     return this.userService.updateLocale(user.sub, body.locale)
+  }
+
+  @Patch('me/timezone')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Définir le fuseau horaire du foyer (exige le mot de passe ou le PIN parent)' })
+  updateTimezone(@CurrentUser() user: JwtPayload, @Body() body: { timezone: string; credential: string }) {
+    return this.userService.updateTimezone(user.sub, body.timezone, body.credential)
   }
 
   @Patch('me/digest')

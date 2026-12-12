@@ -96,7 +96,7 @@ export function PinModal({ profileName, onSubmit, onClose }: Props) {
                 key={num}
                 type="button"
                 onClick={() => handleDigit(num)}
-                className="h-12 rounded-2xl bg-gray-50 hover:bg-sky-50 hover:text-[#1c90d8] text-gray-800 text-lg font-extrabold transition-all border border-gray-200 active:scale-95 shadow-2xs"
+                className="h-12 rounded-2xl bg-gray-50 hover:bg-sky-50 hover:text-primary-600 text-gray-800 text-lg font-extrabold transition-all border border-gray-200 active:scale-95 shadow-2xs"
               >
                 {num}
               </button>
@@ -112,7 +112,7 @@ export function PinModal({ profileName, onSubmit, onClose }: Props) {
             <button
               type="button"
               onClick={() => handleDigit('0')}
-              className="h-12 rounded-2xl bg-gray-50 hover:bg-sky-50 hover:text-[#1c90d8] text-gray-800 text-lg font-extrabold transition-all border border-gray-200 active:scale-95"
+              className="h-12 rounded-2xl bg-gray-50 hover:bg-sky-50 hover:text-primary-600 text-gray-800 text-lg font-extrabold transition-all border border-gray-200 active:scale-95"
             >
               0
             </button>
@@ -120,7 +120,7 @@ export function PinModal({ profileName, onSubmit, onClose }: Props) {
               type="button"
               onClick={() => handleSubmit()}
               disabled={pin.length < 4 || loading}
-              className="h-12 rounded-2xl bg-[#1c90d8] hover:bg-[#1572ab] text-white text-xs font-black uppercase tracking-wider transition-all disabled:opacity-30 active:scale-95 shadow-md flex items-center justify-center"
+              className="h-12 rounded-2xl bg-primary-600 hover:bg-[#1572ab] text-white text-xs font-black uppercase tracking-wider transition-all disabled:opacity-30 active:scale-95 shadow-md flex items-center justify-center"
             >
               OK ▶
             </button>
@@ -129,7 +129,7 @@ export function PinModal({ profileName, onSubmit, onClose }: Props) {
           <button
             type="submit"
             disabled={pin.length < 4 || loading}
-            className="w-full h-12 bg-[#1c90d8] text-white rounded-2xl font-black text-sm disabled:opacity-40 hover:bg-[#1572ab] active:scale-95 transition-all shadow-md mt-2 flex items-center justify-center gap-2"
+            className="w-full h-12 bg-primary-600 text-white rounded-2xl font-black text-sm disabled:opacity-40 hover:bg-[#1572ab] active:scale-95 transition-all shadow-md mt-2 flex items-center justify-center gap-2"
           >
             {loading ? (
               <span className="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
