@@ -33,6 +33,7 @@ import type { PlaylistImportService } from './playlist-import.service'
 
 const PLAYLIST_SELECT = {
   id: true,
+  profileId: true,
   name: true,
   description: true,
   visibility: true,
@@ -141,7 +142,7 @@ export class PlaylistService {
       where: {
         deletedAt: null,
         OR: [
-          { ownerId: userId },
+          { ownerId: userId, profileId },
           { accesses: { some: { grantedTo: userId } } },
         ],
         playlistVideos: { some: { video: videoWhere } },
@@ -170,6 +171,43 @@ export class PlaylistService {
     })
   }
 
+  /** A playlist must always hang off a live profile owned by the caller. */
+  private async assertProfileOwnedBy(userId: string, profileId: string | undefined): Promise<void> {
+    if (!profileId) {
+      throw new BadRequestException({
+        message: 'Créez d’abord un profil : une playlist doit être rattachée à un profil.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+    const profile = await this.prisma.childProfile.findFirst({
+      where: { id: profileId, userId, deletedAt: null },
+      select: { id: true },
+    })
+    if (!profile) {
+      throw new BadRequestException({
+        message: 'Profil introuvable : créez un profil avant d’ajouter une playlist.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+  }
+
+  /** Per-profile quota (free plan: 5 playlists per profile). */
+  private async assertPlaylistQuota(userId: string, profileId: string): Promise<void> {
+    const count = await this.prisma.playlist.count({
+      where: { profileId, deletedAt: null },
+    })
+    const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
+    if (count >= maxPlaylists) {
+      throw new BadRequestException({
+        message:
+          planSlug === 'free'
+            ? 'Limite atteinte : 5 playlists maximum par profil avec le forfait gratuit. Passez à Premium.'
+            : `Maximum de playlists atteint pour ce profil (${maxPlaylists})`,
+        code: 'PLAYLIST_LIMIT_REACHED',
+      })
+    }
+  }
+
   async create(userId: string, dto: CreatePlaylistDto, userRole?: string) {
     let role = userRole
     if (role !== 'MODERATOR' && role !== 'ADMIN') {
@@ -190,18 +228,10 @@ export class PlaylistService {
 
     const isUnlimited = role === 'MODERATOR' || role === 'ADMIN'
 
+    await this.assertProfileOwnedBy(userId, dto.profileId)
+
     if (!isUnlimited) {
-      const count = await this.prisma.playlist.count({
-        where: { ownerId: userId, deletedAt: null },
-      })
-      const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
-      if (count >= maxPlaylists) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 5 playlists. Passez à Premium pour créer des playlists illimitées.'
-            : `Maximum de playlists atteint (${maxPlaylists})`,
-        )
-      }
+      await this.assertPlaylistQuota(userId, dto.profileId)
     }
 
     if (dto.importExternalPlaylist) {
@@ -213,6 +243,7 @@ export class PlaylistService {
         const playlist = await this.prisma.playlist.create({
           data: {
             ownerId: userId,
+            profileId: dto.profileId,
             name: dto.name,
             description: dto.description,
             visibility: dto.visibility,
@@ -235,6 +266,7 @@ export class PlaylistService {
     return this.prisma.playlist.create({
       data: {
         ownerId: userId,
+        profileId: dto.profileId,
         name: dto.name,
         description: dto.description,
         visibility: dto.visibility,
@@ -295,6 +327,7 @@ export class PlaylistService {
       const playlist = await tx.playlist.create({
         data: {
           ownerId: userId,
+          profileId: dto.profileId,
           name: dto.name,
           description: dto.description,
           visibility: dto.visibility,
@@ -1398,23 +1431,14 @@ export class PlaylistService {
     const isUnlimited = role === 'MODERATOR' || role === 'ADMIN'
 
     if (!isUnlimited) {
-      const count = await this.prisma.playlist.count({
-        where: { ownerId: userId, deletedAt: null },
-      })
-      const { maxPlaylists, planSlug } = await this.subscriptionService.getUserPlanLimits(userId)
-      if (count >= maxPlaylists) {
-        throw new BadRequestException(
-          planSlug === 'free'
-            ? 'Votre forfait gratuit est limité à 5 playlists. Passez à Premium pour créer des playlists illimitées.'
-            : `Maximum de playlists atteint (${maxPlaylists})`,
-        )
-      }
+      await this.assertPlaylistQuota(userId, original.profileId)
     }
 
     return this.prisma.$transaction(async (tx) => {
       const copy = await tx.playlist.create({
         data: {
           ownerId: userId,
+          profileId: original.profileId,
           name: `Copie de ${original.name}`,
           description: original.description,
           visibility: original.visibility,

@@ -3,7 +3,7 @@
     "name": "NourPlay",
     "slug": "nourplay",
     "scheme": "nourplay",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "jsEngine": "hermes",
     "orientation": "default",
     "icon": "./assets/icon.png",

@@ -40,6 +40,8 @@ const makePrisma = () => ({
     create: vi.fn(),
     delete: vi.fn(),
   },
+  playlist: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), groupBy: vi.fn().mockResolvedValue([]) },
+  $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   video: { findUnique: vi.fn() },
   videoProgress: {
     findUnique: vi.fn(),
@@ -60,7 +62,7 @@ const makePrisma = () => ({
 })
 
 const makeSubscriptionService = () => ({
-  getUserPlanLimits: vi.fn().mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' }),
+  getUserPlanLimits: vi.fn().mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' }),
 })
 
 describe('UserService', () => {
@@ -273,7 +275,7 @@ describe('UserService', () => {
 
     it('crée un profil quand le compte est en dessous de la limite', async () => {
       prisma.childProfile.count.mockResolvedValue(0)
-      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
       const profile = { id: 'p-new', displayName: 'Bob' }
       prisma.childProfile.create.mockResolvedValue(profile)
 
@@ -285,10 +287,20 @@ describe('UserService', () => {
     })
 
     it('lève BadRequestException avec message free quand la limite gratuite est atteinte', async () => {
-      prisma.childProfile.count.mockResolvedValue(1)
-      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
+      prisma.childProfile.count.mockResolvedValue(2)
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
 
       await expect(service.createProfile('u-1', dto)).rejects.toThrow(BadRequestException)
+      await expect(service.createProfile('u-1', dto)).rejects.toMatchObject({ response: { code: 'PROFILE_LIMIT_REACHED' } })
+      expect(prisma.childProfile.create).not.toHaveBeenCalled()
+    })
+
+    it('autorise le 2e profil d\'un compte gratuit', async () => {
+      prisma.childProfile.count.mockResolvedValue(1)
+      subscriptionService.getUserPlanLimits.mockResolvedValue({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
+      prisma.childProfile.create.mockResolvedValue({ id: 'p-2' })
+
+      await expect(service.createProfile('u-1', dto)).resolves.toEqual({ id: 'p-2' })
     })
 
     it('lève BadRequestException avec message générique pour les plans premium', async () => {
@@ -367,6 +379,32 @@ describe('UserService', () => {
       await service.deleteProfile('u-1', 'p-1')
 
       expect(prisma.childProfile.update.mock.calls[0][0].data.deletedAt).toBeInstanceOf(Date)
+    })
+
+    it('supprime aussi les playlists du profil', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'p-1' })
+      prisma.childProfile.update.mockResolvedValue({})
+
+      await service.deleteProfile('u-1', 'p-1')
+
+      const call = prisma.playlist.updateMany.mock.calls[0][0]
+      expect(call.where).toEqual({ profileId: 'p-1', deletedAt: null })
+      expect(call.data.deletedAt).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('getMyLimits', () => {
+    it('expose le quota de playlists par profil', async () => {
+      prisma.childProfile.count.mockResolvedValue(2)
+      prisma.playlist.groupBy.mockResolvedValue([
+        { profileId: 'p-1', _count: { _all: 5 } },
+        { profileId: 'p-2', _count: { _all: 1 } },
+      ])
+
+      const res = await service.getMyLimits('u-1')
+
+      expect(res.profiles).toEqual({ current: 2, max: 2 })
+      expect(res.playlists).toEqual({ current: 6, max: 5, perProfile: true, byProfile: { 'p-1': 5, 'p-2': 1 } })
     })
   })
 

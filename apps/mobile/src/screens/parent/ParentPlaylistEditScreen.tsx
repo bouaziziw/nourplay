@@ -17,9 +17,12 @@ import {
   PlaylistImportJob,
   PlaylistVideo,
   VideoSearchResult,
+  AccountLimits,
+  ProfileSummary,
 } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
+import { isPlaylistLimitReached, playlistCountFor } from '../../utils/accountLimits'
 import {
   AGE_GROUPS,
   formatScheduleInputValue,
@@ -196,6 +199,40 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const isEditing = Boolean(playlistId)
   const auth = useContext(AuthContext)
   const isTV = useIsTV()
+
+  // Create mode: a playlist must belong to a profile, and each profile has a playlist quota.
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([])
+  const [limits, setLimits] = useState<AccountLimits | null>(null)
+  const [profileId, setProfileId] = useState<string>('')
+  const [metaLoading, setMetaLoading] = useState(!isEditing)
+  const [metaError, setMetaError] = useState('')
+
+  useEffect(() => {
+    if (isEditing || !auth?.token) return
+    let cancelled = false
+    setMetaLoading(true)
+    setMetaError('')
+    Promise.all([api.users.profiles(auth.token), api.users.getLimits(auth.token)])
+      .then(([p, l]) => {
+        if (cancelled) return
+        setProfiles(p)
+        setLimits(l)
+        setProfileId(current => (p.some(x => x.id === current) ? current : (p[0]?.id ?? '')))
+        // No profile yet: creating a playlist is blocked, send the user to profile creation.
+        if (p.length === 0) navigation.replace('ParentProfileEdit', { fromPlaylist: true })
+      })
+      .catch(e => {
+        if (!cancelled) setMetaError(getAuthErrorMessage(e, 'Impossible de charger vos profils.'))
+      })
+      .finally(() => {
+        if (!cancelled) setMetaLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isEditing, auth?.token, navigation])
+
+  const playlistLimitReached = isPlaylistLimitReached(limits, profileId)
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
@@ -376,6 +413,11 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
   const handleCreate = async () => {
     if (!auth?.token || saving) return
+    if (!profileId) {
+      setError('Créez d’abord un profil : une playlist doit être rattachée à un profil.')
+      return
+    }
+    if (playlistLimitReached) return
     const trimmedName = name.trim()
     if (!trimmedName) {
       setError('Le nom de la playlist est obligatoire.')
@@ -392,6 +434,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     try {
       const packedDesc = packPlaylistDescription(category, description)
       const pl = await api.playlists.create(auth.token, {
+        profileId,
         name: trimmedName,
         description: packedDesc || undefined,
         visibility,
@@ -753,7 +796,47 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               </View>
             ) : null}
 
+            {metaError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{metaError}</Text>
+              </View>
+            ) : null}
+
             <View style={styles.card}>
+              <Text style={styles.label}>Profil *</Text>
+              <View style={styles.categoryList}>
+                {profiles.map(p => {
+                  const selected = profileId === p.id
+                  const count = playlistCountFor(limits, p.id)
+                  const max = limits?.playlists.max
+                  return (
+                    <TvFocusable
+                      key={p.id}
+                      focusColor={TV_THEME.brandBlue}
+                      hasTVPreferredFocus={isTV && selected}
+                      style={[styles.categoryCard, selected && styles.categoryCardActive]}
+                      onPress={() => setProfileId(p.id)}
+                      activeOpacity={0.8}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                    >
+                      <View style={styles.categoryInfo}>
+                        <Text style={[styles.categoryLabel, selected && styles.categoryLabelActive]}>{p.displayName}</Text>
+                        {max != null ? <Text style={styles.categoryDesc}>{count}/{max} playlists</Text> : null}
+                      </View>
+                    </TvFocusable>
+                  )
+                })}
+              </View>
+
+              {playlistLimitReached ? (
+                <View style={styles.errorBox} accessibilityRole="alert">
+                  <Text style={styles.errorText}>
+                    Limite atteinte : {limits?.playlists.max} playlists maximum par profil. Passez à Premium.
+                  </Text>
+                </View>
+              ) : null}
+
               <Text style={styles.label}>Nom de la playlist *</Text>
               <TvTextInput
                 style={styles.input}
@@ -914,10 +997,10 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
               </View>
 
               <TvFocusable
-                style={[styles.primaryBtn, saving && styles.disabledBtn]}
+                style={[styles.primaryBtn, (saving || playlistLimitReached || metaLoading || !profileId) && styles.disabledBtn]}
                 focusColor={TV_THEME.gold}
                 onPress={() => { void handleCreate() }}
-                disabled={saving}
+                disabled={saving || playlistLimitReached || metaLoading || !profileId}
                 activeOpacity={0.85}
               >
                 {saving ? (

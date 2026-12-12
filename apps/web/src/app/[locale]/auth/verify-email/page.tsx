@@ -12,6 +12,8 @@ export default function VerifyEmailPage() {
   const token = params.get('token')
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading')
   const [message, setMessage] = useState('')
+  const [errorCode, setErrorCode] = useState<string | undefined>()
+  const [resendError, setResendError] = useState('')
   const [email, setEmail] = useState('')
   const [resending, setResending] = useState(false)
   const [resendStatus, setResendStatus] = useState<'idle' | 'success' | 'error'>('idle')
@@ -20,11 +22,27 @@ export default function VerifyEmailPage() {
     if (!token) { setStatus('error'); setMessage('Token manquant'); return }
     api.auth.verifyEmail(token)
       .then(() => setStatus('success'))
-      .catch(err => { setStatus('error'); setMessage(err instanceof ApiError ? err.message : 'Erreur de vérification') })
+      .catch(err => {
+        setStatus('error')
+        setMessage(err instanceof ApiError ? err.message : 'Erreur de vérification')
+        setErrorCode(err instanceof ApiError ? err.code : undefined)
+      })
   }, [token])
 
   if (status === 'loading') {
     return <div className="text-center text-gray-500 py-8">Vérification en cours…</div>
+  }
+
+  if (status === 'error' && errorCode === 'ACCOUNT_ALREADY_ACTIVE') {
+    return (
+      <div className="text-center">
+        <h2 className="text-xl font-semibold text-gray-900 mb-2">Compte déjà activé</h2>
+        <p className="text-gray-500 text-sm mb-6">{message}</p>
+        <Link href={`/${locale}/auth/login`} className="inline-flex items-center justify-center h-11 px-6 bg-primary text-white rounded-xl font-medium text-sm hover:opacity-95 transition-opacity">
+          Se connecter
+        </Link>
+      </div>
+    )
   }
 
   if (status === 'success') {
@@ -48,10 +66,12 @@ export default function VerifyEmailPage() {
     e.preventDefault()
     if (!email.trim()) return
     setResending(true)
+    setResendError('')
     try {
       await api.auth.resendVerification({ email: email.trim() })
       setResendStatus('success')
-    } catch {
+    } catch (err) {
+      setResendError(err instanceof ApiError && err.status === 429 ? err.message : '')
       setResendStatus('error')
     } finally {
       setResending(false)
@@ -65,7 +85,7 @@ export default function VerifyEmailPage() {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
         </svg>
       </div>
-      <h2 className="text-xl font-semibold text-gray-900 mb-2">Lien invalide ou expiré</h2>
+      <h2 className="text-xl font-semibold text-gray-900 mb-2">{errorCode === 'TOKEN_EXPIRED' ? 'Lien expiré' : 'Lien invalide'}</h2>
       <p className="text-gray-500 text-sm mb-6">{message || 'Ce lien de vérification est invalide ou a expiré.'}</p>
 
       {resendStatus === 'success' ? (
@@ -96,7 +116,7 @@ export default function VerifyEmailPage() {
             </button>
           </div>
           {resendStatus === 'error' && (
-            <p className="text-xs text-red-600 mt-1">Une erreur est survenue lors de l&apos;envoi.</p>
+            <p className="text-xs text-red-600 mt-1">{resendError || 'Une erreur est survenue lors de l’envoi.'}</p>
           )}
         </form>
       )}

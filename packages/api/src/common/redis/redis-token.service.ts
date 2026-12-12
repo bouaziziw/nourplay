@@ -114,6 +114,32 @@ export class RedisTokenService {
     }
   }
 
+  /**
+   * Explains WHY a verification token could not be consumed, so the UI can show
+   * a precise message. Never consumes the token.
+   */
+  async diagnoseEmailVerificationToken(
+    token: string,
+  ): Promise<{ reason: 'EXPIRED' | 'USED' | 'INVALID'; userId?: string }> {
+    if (!token || typeof token !== 'string' || !this.prisma?.emailVerificationToken) return { reason: 'INVALID' }
+    try {
+      const tokenHash = token.startsWith('np_')
+        ? this.verifyFallbackToken(token, 'email_verify')?.jti
+        : RedisTokenService.hashToken(token)
+      if (!tokenHash) return { reason: 'INVALID' }
+      const record = await this.prisma.emailVerificationToken.findUnique({
+        where: { tokenHash },
+        select: { userId: true, usedAt: true, expiresAt: true },
+      })
+      if (!record) return { reason: 'INVALID' }
+      if (record.usedAt) return { reason: 'USED', userId: record.userId }
+      if (record.expiresAt <= new Date()) return { reason: 'EXPIRED', userId: record.userId }
+      return { reason: 'INVALID', userId: record.userId }
+    } catch {
+      return { reason: 'INVALID' }
+    }
+  }
+
   async consumeEmailVerificationToken(token: string): Promise<string | null> {
     if (!token || typeof token !== 'string') return null
 

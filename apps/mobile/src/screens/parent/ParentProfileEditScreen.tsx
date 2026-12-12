@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { AuthContext } from '../../hooks/useAuth'
 import { ChildSessionContext } from '../../hooks/useChildSession'
-import { api, VideoFavorite, WatchHistoryItem } from '../../api'
+import { api, AccountLimits, VideoFavorite, WatchHistoryItem } from '../../api'
+import { isProfileLimitReached } from '../../utils/accountLimits'
 import { TvFocusable } from '../../components/TvFocusable'
 import { TvTextInput } from '../../components/TvTextInput'
 import { TV_THEME } from '../../utils/tv'
@@ -29,8 +30,17 @@ const PIN_REGEX = /^\d{4,6}$/
 export default function ParentProfileEditScreen({ route, navigation }: Props) {
   const profileId = route.params?.profileId
   const isEditing = Boolean(profileId)
+  const fromPlaylist = Boolean(route.params?.fromPlaylist)
   const auth = useContext(AuthContext)
   const childCtx = useContext(ChildSessionContext)
+
+  // Free plan: 2 profiles. The server enforces it; this only disables the button with a clear message.
+  const [limits, setLimits] = useState<AccountLimits | null>(null)
+  useEffect(() => {
+    if (isEditing || !auth?.token) return
+    api.users.getLimits(auth.token).then(setLimits).catch(() => {})
+  }, [isEditing, auth?.token])
+  const profileLimitReached = !isEditing && isProfileLimitReached(limits)
 
   const [loading, setLoading] = useState(isEditing)
   const [saving, setSaving] = useState(false)
@@ -180,7 +190,9 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
           ...(timerEnabled && parsedDaily !== undefined ? { dailyLimitMin: parsedDaily } : {}),
           ...(timerEnabled && parsedSession !== undefined ? { sessionLimitMin: parsedSession } : {}),
         })
-        navigation.goBack()
+        // Coming from "new playlist" with no profile: go straight back to create that playlist.
+        if (fromPlaylist) navigation.replace('ParentPlaylistEdit')
+        else navigation.goBack()
       }
     } catch (e) {
       setError(getAuthErrorMessage(e, 'Impossible d’enregistrer le profil.'))
@@ -326,6 +338,22 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.kav}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {fromPlaylist && !isEditing ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>
+                Créez d’abord un profil : chaque playlist est rattachée à un profil.
+              </Text>
+            </View>
+          ) : null}
+
+          {profileLimitReached ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Text style={styles.errorText}>
+                Limite atteinte : {limits?.profiles.max} profils maximum avec le forfait gratuit. Passez à Premium.
+              </Text>
+            </View>
+          ) : null}
+
           {error ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -519,10 +547,10 @@ export default function ParentProfileEditScreen({ route, navigation }: Props) {
             </View>
 
             <TvFocusable
-              style={[styles.primaryBtn, saving && styles.disabledBtn]}
+              style={[styles.primaryBtn, (saving || profileLimitReached) && styles.disabledBtn]}
               focusColor={TV_THEME.gold}
               onPress={handleSave}
-              disabled={saving}
+              disabled={saving || profileLimitReached}
               activeOpacity={0.85}
             >
               {saving

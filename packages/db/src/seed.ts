@@ -151,7 +151,7 @@ async function main() {
       name: 'Gratuit',
       priceEur: 0,
       interval: PlanInterval.MONTHLY,
-      features: ['1 profil enfant', '5 playlists', 'Vidéothèque complète', 'Support par email'],
+      features: ['2 profils enfants', '5 playlists par profil', 'Vidéothèque complète', 'Support par email'],
     },
     {
       slug: 'premium-monthly',

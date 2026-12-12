@@ -87,7 +87,7 @@ export class SubscriptionService implements OnModuleInit {
           name: 'Gratuit',
           priceEur: 0,
           interval: 'MONTHLY' as const,
-          features: ['1 profil enfant', '5 playlists', 'Vidéothèque complète', 'Support par email'],
+          features: ['2 profils enfants', '5 playlists par profil', 'Vidéothèque complète', 'Support par email'],
         },
         {
           slug: 'premium-monthly',
@@ -120,7 +120,7 @@ export class SubscriptionService implements OnModuleInit {
   // ── Plan limits ───────────────────────────────────────────────
 
   private static readonly PLAN_LIMITS: Record<string, { maxProfiles: number; maxPlaylists: number }> = {
-    free: { maxProfiles: 1, maxPlaylists: 5 },
+    free: { maxProfiles: 2, maxPlaylists: 5 },
   }
   private static readonly PREMIUM_LIMITS = { maxProfiles: 999, maxPlaylists: 999 }
 

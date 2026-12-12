@@ -269,6 +269,7 @@ export interface PlaylistDetail {
 
 export interface PlaylistSummary {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -350,7 +351,8 @@ export interface VideoSubmission {
 export interface AccountLimits {
   planSlug: string
   profiles: { current: number; max: number | null }
-  playlists: { current: number; max: number | null }
+  /** `max` applies PER PROFILE; `byProfile` holds the playlist count of each profile. */
+  playlists: { current: number; max: number | null; perProfile?: boolean; byProfile?: Record<string, number> }
 }
 
 // ── API client ────────────────────────────────────────────────────────────────
@@ -707,6 +709,8 @@ export const api = {
     create: (
       token: string,
       data: {
+        /** Required: a playlist always belongs to a profile. */
+        profileId: string
         name: string
         description?: string
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'

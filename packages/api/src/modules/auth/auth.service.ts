@@ -114,7 +114,32 @@ export class AuthService {
 
   async verifyEmail(token: string) {
     const userId = await this.tokenService.consumeEmailVerificationToken(token)
-    if (!userId) throw new BadRequestException('Token invalide ou expiré')
+    if (!userId) {
+      const diag = await this.tokenService.diagnoseEmailVerificationToken?.(token)
+      if (diag?.reason === 'EXPIRED') {
+        throw new BadRequestException({
+          message: 'Ce lien de confirmation a expiré. Demandez un nouvel e-mail de confirmation.',
+          code: 'TOKEN_EXPIRED',
+        })
+      }
+      if (diag?.reason === 'USED' && diag.userId) {
+        const owner = await this.prisma.user.findUnique({
+          where: { id: diag.userId },
+          select: { status: true, emailVerified: true },
+        })
+        if (owner?.status === 'ACTIVE' && owner.emailVerified) {
+          throw new BadRequestException({
+            message: 'Ce compte est déjà activé. Vous pouvez vous connecter.',
+            code: 'ACCOUNT_ALREADY_ACTIVE',
+          })
+        }
+        throw new BadRequestException({
+          message: 'Ce lien a été remplacé par un e-mail plus récent. Utilisez le dernier e-mail reçu ou demandez-en un nouveau.',
+          code: 'TOKEN_INVALID',
+        })
+      }
+      throw new BadRequestException({ message: 'Token invalide ou expiré', code: 'TOKEN_INVALID' })
+    }
 
     await this.prisma.user.update({
       where: { id: userId },

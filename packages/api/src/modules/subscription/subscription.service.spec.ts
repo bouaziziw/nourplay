@@ -120,7 +120,7 @@ describe('SubscriptionService', () => {
 
       const result = await service.getUserPlanLimits('u-1')
 
-      expect(result).toEqual({ maxProfiles: 1, maxPlaylists: 5, planSlug: 'free' })
+      expect(result).toEqual({ maxProfiles: 2, maxPlaylists: 5, planSlug: 'free' })
       expect(cache.set).toHaveBeenCalledWith('sub:limits:u-1', expect.objectContaining({ planSlug: 'free' }), 60)
     })
 
@@ -133,7 +133,7 @@ describe('SubscriptionService', () => {
       const result = await service.getUserPlanLimits('u-1')
 
       expect(result.planSlug).toBe('free')
-      expect(result.maxProfiles).toBe(1)
+      expect(result.maxProfiles).toBe(2)
     })
 
     it('retourne les limites premium quand l\'abonnement est ACTIVE', async () => {
@@ -168,7 +168,7 @@ describe('SubscriptionService', () => {
 
       const result = await service.getUserPlanLimits('u-1')
 
-      expect(result.maxProfiles).toBe(1)
+      expect(result.maxProfiles).toBe(2)
       expect(result.maxPlaylists).toBe(5)
     })
 
