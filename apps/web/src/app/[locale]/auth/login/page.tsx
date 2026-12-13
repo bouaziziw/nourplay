@@ -1,5 +1,6 @@
 'use client'
 
+import { safeRedirectPath } from '@/lib/safeRedirect'
 import { useState, useEffect, FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -53,8 +54,7 @@ export default function LoginPage() {
         setUserId(result.userId)
         setShowTotp(true)
       } else {
-        const redirectParam = searchParams.get('redirect')
-        router.push(redirectParam || `/${locale}/child`)
+        router.push(safeRedirectPath(searchParams.get('redirect'), `/${locale}/child`))
       }
     } catch (err) {
       const msg = getAuthErrorMessage(err, 'Erreur de connexion')
@@ -83,8 +83,8 @@ export default function LoginPage() {
   }
 
   if (showTotp) {
-    const redirectParam = searchParams.get('redirect')
-    return <TotpStep userId={userId!} locale={locale} onSuccess={async () => { router.push(redirectParam || `/${locale}/child`) }} />
+    const target = safeRedirectPath(searchParams.get('redirect'), `/${locale}/child`)
+    return <TotpStep userId={userId!} locale={locale} onSuccess={async () => { router.push(target) }} />
   }
 
   return (
