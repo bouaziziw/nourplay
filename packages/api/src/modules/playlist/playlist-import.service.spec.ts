@@ -176,6 +176,21 @@ describe('PlaylistImportService', () => {
     expect(completed?.importedVideos).toBe(60)
   })
 
+  it('refuse de reprendre un import dont l\'utilisateur n\'a plus le droit d\'écriture (éditeur révoqué)', async () => {
+    jobRow.status = PlaylistImportStatus.PAUSED
+    prisma.playlist.findFirst.mockResolvedValue(null) // accès révoqué
+    await expect(service.resumeJob('user-1', 'job-1')).rejects.toThrow()
+    expect(prisma.playlistImportJob.update).not.toHaveBeenCalled()
+  })
+
+  it('annule en arrière-plan un import dont le propriétaire a perdu l\'accès, sans rien insérer', async () => {
+    jobRow.status = PlaylistImportStatus.QUEUED
+    prisma.playlist.findFirst.mockResolvedValue(null)
+    const result = await service.processJob('job-1')
+    expect(result?.status).toBe(PlaylistImportStatus.CANCELLED)
+    expect(prisma.playlistVideo.createMany).not.toHaveBeenCalled()
+  })
+
   it('advances serverless inline batches across startImportJob and getJobStatus when no worker is active', async () => {
     const prevNodeEnv = process.env.NODE_ENV
     process.env.NODE_ENV = 'production'

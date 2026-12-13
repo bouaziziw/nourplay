@@ -1373,6 +1373,11 @@ export class PlaylistService {
     await this.prisma.playlistAccess.deleteMany({
       where: { playlistId, grantedTo: targetUserId },
     })
+    // Les imports en cours ou en pause de l'éditeur révoqué ne doivent plus écrire dans la playlist.
+    await this.prisma.playlistImportJob.updateMany({
+      where: { playlistId, userId: targetUserId, status: { in: ['QUEUED', 'PROCESSING', 'PAUSED'] } },
+      data: { status: 'CANCELLED', lastError: 'Accès à la playlist révoqué' },
+    })
   }
 
   async generateShareLink(userId: string, playlistId: string) {
