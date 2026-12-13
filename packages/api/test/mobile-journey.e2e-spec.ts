@@ -8,6 +8,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt'
 import { PassportModule } from '@nestjs/passport'
 import { ConfigModule } from '@nestjs/config'
 import supertest from 'supertest'
+import { signParentToken } from '../src/common/parent-token'
 import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest'
 
 import { UserController } from '../src/modules/user/user.controller'
@@ -34,6 +35,7 @@ describe('Mobile Full Journey Contract (E2E)', () => {
   let app: INestApplication
   let jwtService: JwtService
   let token: string
+  let parentToken: string
 
   const mockUserService = {
     findById: vi.fn().mockResolvedValue({ id: USER_ID, email: 'parent@nourplay.app', role: 'PARENT', locale: 'fr', twoFactorEnabled: false, weeklyDigestEnabled: true }),
@@ -135,10 +137,25 @@ describe('Mobile Full Journey Contract (E2E)', () => {
 
     jwtService = moduleRef.get(JwtService)
     token = jwtService.sign({ sub: USER_ID, email: 'parent@nourplay.app', role: 'PARENT' })
+    parentToken = signParentToken(USER_ID, TEST_SECRET)
   })
 
   afterAll(async () => {
     await app?.close()
+  })
+
+  it('refuse les contrôles parentaux avec le seul jeton de compte (session enfant)', async () => {
+    for (const [method, path, body] of [
+      ['patch', `/api/v1/users/me/profiles/${PROFILE_ID}/block-viewing`, { blocked: false }],
+      ['post', `/api/v1/users/me/profiles/${PROFILE_ID}/reactivate`, undefined],
+      ['delete', `/api/v1/users/me/profiles/${PROFILE_ID}`, undefined],
+    ] as const) {
+      const res = await (supertest(app.getHttpServer()) as any)[method](`/api/v1${path.replace('/api/v1', '')}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+      expect(res.status).toBe(403)
+      expect(res.body.code).toBe('PARENT_UNLOCK_REQUIRED')
+    }
   })
 
   it('executes full parent profile CRUD & limits flow matching mobile payloads', async () => {
@@ -156,18 +173,21 @@ describe('Mobile Full Journey Contract (E2E)', () => {
     await supertest(app.getHttpServer())
       .patch(`/api/v1/users/me/profiles/${PROFILE_ID}`)
       .set('Authorization', `Bearer ${token}`)
+      .set('X-Parent-Token', parentToken)
       .send({ displayName: 'Lila Updated', ageGroup: 'AGE_7_9', dailyLimitMin: 90, sessionLimitMin: 45 })
       .expect(200)
 
     await supertest(app.getHttpServer())
       .patch(`/api/v1/users/me/profiles/${PROFILE_ID}/block-viewing`)
       .set('Authorization', `Bearer ${token}`)
+      .set('X-Parent-Token', parentToken)
       .send({ blocked: true })
       .expect(200)
 
     await supertest(app.getHttpServer())
       .post(`/api/v1/users/me/profiles/${PROFILE_ID}/reactivate`)
       .set('Authorization', `Bearer ${token}`)
+      .set('X-Parent-Token', parentToken)
       .expect(200)
 
     await supertest(app.getHttpServer())
@@ -185,6 +205,7 @@ describe('Mobile Full Journey Contract (E2E)', () => {
     await supertest(app.getHttpServer())
       .delete(`/api/v1/users/me/profiles/${PROFILE_ID}`)
       .set('Authorization', `Bearer ${token}`)
+      .set('X-Parent-Token', parentToken)
       .expect(204)
   })
 
