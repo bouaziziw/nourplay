@@ -13,6 +13,16 @@ const isExpoGo =
   Constants.appOwnership === 'expo'
 
 let handlerConfigured = false
+// Token Expo enregistré pour la session courante : sert à le retirer à la déconnexion.
+let registeredPushToken: string | null = null
+
+/** Retire ce téléphone des notifications du compte (à appeler AVANT d'effacer la session). */
+export async function unregisterPushToken(accessToken: string): Promise<void> {
+  const token = registeredPushToken
+  registeredPushToken = null
+  if (!token) return
+  await api.deviceTokens.unregister(accessToken, token)
+}
 
 function getNotificationsModule(): typeof NotificationsTypes | null {
   if (isExpoGo) {
@@ -68,10 +78,15 @@ export function usePushNotifications(accessToken: string | null) {
   const registeredRef = useRef(false)
 
   useEffect(() => {
-    if (!accessToken || registeredRef.current || isExpoGo) return
+    // Déconnecté : on réarme l'enregistrement pour le prochain compte (le flag n'est plus collant).
+    if (!accessToken) {
+      registeredRef.current = false
+      return
+    }
+    if (registeredRef.current || isExpoGo) return
 
     registerForPushNotificationsAsync(accessToken)
-      .then(() => { registeredRef.current = true })
+      .then(token => { if (token) { registeredRef.current = true; registeredPushToken = token } })
       .catch(err => console.warn('Échec enregistrement push token :', err))
   }, [accessToken])
 
@@ -99,12 +114,12 @@ export function usePushNotifications(accessToken: string | null) {
   }, [])
 }
 
-async function registerForPushNotificationsAsync(accessToken: string) {
+async function registerForPushNotificationsAsync(accessToken: string): Promise<string | null> {
   const Notifications = getNotificationsModule()
-  if (!Notifications) return
+  if (!Notifications) return null
 
   // Les notifications push Expo nécessitent un appareil physique
-  if (!Device.isDevice) return
+  if (!Device.isDevice) return null
 
   type PermResponse = { granted: boolean; canAskAgain: boolean }
   const existingPerms = (await Notifications.getPermissionsAsync()) as unknown as PermResponse
@@ -116,7 +131,7 @@ async function registerForPushNotificationsAsync(accessToken: string) {
     finalGranted = granted
   }
 
-  if (!finalGranted) return
+  if (!finalGranted) return null
 
   // Configuration des canaux de notification sur Android
   if (Platform.OS === 'android') {
@@ -147,4 +162,5 @@ async function registerForPushNotificationsAsync(accessToken: string) {
   const platform = Platform.OS === 'ios' ? 'ios' : 'android'
 
   await api.deviceTokens.register(accessToken, { token, platform })
+  return token
 }

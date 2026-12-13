@@ -18,6 +18,9 @@ export class ApiError extends Error {
 }
 
 let activeRefreshPromise: Promise<string | null> | null = null
+// Incremented on every logout: a refresh that started before it must not write credentials back.
+let sessionGeneration = 0
+let activeRefreshController: AbortController | null = null
 let onTokenUpdateCallback: ((token: string) => void) | null = null
 let onSessionExpiredCallback: (() => void) | null = null
 
@@ -30,12 +33,26 @@ export function setMobileAuthCallbacks(callbacks: {
 }
 
 /**
+ * Ends the current session for refresh purposes: any in-flight refresh is aborted and its result is
+ * discarded, so a slow response can no longer restore tokens after the user logged out.
+ */
+export function invalidateMobileSession(): void {
+  sessionGeneration += 1
+  activeRefreshController?.abort()
+  activeRefreshController = null
+  activeRefreshPromise = null
+}
+
+/**
  * Performs a single-flight refresh token rotation shared across all API calls,
  * background timers, and foreground app resumes.
  */
 export async function refreshMobileAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) return activeRefreshPromise
-  activeRefreshPromise = (async () => {
+  const generation = sessionGeneration
+  const stale = () => generation !== sessionGeneration
+  let promise!: Promise<string | null>
+  promise = (async () => {
     try {
       const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY)
       if (!refreshToken) {
@@ -45,6 +62,7 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       }
 
       const controller = new AbortController()
+      activeRefreshController = controller
       const timeoutId = setTimeout(() => controller.abort(), 15000)
       let res: Response
       try {
@@ -62,6 +80,7 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
         clearTimeout(timeoutId)
       }
 
+      if (stale()) return null
       const kind = classifyRefreshStatus(res.status)
       if (kind === 'transient') {
         // Server hiccup / rate limit: keep credentials, the session is still valid.
@@ -76,6 +95,8 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       }
 
       const data = await res.json().catch(() => null) as { accessToken?: string; refreshToken?: string } | null
+      // The user logged out while the request was in flight: drop the new tokens, restore nothing.
+      if (stale()) return null
       if (!data?.accessToken) {
         await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
         await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
@@ -92,10 +113,14 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
     } catch {
       return null
     } finally {
-      activeRefreshPromise = null
+      if (activeRefreshPromise === promise) {
+        activeRefreshPromise = null
+        activeRefreshController = null
+      }
     }
   })()
-  return activeRefreshPromise
+  activeRefreshPromise = promise
+  return promise
 }
 
 function getHeaderValue(headers: RequestInit['headers'], name: string): string | undefined {
