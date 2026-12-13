@@ -71,3 +71,14 @@ test('edit playlist page disables a full target profile, warns, and guards the s
   const h = read('hooks/useAccountLimits.ts')
   assert.match(h, /if \(!targetProfileId \|\| targetProfileId === currentProfileId\) return false/)
 })
+
+test('child blocking screen shows the exact server reason; email change explains the sign-out', () => {
+  const layout = read('app/[locale]/child/layout.tsx')
+  assert.match(layout, /setDenialKind\(profile\.viewingDenial \?\? null\)/)
+  assert.match(layout, /VIEWING_DENIAL_COPY\[denialKind \?\? 'BLOCKED'\]\.message/)
+  const account = read('app/[locale]/dashboard/account/page.tsx')
+  assert.match(account, /Un e-mail de validation a été envoyé à \$\{nextEmail\}/)
+  assert.match(account, /auth\/login\?emailChanged=1/)
+  const login = read('app/[locale]/auth/login/page.tsx')
+  assert.match(login, /searchParams\.get\('emailChanged'\) === '1'/)
+})

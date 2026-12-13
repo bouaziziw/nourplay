@@ -70,3 +70,10 @@ test('mobile/TV edit screen disables a full profile and guards the save', () => 
   assert.match(s, /onPress=\{\(\) => \{ if \(!full\) setProfileId\(p\.id\) \}\}/)
   assert.match(s, /if \(isMoveBlockedByLimit\(limits, profileId, originalProfileId\)\)/)
 })
+
+test('mobile/TV blocked view shows the exact server reason, not always "pause parentale"', () => {
+  const rt = src('components/ChildRealtime.tsx')
+  assert.match(rt, /viewingDenial: profile\.viewingDenial \?\? null/)
+  assert.match(rt, /VIEWING_DENIAL_COPY\[childCtx\?\.session\?\.viewingDenial \?\? 'BLOCKED'\]/)
+  assert.doesNotMatch(rt, /Visionnage interrompu<\/Text>/)
+})
