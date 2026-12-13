@@ -82,3 +82,10 @@ test('child blocking screen shows the exact server reason; email change explains
   const login = read('app/[locale]/auth/login/page.tsx')
   assert.match(login, /searchParams\.get\('emailChanged'\) === '1'/)
 })
+
+test('"Qui regarde ?" shows no profile picture on the web child screen', () => {
+  const s = read('app/[locale]/child/page.tsx')
+  assert.doesNotMatch(s, /ProfileAvatar/)
+  assert.doesNotMatch(s, /avatarKey/)
+  assert.match(s, /Qui regarde \?/)
+})

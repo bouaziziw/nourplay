@@ -94,10 +94,11 @@ const styles = StyleSheet.create({
   },
   starAccent: {
     position: 'absolute',
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#fbbf24',
+    width: 7,
+    height: 7,
+    borderRadius: 1.5,
+    backgroundColor: '#fcd34d',
+    transform: [{ rotate: '45deg' }],
   },
   textContainer: {
     flexDirection: 'row',
