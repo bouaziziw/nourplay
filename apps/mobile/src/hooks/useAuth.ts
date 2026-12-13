@@ -209,11 +209,15 @@ export function useAuthState() {
 
   const logout = useCallback(async () => {
     const previous = state.token
-    // End the session first (invalidates pending refreshes synchronously), THEN tell the server to stop
-    // pushing to this device with the token captured before logout. Waiting on the network first left a
-    // window where a late refresh response could restore the account.
+    const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
+    // End the session first (invalidates pending refreshes synchronously), THEN tell the server, with the
+    // credentials captured beforehand: stop pushing to this device and revoke the refresh token. Waiting
+    // on the network first left a window where a late refresh response could restore the account.
     await clearSession()
-    if (previous) await unregisterPushToken(previous).catch(() => {})
+    if (previous) {
+      await unregisterPushToken(previous).catch(() => {})
+      if (refreshToken) await api.auth.logout(previous, refreshToken).catch(() => {})
+    }
   }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {

@@ -407,6 +407,13 @@ export interface AccountLimits {
 
 export const api = {
   auth: {
+    /** Révoque le jeton de renouvellement côté serveur (best effort : l'appelant efface la session locale de toute façon). */
+    logout: (token: string, refreshToken: string) =>
+      request<void>('/auth/logout', {
+        method: 'POST',
+        headers: { ...bearer(token).headers, Cookie: `refresh_token=${refreshToken}` },
+      }),
+
     verifyParentPassword: (token: string, password: string) =>
       request<{ verified: true; parentToken: string; expiresIn: number }>('/auth/verify-parent-password', {
         method: 'POST',

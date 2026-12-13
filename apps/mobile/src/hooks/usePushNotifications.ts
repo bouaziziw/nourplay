@@ -3,7 +3,10 @@ import { Platform } from 'react-native'
 import type * as NotificationsTypes from 'expo-notifications'
 import * as Device from 'expo-device'
 import Constants from 'expo-constants'
+import * as SecureStore from 'expo-secure-store'
 import { api } from '../api'
+
+const PUSH_TOKEN_KEY = 'nourplay_push_token'
 
 // Couleur d'accentuation NourPlay
 const BRAND_COLOR = '#1c90d8'
@@ -18,8 +21,10 @@ let registeredPushToken: string | null = null
 
 /** Retire ce téléphone des notifications du compte (à appeler AVANT d'effacer la session). */
 export async function unregisterPushToken(accessToken: string): Promise<void> {
-  const token = registeredPushToken
+  // Le jeton est aussi gardé en stockage sécurisé : il survit à un redémarrage de l'appli avant la déconnexion.
+  const token = registeredPushToken ?? (await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null))
   registeredPushToken = null
+  await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY).catch(() => {})
   if (!token) return
   await api.deviceTokens.unregister(accessToken, token)
 }
@@ -86,7 +91,12 @@ export function usePushNotifications(accessToken: string | null) {
     if (registeredRef.current || isExpoGo) return
 
     registerForPushNotificationsAsync(accessToken)
-      .then(token => { if (token) { registeredRef.current = true; registeredPushToken = token } })
+      .then(token => {
+        if (!token) return
+        registeredRef.current = true
+        registeredPushToken = token
+        void SecureStore.setItemAsync(PUSH_TOKEN_KEY, token).catch(() => {})
+      })
       .catch(err => console.warn('Échec enregistrement push token :', err))
   }, [accessToken])
 
