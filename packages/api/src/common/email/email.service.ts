@@ -9,6 +9,16 @@ interface SendOptions {
   replyTo?: string
 }
 
+/** Échappe une valeur non fiable avant insertion dans un gabarit HTML (texte et attributs). */
+export function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name)
@@ -103,7 +113,7 @@ export class EmailService {
     const appUrl = this.getAppUrl()
     const html = this.layout(
       title,
-      `<p style="color:#374151;font-size:15px;line-height:1.6">${body}</p>
+      `<p style="color:#374151;font-size:15px;line-height:1.6">${esc(body)}</p>
        <a href="${appUrl}/${locale}/dashboard" style="background:#1c90d8;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;display:inline-block;margin-top:16px;font-weight:600">Ouvrir le tableau de bord parent</a>`,
       locale === 'ar',
     )
@@ -129,8 +139,8 @@ export class EmailService {
     const listHtml = items
       .map(
         item => `<li style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f3f4f6">
-          <strong style="color:#111827">${item.title}</strong>
-          <p style="margin:2px 0 0;color:#4b5563;font-size:13px">${item.body}</p>
+          <strong style="color:#111827">${esc(item.title)}</strong>
+          <p style="margin:2px 0 0;color:#4b5563;font-size:13px">${esc(item.body)}</p>
         </li>`,
       )
       .join('')
@@ -195,11 +205,11 @@ export class EmailService {
     const bodies: Record<string, { title: string; body: string }> = {
       fr: {
         title: 'Limite de visionnage atteinte',
-        body: `Le profil <strong>${profileName}</strong> a atteint sa limite journalière de <strong>${limitMin} minutes</strong> (${watchedMin} min regardées aujourd'hui). Vous pouvez ajuster cette limite depuis les paramètres du profil.`,
+        body: `Le profil <strong>${esc(profileName)}</strong> a atteint sa limite journalière de <strong>${limitMin} minutes</strong> (${watchedMin} min regardées aujourd'hui). Vous pouvez ajuster cette limite depuis les paramètres du profil.`,
       },
       en: {
         title: 'Screen time limit reached',
-        body: `The profile <strong>${profileName}</strong> has reached its daily screen time limit of <strong>${limitMin} minutes</strong> (${watchedMin} min watched today). You can adjust this limit in the profile settings.`,
+        body: `The profile <strong>${esc(profileName)}</strong> has reached its daily screen time limit of <strong>${limitMin} minutes</strong> (${watchedMin} min watched today). You can adjust this limit in the profile settings.`,
       },
     }
     const t = bodies[locale] ?? bodies['fr']
@@ -244,15 +254,15 @@ export class EmailService {
         ${p.topVideos.map((v, i) => `
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
             <span style="color:#9ca3af;font-size:12px;width:14px;flex-shrink:0">${i + 1}</span>
-            ${v.thumbnailUrl ? `<img src="${v.thumbnailUrl}" alt="" width="40" height="25" style="border-radius:4px;object-fit:cover;flex-shrink:0">` : `<div style="width:40px;height:25px;background:#e5e7eb;border-radius:4px;flex-shrink:0"></div>`}
-            <span style="font-size:13px;color:#111827;flex:1">${v.title}</span>
+            ${v.thumbnailUrl ? `<img src="${esc(v.thumbnailUrl)}" alt="" width="40" height="25" style="border-radius:4px;object-fit:cover;flex-shrink:0">` : `<div style="width:40px;height:25px;background:#e5e7eb;border-radius:4px;flex-shrink:0"></div>`}
+            <span style="font-size:13px;color:#111827;flex:1">${esc(v.title)}</span>
             <span style="font-size:11px;color:#6b7280;white-space:nowrap">×${v.watchCount}</span>
           </div>`).join('')}
       `
 
       return `
         <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin-bottom:16px">
-          <p style="font-size:15px;font-weight:700;color:#111827;margin:0 0 8px">${p.profileName}</p>
+          <p style="font-size:15px;font-weight:700;color:#111827;margin:0 0 8px">${esc(p.profileName)}</p>
           <div style="display:flex;gap:24px;margin-bottom:4px">
             <div>
               <p style="font-size:22px;font-weight:700;color:#1c90d8;margin:0">${fmtTime(p.totalWatchedSec)}</p>
@@ -293,13 +303,13 @@ export class EmailService {
 
     if (approved) {
       if (locale === 'en') {
-        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6">Your video <strong>${videoTitle}</strong> has been approved and is now available in the library.</p>`
+        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6">Your video <strong>${esc(videoTitle)}</strong> has been approved and is now available in the library.</p>`
         textContent = `Your video "${videoTitle}" has been approved and is now available in the library.`
       } else if (locale === 'ar') {
-        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6;direction:rtl">تمت الموافقة على الفيديو الخاص بك <strong>${videoTitle}</strong> وهو الآن متاح في المكتبة.</p>`
+        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6;direction:rtl">تمت الموافقة على الفيديو الخاص بك <strong>${esc(videoTitle)}</strong> وهو الآن متاح في المكتبة.</p>`
         textContent = `تمت الموافقة على الفيديو الخاص بك "${videoTitle}" وهو الآن متاح في المكتبة.`
       } else {
-        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6">Votre vidéo <strong>${videoTitle}</strong> a été approuvée et est maintenant disponible dans la bibliothèque.</p>`
+        contentHtml = `<p style="color:#374151;font-size:15px;line-height:1.6">Votre vidéo <strong>${esc(videoTitle)}</strong> a été approuvée et est maintenant disponible dans la bibliothèque.</p>`
         textContent = `Votre vidéo "${videoTitle}" a été approuvée et est maintenant disponible dans la bibliothèque.`
       }
     } else {
@@ -308,29 +318,29 @@ export class EmailService {
 
       if (locale === 'en') {
         contentHtml = `
-          <p style="color:#374151;font-size:15px;line-height:1.6">We regret to inform you that your video <strong>${videoTitle}</strong> was not accepted on NourPlay.</p>
+          <p style="color:#374151;font-size:15px;line-height:1.6">We regret to inform you that your video <strong>${esc(videoTitle)}</strong> was not accepted on NourPlay.</p>
           <div style="background-color:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;margin:16px 0;border-radius:6px">
             <p style="margin:0;font-size:13px;font-weight:bold;color:#991b1b">${reasonLabel} :</p>
-            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${explanation}</p>
+            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${esc(explanation)}</p>
           </div>
           <p style="color:#6b7280;font-size:13px;line-height:1.5">NourPlay applies strict safety and child-protection rules. You can submit another video complying with our moderation guidelines.</p>
         `
         textContent = `Your video "${videoTitle}" was not accepted on NourPlay.\n${reasonLabel}: ${explanation}`
       } else if (locale === 'ar') {
         contentHtml = `
-          <p style="color:#374151;font-size:15px;line-height:1.6;direction:rtl">يؤسفنا إبلاغك بأنه تعذر قبول الفيديو الخاص بك <strong>${videoTitle}</strong> على NourPlay.</p>
+          <p style="color:#374151;font-size:15px;line-height:1.6;direction:rtl">يؤسفنا إبلاغك بأنه تعذر قبول الفيديو الخاص بك <strong>${esc(videoTitle)}</strong> على NourPlay.</p>
           <div style="background-color:#fef2f2;border-right:4px solid #ef4444;padding:12px 16px;margin:16px 0;border-radius:6px;direction:rtl">
             <p style="margin:0;font-size:13px;font-weight:bold;color:#991b1b">${reasonLabel} :</p>
-            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${explanation}</p>
+            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${esc(explanation)}</p>
           </div>
         `
         textContent = `تعذر قبول الفيديو الخاص بك "${videoTitle}" على NourPlay.\n${reasonLabel}: ${explanation}`
       } else {
         contentHtml = `
-          <p style="color:#374151;font-size:15px;line-height:1.6">Votre vidéo <strong>${videoTitle}</strong> n'a pas été acceptée sur NourPlay.</p>
+          <p style="color:#374151;font-size:15px;line-height:1.6">Votre vidéo <strong>${esc(videoTitle)}</strong> n'a pas été acceptée sur NourPlay.</p>
           <div style="background-color:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;margin:16px 0;border-radius:6px">
             <p style="margin:0;font-size:13px;font-weight:bold;color:#991b1b">${reasonLabel} :</p>
-            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${explanation}</p>
+            <p style="margin:4px 0 0 0;font-size:14px;color:#7f1d1d">${esc(explanation)}</p>
           </div>
           <p style="color:#6b7280;font-size:13px;line-height:1.5">NourPlay applique des critères stricts de bienveillance et de protection des enfants. Vous pouvez proposer une autre vidéo respectant nos critères de modération.</p>
         `
@@ -371,23 +381,23 @@ export class EmailService {
     const categoryName = categoryLabels[data.category] ?? data.category
 
     const subject = `[Support Parent] ${categoryName} : ${data.subject}`
-    const parentDisplay = data.parentName ? `${data.parentName} &lt;${data.parentEmail}&gt;` : data.parentEmail
+    const parentDisplay = data.parentName ? `${esc(data.parentName)} &lt;${esc(data.parentEmail)}&gt;` : esc(data.parentEmail)
 
     const contentHtml = `
       <div style="background:#f3f4f6;padding:16px;border-radius:8px;margin-bottom:20px;font-size:14px;color:#374151">
         <p style="margin:0 0 8px"><strong>Parent expéditeur :</strong> ${parentDisplay}</p>
-        <p style="margin:0 0 8px"><strong>Catégorie :</strong> <span style="background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:4px;font-weight:600">${categoryName}</span></p>
-        ${data.childProfileName ? `<p style="margin:0 0 8px"><strong>Profil enfant concerné :</strong> ${data.childProfileName}</p>` : ''}
-        <p style="margin:0"><strong>Objet :</strong> ${data.subject}</p>
+        <p style="margin:0 0 8px"><strong>Catégorie :</strong> <span style="background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:4px;font-weight:600">${esc(categoryName)}</span></p>
+        ${data.childProfileName ? `<p style="margin:0 0 8px"><strong>Profil enfant concerné :</strong> ${esc(data.childProfileName)}</p>` : ''}
+        <p style="margin:0"><strong>Objet :</strong> ${esc(data.subject)}</p>
       </div>
 
       <div style="background:#ffffff;border:1px solid #e5e7eb;border-left:4px solid #1c90d8;padding:16px;border-radius:6px;margin-bottom:20px">
         <p style="margin:0 0 8px;font-size:12px;font-weight:bold;text-transform:uppercase;color:#6b7280;letter-spacing:0.5px">Message du parent :</p>
-        <p style="margin:0;font-size:15px;line-height:1.6;color:#111827;white-space:pre-wrap">${data.message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+        <p style="margin:0;font-size:15px;line-height:1.6;color:#111827;white-space:pre-wrap">${esc(data.message)}</p>
       </div>
 
       <div style="text-align:center;margin-top:24px">
-        <a href="mailto:${data.parentEmail}?subject=Re: [NourPlay Support] ${encodeURIComponent(data.subject)}"
+        <a href="mailto:${esc(data.parentEmail)}?subject=Re: [NourPlay Support] ${encodeURIComponent(data.subject)}"
            style="background:#1c90d8;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">
           ✉️ Répondre directement au parent
         </a>
@@ -443,11 +453,11 @@ export class EmailService {
         : `Bonjour ${data.parentName || ''}, nous avons bien reçu votre message. Notre équipe d'administration et support va traiter votre demande et vous répondra dans les plus brefs délais.`
 
     const contentHtml = `
-      <p style="color:#374151;font-size:15px;line-height:1.6">${intro}</p>
+      <p style="color:#374151;font-size:15px;line-height:1.6">${esc(intro)}</p>
       <div style="background:#f9fafb;border:1px solid #e5e7eb;padding:16px;border-radius:8px;margin:20px 0">
-        <p style="margin:0 0 6px;font-size:13px;color:#6b7280"><strong>Objet :</strong> ${data.subject}</p>
-        <p style="margin:0 0 6px;font-size:13px;color:#6b7280"><strong>Catégorie :</strong> ${data.category}</p>
-        <p style="margin:8px 0 0;font-size:13px;color:#374151;border-top:1px dashed #e5e7eb;padding-top:8px;white-space:pre-wrap">${data.message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+        <p style="margin:0 0 6px;font-size:13px;color:#6b7280"><strong>Objet :</strong> ${esc(data.subject)}</p>
+        <p style="margin:0 0 6px;font-size:13px;color:#6b7280"><strong>Catégorie :</strong> ${esc(data.category)}</p>
+        <p style="margin:8px 0 0;font-size:13px;color:#374151;border-top:1px dashed #e5e7eb;padding-top:8px;white-space:pre-wrap">${esc(data.message)}</p>
       </div>
       <p style="color:#6b7280;font-size:13px;line-height:1.5">
         ${isEn ? 'If you have any further questions, simply reply to this email.' : 'Si vous avez des informations complémentaires, vous pouvez répondre directement à cet email.'}
@@ -468,15 +478,16 @@ export class EmailService {
   private async sendViaResend(options: SendOptions) {
     const rawApiKey = this.config.get<string>('RESEND_API_KEY')?.trim()
     const isPlaceholder = !rawApiKey || rawApiKey === '[SENSITIVE]' || !rawApiKey.startsWith('re_')
-    const isPreview = process.env.VERCEL_ENV === 'preview'
-    const isProd = process.env.NODE_ENV === 'production' && !isPreview
+    // Simulation uniquement en local/test, jamais sur un déploiement (Vercel, préversions comprises) :
+    // une clé absente doit échouer plutôt que d'écrire des liens d'authentification dans les logs.
+    const isLocal = ['development', 'test'].includes(process.env.NODE_ENV ?? '') && !process.env.VERCEL
 
     if (isPlaceholder) {
-      if (!isProd) {
-        this.logger.warn(`[EMAIL] RESEND_API_KEY non configuré ou factice — bascule automatique en console/simulation`)
+      if (isLocal) {
+        this.logger.warn(`[EMAIL] RESEND_API_KEY non configuré ou factice — simulation locale`)
         this.logger.log(`[EMAIL SIMULÉ] Pour: ${options.to} | Sujet: ${options.subject}`)
-        if (options.text) {
-          this.logger.log(`[EMAIL TEXT/LIEN] ${options.text}`)
+        if (options.text && process.env.NODE_ENV === 'development') {
+          this.logger.log(`[EMAIL TEXT/LIEN] ${options.text}`) // jamais en test/CI ni hors local
         }
         return
       }
@@ -592,6 +603,6 @@ export class EmailService {
 
   private layout(title: string, content: string, isRtl = false): string {
     const dirAttr = isRtl ? 'dir="rtl"' : 'dir="ltr"'
-    return `<!DOCTYPE html><html ${dirAttr}><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:system-ui,sans-serif;background:#f9fafb;margin:0;padding:40px 16px"${isRtl ? ' dir="rtl"' : ''}><div style="max-width:480px;margin:auto;background:#fff;border-radius:12px;padding:40px;border:1px solid #e5e7eb"><img src="https://nour-play.app/logo.png" alt="NourPlay" style="height:32px;margin-bottom:24px"><h1 style="font-size:20px;color:#111827;margin:0 0 16px">${title}</h1>${content}<hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0"><p style="color:#9ca3af;font-size:12px;margin:0">NourPlay — Plateforme de curation vidéo sécurisée</p></div></body></html>`
+    return `<!DOCTYPE html><html ${dirAttr}><head><meta charset="utf-8"><title>${esc(title)}</title></head><body style="font-family:system-ui,sans-serif;background:#f9fafb;margin:0;padding:40px 16px"${isRtl ? ' dir="rtl"' : ''}><div style="max-width:480px;margin:auto;background:#fff;border-radius:12px;padding:40px;border:1px solid #e5e7eb"><img src="https://nour-play.app/logo.png" alt="NourPlay" style="height:32px;margin-bottom:24px"><h1 style="font-size:20px;color:#111827;margin:0 0 16px">${esc(title)}</h1>${content}<hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0"><p style="color:#9ca3af;font-size:12px;margin:0">NourPlay — Plateforme de curation vidéo sécurisée</p></div></body></html>`
   }
 }
