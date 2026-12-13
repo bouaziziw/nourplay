@@ -5,6 +5,7 @@ import { AuthContext } from '../hooks/useAuth'
 import { ChildSessionContext } from '../hooks/useChildSession'
 import { useChildRealtime } from '../hooks/useChildRealtime'
 import { TvFocusable } from './TvFocusable'
+import { VIEWING_DENIAL_COPY } from '../utils/viewingDenial'
 import { TV_THEME, useIsTV } from '../utils/tv'
 
 /**
@@ -27,6 +28,7 @@ export function ChildRealtimeBridge() {
         const profile = await api.users.getProfile(token, profileId)
         childCtx.applyRemoteState({
           isViewingBlocked: Boolean(profile.isViewingBlocked) || Boolean(profile.viewingDenial),
+          viewingDenial: profile.viewingDenial ?? null,
           dailyLimitMin: profile.dailyLimitMin,
           sessionLimitMin: profile.sessionLimitMin,
           viewingSchedule: profile.viewingSchedule,
@@ -45,13 +47,13 @@ export function ChildRealtimeBridge() {
 export function ChildBlockedView() {
   const childCtx = useContext(ChildSessionContext)
   const isTV = useIsTV()
+  // Exact reason from the server rule (pause / schedule / bedtime); a plain pause is the fallback.
+  const copy = VIEWING_DENIAL_COPY[childCtx?.session?.viewingDenial ?? 'BLOCKED']
   return (
     <View style={[styles.container, isTV && styles.containerTV]} accessibilityRole="alert">
-      <Text style={styles.icon}>⏸️</Text>
-      <Text style={[styles.title, isTV && styles.titleTV]}>Visionnage interrompu</Text>
-      <Text style={[styles.message, isTV && styles.messageTV]}>
-        Le visionnage a été mis en pause par un parent.
-      </Text>
+      <Text style={styles.icon}>{copy.emoji}</Text>
+      <Text style={[styles.title, isTV && styles.titleTV]}>{copy.title}</Text>
+      <Text style={[styles.message, isTV && styles.messageTV]}>{copy.message}</Text>
       <TvFocusable
         style={[styles.button, isTV && styles.buttonTV]}
         focusColor={TV_THEME.gold}

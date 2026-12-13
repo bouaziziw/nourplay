@@ -12,10 +12,12 @@ export interface ChildSession {
   viewingSchedule: Record<string, string[]> | null
   /** Mirrors the server flag; set by realtime sync so every child screen can react. */
   isViewingBlocked?: boolean
+  /** Server rule that denies viewing right now (pause, schedule, bedtime); null/absent = allowed. */
+  viewingDenial?: 'BLOCKED' | 'OUTSIDE_SCHEDULE' | 'BEDTIME' | 'DAILY_LIMIT' | null
   activatedAt: number
 }
 
-export type RemoteChildState = Partial<Pick<ChildSession, 'isViewingBlocked' | 'dailyLimitMin' | 'sessionLimitMin' | 'viewingSchedule'>>
+export type RemoteChildState = Partial<Pick<ChildSession, 'isViewingBlocked' | 'viewingDenial' | 'dailyLimitMin' | 'sessionLimitMin' | 'viewingSchedule'>>
 
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
