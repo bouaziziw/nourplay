@@ -8,12 +8,14 @@ import {
   setParentToken,
   REFRESH_KEY,
   refreshMobileAccessToken,
+  invalidateMobileSession,
   setMobileAuthCallbacks,
   TOKEN_KEY,
   USER_KEY,
   ApiError,
 } from '../api'
 import { isJwtExpiringSoon } from '../utils/token'
+import { unregisterPushToken } from './usePushNotifications'
 
 interface User {
   id: string
@@ -201,8 +203,13 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
+    // Order matters: unregister the device with the still-valid token first (best effort), then cut the
+    // session so no in-flight refresh can bring it back.
+    const current = state.token
+    if (current) await unregisterPushToken(current).catch(() => {})
+    invalidateMobileSession()
     await clearSession()
-  }, [clearSession])
+  }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {
     let currentToken = state.token
