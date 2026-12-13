@@ -91,6 +91,12 @@ export default function LoginPage() {
     <form onSubmit={handleSubmit} noValidate>
       <h2 className="text-xl font-semibold text-gray-900 mb-6">{t('login')}</h2>
 
+      {searchParams.get('emailChanged') === '1' && !error && (
+        <div role="status" className="bg-blue-50 text-blue-800 text-sm px-4 py-3 rounded-lg mb-4">
+          Votre adresse e-mail a été modifiée. Validez la nouvelle adresse avec le lien reçu par e-mail, puis connectez-vous.
+        </div>
+      )}
+
       {error && (
         <div role="alert" className="bg-red-50 text-red-700 text-sm px-4 py-3 rounded-lg mb-4 space-y-2">
           <p>{error}</p>

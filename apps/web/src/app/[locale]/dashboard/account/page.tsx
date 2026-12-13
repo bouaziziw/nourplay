@@ -70,7 +70,16 @@ export default function AccountPage() {
     setEmailError('')
     setEmailSuccess('')
     try {
-      await api.users.updateMe(token, { email: emailInput.trim().toLowerCase() })
+      const nextEmail = emailInput.trim().toLowerCase()
+      const changed = nextEmail !== (user?.email ?? '').toLowerCase()
+      await api.users.updateMe(token, { email: nextEmail })
+      if (changed) {
+        // The server re-opens verification on a new address and ends every session: tell the user why they
+        // are signed out and what to do, then sign out cleanly.
+        setEmailSuccess(`Un e-mail de validation a été envoyé à ${nextEmail}. Vous allez être déconnecté : cliquez sur le lien reçu pour réactiver votre compte, puis reconnectez-vous.`)
+        setTimeout(() => { void logout().finally(() => router.replace(`/${locale}/auth/login?emailChanged=1`)) }, 6000)
+        return
+      }
       await reloadUser()
       setEmailSuccess('Vos informations ont été mises à jour avec succès.')
       setTimeout(() => setEmailSuccess(''), 4000)

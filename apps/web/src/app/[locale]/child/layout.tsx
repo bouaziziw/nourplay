@@ -8,6 +8,7 @@ import { Logo } from '@nourplay/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useChildSession, isWithinSchedule, isDailyLimitReached } from '../../../hooks/useChildSession'
 import { api } from '../../../lib/api'
+import { VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../../lib/viewingDenial'
 import { ParentUnlockModal } from '../../../components/ParentUnlockModal'
 import { ChildCountdownTimer } from '../../../components/ChildCountdownTimer'
 import { useTvNavigation, setTvModeEnabled } from '../../../hooks/useTvNavigation'
@@ -22,6 +23,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const [dailyWatchedSec, setDailyWatchedSec] = useState<number | null>(null)
   const [isViewingBlocked, setIsViewingBlocked] = useState<boolean>(Boolean(session?.isViewingBlocked))
+  // Exact server reason (pause / schedule / bedtime); null falls back to the plain pause wording.
+  const [denialKind, setDenialKind] = useState<ViewingDenialKind | null>(null)
   const [unlockOpen, setUnlockOpen] = useState(false)
   const [isUnlocking, setIsUnlocking] = useState(false)
 
@@ -112,6 +115,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
         // Pause parentale OU règle serveur (plage horaire, heure du coucher) : même écran de blocage.
         const blocked = Boolean(profile.isViewingBlocked) || Boolean(profile.viewingDenial)
         setIsViewingBlocked(blocked)
+        setDenialKind(profile.viewingDenial ?? null)
         setDailyWatchedSec(daily.watchedSec)
         applyRemoteState({
           isViewingBlocked: blocked,
@@ -138,8 +142,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       return (
         <BlockingScreen
           isTv={isTv}
-          title="Visionnage interrompu ⏸️"
-          message="Le visionnage a été mis en pause par un parent."
+          title={`${VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].title} ${VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].emoji}`}
+          message={VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].message}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
           onParentUnlock={() => setUnlockOpen(true)}
           unlockOpen={unlockOpen}

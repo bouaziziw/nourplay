@@ -22,7 +22,7 @@ import {
 } from '../../api'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { getAuthErrorMessage } from '../../utils/authError'
-import { isPlaylistLimitReached, playlistCountFor } from '../../utils/accountLimits'
+import { isMoveBlockedByLimit, isPlaylistLimitReached, playlistCountFor } from '../../utils/accountLimits'
 import {
   AGE_GROUPS,
   formatScheduleInputValue,
@@ -204,6 +204,8 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [limits, setLimits] = useState<AccountLimits | null>(null)
   const [profileId, setProfileId] = useState<string>('')
+  // Profile the playlist belongs to on the server: only moving elsewhere consumes another profile's quota.
+  const [originalProfileId, setOriginalProfileId] = useState<string>('')
   const [metaLoading, setMetaLoading] = useState(!isEditing)
   const [metaError, setMetaError] = useState('')
 
@@ -337,6 +339,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
       ])
       setPlaylist(pl)
       setProfileId(pl.profileId ?? '')
+      setOriginalProfileId(pl.profileId ?? '')
       setVideos(videosPage.items)
       setTotalVideos(videosPage.total)
       setCurrentPage(videosPage.page)
@@ -515,6 +518,10 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
     }
     if (!profileId) {
       setError('Choisissez un profil : une playlist doit être rattachée à un profil.')
+      return
+    }
+    if (isMoveBlockedByLimit(limits, profileId, originalProfileId)) {
+      setError(`Limite atteinte : ${limits?.playlists.max} playlists maximum par profil. Passez à Premium.`)
       return
     }
     setError('')
@@ -1232,19 +1239,21 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
                 const selected = profileId === p.id
                 const count = playlistCountFor(limits, p.id)
                 const max = limits?.playlists.max
+                const full = isMoveBlockedByLimit(limits, p.id, originalProfileId)
                 return (
                   <TvFocusable
                     key={p.id}
                     focusColor={TV_THEME.brandBlue}
-                    style={[styles.categoryCard, selected && styles.categoryCardActive]}
-                    onPress={() => setProfileId(p.id)}
+                    style={[styles.categoryCard, selected && styles.categoryCardActive, full && styles.disabledBtn]}
+                    onPress={() => { if (!full) setProfileId(p.id) }}
                     activeOpacity={0.8}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected }}
+                    accessibilityState={{ selected, disabled: full }}
+                    accessibilityHint={full ? 'Profil plein : limite de playlists atteinte' : undefined}
                   >
                     <View style={styles.categoryInfo}>
                       <Text style={[styles.categoryLabel, selected && styles.categoryLabelActive]}>{p.displayName}</Text>
-                      {max != null ? <Text style={styles.categoryDesc}>{count}/{max} playlists</Text> : null}
+                      {max != null ? <Text style={styles.categoryDesc}>{count}/{max} playlists{full ? ' · plein' : ''}</Text> : null}
                     </View>
                   </TvFocusable>
                 )
