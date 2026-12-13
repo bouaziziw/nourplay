@@ -9,6 +9,7 @@ import {
   REFRESH_KEY,
   refreshMobileAccessToken,
   invalidateMobileSession,
+  refreshDetached,
   setMobileAuthCallbacks,
   TOKEN_KEY,
   USER_KEY,
@@ -208,15 +209,25 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
-    const previous = state.token
-    const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
-    // End the session first (invalidates pending refreshes synchronously), THEN tell the server, with the
-    // credentials captured beforehand: stop pushing to this device and revoke the refresh token. Waiting
-    // on the network first left a window where a late refresh response could restore the account.
+    // Snapshot of the outgoing session, taken before anything is cleared.
+    const accessAtLogout = state.token
+    const refreshAtLogout = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
+    // 1) End the session now (invalidates pending refreshes synchronously, clears local credentials).
     await clearSession()
-    if (previous) {
-      await unregisterPushToken(previous).catch(() => {})
-      if (refreshToken) await api.auth.logout(previous, refreshToken).catch(() => {})
+    // 2) Best-effort server cleanup from the snapshot. An expired access token is renewed with an isolated
+    //    refresh that never touches the live (already signed-out) session.
+    let access = accessAtLogout
+    let refresh = refreshAtLogout
+    if (refresh && (!access || isJwtExpiringSoon(access, 30))) {
+      const renewed = await refreshDetached(refresh)
+      if (renewed) {
+        access = renewed.accessToken
+        refresh = renewed.refreshToken
+      }
+    }
+    if (access) {
+      await unregisterPushToken(access).catch(() => {})
+      if (refresh) await api.auth.logout(access, refresh).catch(() => {})
     }
   }, [clearSession, state.token])
 
