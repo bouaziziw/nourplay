@@ -109,7 +109,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
           api.users.getProfile(token, profileIdForSync),
           api.users.getDailyWatchTime(token, profileIdForSync),
         ])
-        const blocked = Boolean(profile.isViewingBlocked)
+        // Pause parentale OU règle serveur (plage horaire, heure du coucher) : même écran de blocage.
+        const blocked = Boolean(profile.isViewingBlocked) || Boolean(profile.viewingDenial)
         setIsViewingBlocked(blocked)
         setDailyWatchedSec(daily.watchedSec)
         applyRemoteState({

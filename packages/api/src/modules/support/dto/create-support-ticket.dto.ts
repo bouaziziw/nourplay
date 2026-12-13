@@ -1,10 +1,21 @@
-import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator'
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+
+export const SUPPORT_CATEGORIES = [
+  'QUESTION_GENERAL',
+  'TECHNICAL_ISSUE',
+  'CONTENT_SUGGESTION',
+  'PARENTAL_CONTROL',
+  'BILLING_SUBSCRIPTION',
+  'SAFETY_CONCERN',
+  'OTHER',
+]
 
 export class CreateSupportTicketDto {
   @ApiProperty({ description: 'Catégorie du message', example: 'TECHNICAL_ISSUE' })
   @IsNotEmpty({ message: 'La catégorie est obligatoire' })
   @IsString()
+  @IsIn(SUPPORT_CATEGORIES, { message: 'Catégorie invalide' })
   category!: string
 
   @ApiProperty({ description: 'Objet du message', example: 'Impossible de bloquer la lecture' })

@@ -1,3 +1,4 @@
+import { isConfiguredModeratorEmail } from '../../common/privileged-accounts'
 import {
   Injectable,
   NotFoundException,
@@ -13,7 +14,7 @@ import {
 import { Queue } from 'bullmq'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { createHash, randomBytes } from 'crypto'
-import { Prisma, VideoValidationStatus } from '@nourplay/db'
+import { Prisma, VideoValidationStatus, type PlaylistVisibility } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { CacheService } from '../../common/cache/cache.service'
 import { SubscriptionService } from '../subscription/subscription.service'
@@ -30,6 +31,13 @@ import { VIDEO_VALIDATION_QUEUE } from '../../common/bull/bull.module'
 import { safeFetchWithRetry, type FetchResult } from '../../common/http/safe-fetch'
 import { NotificationService } from '../notification/notification.service'
 import type { PlaylistImportService } from './playlist-import.service'
+
+export interface PlaylistListFilters {
+  q?: string
+  visibility?: string
+  createdFrom?: string
+  createdTo?: string
+}
 
 const PLAYLIST_SELECT = {
   id: true,
@@ -128,23 +136,26 @@ export class PlaylistService {
     @Optional() private readonly notificationService?: NotificationService,
   ) {}
 
-  async findAll(userId: string, profileId?: string) {
+  async findAll(userId: string, profileId?: string, filters: PlaylistListFilters = {}) {
+    const filterWhere = this.buildListFilters(filters)
+
     if (!profileId) {
       return this.prisma.playlist.findMany({
-        where: { ownerId: userId, deletedAt: null },
+        where: { ownerId: userId, deletedAt: null, ...filterWhere },
         select: PLAYLIST_SELECT,
         orderBy: { updatedAt: 'desc' },
       })
     }
 
+    // Une vue de profil ne montre que les playlists rattachées à CE profil, rien d'autre.
+    await this.assertProfileOwnedBy(userId, profileId)
     const videoWhere = await this.buildVideoVisibilityWhere(userId, profileId)
     return this.prisma.playlist.findMany({
       where: {
         deletedAt: null,
-        OR: [
-          { ownerId: userId, profileId },
-          { accesses: { some: { grantedTo: userId } } },
-        ],
+        ownerId: userId,
+        profileId,
+        ...filterWhere,
         playlistVideos: { some: { video: videoWhere } },
       },
       select: {
@@ -169,6 +180,23 @@ export class PlaylistService {
       },
       orderBy: { updatedAt: 'desc' },
     })
+  }
+
+  /** Recherche (nom) + filtres (visibilité, date de création) de la liste des playlists. */
+  private buildListFilters(f: PlaylistListFilters): Prisma.PlaylistWhereInput {
+    const where: Prisma.PlaylistWhereInput = {}
+    const q = f.q?.trim()
+    if (q) where.name = { contains: q, mode: 'insensitive' }
+    if (f.visibility && ['PRIVATE', 'SHARED_LINK', 'SHARED_USERS'].includes(f.visibility)) {
+      where.visibility = f.visibility as PlaylistVisibility
+    }
+    const from = f.createdFrom ? new Date(f.createdFrom) : null
+    const to = f.createdTo ? new Date(f.createdTo) : null
+    const createdAt: Prisma.DateTimeFilter = {}
+    if (from && !Number.isNaN(from.getTime())) createdAt.gte = from
+    if (to && !Number.isNaN(to.getTime())) createdAt.lte = to
+    if (Object.keys(createdAt).length > 0) where.createdAt = createdAt
+    return where
   }
 
   /** A playlist must always hang off a live profile owned by the caller. */
@@ -215,10 +243,10 @@ export class PlaylistService {
         where: { id: userId },
         select: { role: true, email: true },
       })
-      if (user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+      if (isConfiguredModeratorEmail(user?.email) && user?.role !== 'MODERATOR' && user?.role !== 'ADMIN') {
         await this.prisma.user.update({
           where: { id: userId },
-          data: { role: 'MODERATOR', emailVerified: true },
+          data: { role: 'MODERATOR' },
         })
         role = 'MODERATOR'
       } else if (user?.role) {
@@ -1211,10 +1239,32 @@ export class PlaylistService {
   }
 
   async update(userId: string, playlistId: string, dto: UpdatePlaylistDto) {
-    await this.assertOwner(userId, playlistId)
+    const current = await this.assertOwner(userId, playlistId)
+
+    // Une playlist ne peut jamais perdre son profil : on interdit profileId null/vide.
+    // (ValidationPipe crée l'objet avec profileId = undefined quand il est absent : on teste la valeur, pas la clé.)
+    const explicitlyEmpty = dto.profileId === null || dto.profileId === ''
+    if (explicitlyEmpty) {
+      throw new BadRequestException({
+        message: 'Une playlist doit rester rattachée à un profil.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
+
+    // Le profil actuel doit exister encore (sinon la sauvegarde est refusée).
+    await this.assertPlaylistProfileLive(userId, current.profileId)
+
+    let nextProfileId: string | undefined
+    if (dto.profileId && dto.profileId !== current.profileId) {
+      await this.assertProfileOwnedBy(userId, dto.profileId)
+      await this.assertPlaylistQuota(userId, dto.profileId)
+      nextProfileId = dto.profileId
+    }
+
     return this.prisma.playlist.update({
       where: { id: playlistId },
       data: {
+        ...(nextProfileId && { profileId: nextProfileId }),
         ...(dto.name && { name: dto.name }),
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.visibility && { visibility: dto.visibility }),
@@ -1234,7 +1284,9 @@ export class PlaylistService {
   }
 
   async addVideo(userId: string, playlistId: string, dto: AddVideoDto) {
-    await this.assertOwnerOrEditor(userId, playlistId)
+    const target = await this.assertOwnerOrEditor(userId, playlistId)
+    // Une vidéo n'entre que dans une playlist rattachée à un profil existant (celui du propriétaire).
+    await this.assertPlaylistProfileLive(target.ownerId ?? userId, target.profileId)
 
     const video = await this.prisma.video.findFirst({
       where: { id: dto.videoId, validationStatus: 'APPROVED' },
@@ -1320,6 +1372,11 @@ export class PlaylistService {
     await this.assertOwner(userId, playlistId)
     await this.prisma.playlistAccess.deleteMany({
       where: { playlistId, grantedTo: targetUserId },
+    })
+    // Les imports en cours ou en pause de l'éditeur révoqué ne doivent plus écrire dans la playlist.
+    await this.prisma.playlistImportJob.updateMany({
+      where: { playlistId, userId: targetUserId, status: { in: ['QUEUED', 'PROCESSING', 'PAUSED'] } },
+      data: { status: 'CANCELLED', lastError: 'Accès à la playlist révoqué' },
     })
   }
 
@@ -1417,10 +1474,10 @@ export class PlaylistService {
         where: { id: userId },
         select: { role: true, email: true },
       })
-      if (user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+      if (isConfiguredModeratorEmail(user?.email) && user?.role !== 'MODERATOR' && user?.role !== 'ADMIN') {
         await this.prisma.user.update({
           where: { id: userId },
-          data: { role: 'MODERATOR', emailVerified: true },
+          data: { role: 'MODERATOR' },
         })
         role = 'MODERATOR'
       } else if (user?.role) {
@@ -1493,6 +1550,23 @@ export class PlaylistService {
       where: { id: playlistId, ownerId: userId, deletedAt: null },
     })
     if (!playlist) throw new NotFoundException('Playlist introuvable')
+    return playlist
+  }
+
+  /** Le profil auquel la playlist est rattachée doit exister (non supprimé) pour toute sauvegarde. */
+  private async assertPlaylistProfileLive(ownerId: string, profileId: string | null | undefined): Promise<void> {
+    const profile = profileId
+      ? await this.prisma.childProfile.findFirst({
+          where: { id: profileId, userId: ownerId, deletedAt: null },
+          select: { id: true },
+        })
+      : null
+    if (!profile) {
+      throw new BadRequestException({
+        message: 'Le profil de cette playlist n’existe plus : rattachez-la à un profil existant.',
+        code: 'PROFILE_REQUIRED',
+      })
+    }
   }
 
   async exportCsv(userId: string, playlistId: string): Promise<string> {
@@ -1550,6 +1624,7 @@ export class PlaylistService {
       },
     })
     if (!playlist) throw new ForbiddenException('Accès refusé à cette playlist')
+    return playlist
   }
 
   private csvEscape(value: string | null | undefined): string {

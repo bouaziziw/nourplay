@@ -117,7 +117,7 @@ export default function NewPlaylistPage() {
   return (
     <div className="w-full space-y-6">
       <div className="flex items-center gap-3">
-        <button onClick={() => router.back()} className="text-gray-400 hover:text-gray-600 transition-colors">
+        <button type="button" aria-label="Retour" onClick={() => router.back()} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500">
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>

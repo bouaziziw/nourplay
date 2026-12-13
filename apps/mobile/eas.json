@@ -25,6 +25,12 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://nourplay-api.vercel.app/api/v1"
       }
+    },
+    "production-apk": {
+      "extends": "production",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {

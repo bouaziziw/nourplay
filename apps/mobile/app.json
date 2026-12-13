@@ -3,7 +3,7 @@
     "name": "NourPlay",
     "slug": "nourplay",
     "scheme": "nourplay",
-    "version": "1.0.2",
+    "version": "1.0.4",
     "jsEngine": "hermes",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "app.nourplay.mobile",
+      "allowBackup": false,
       "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

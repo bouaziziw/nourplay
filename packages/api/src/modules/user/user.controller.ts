@@ -20,6 +20,7 @@ import { Throttle } from '@nestjs/throttler'
 import type { Response } from 'express'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
+import { ParentModeGuard } from '../../common/guards/parent-mode.guard'
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator'
 import { UserService } from './user.service'
 import { CreateProfileDto } from './dto/create-profile.dto'
@@ -114,6 +115,7 @@ export class UserController {
   }
 
   @Patch('me/profiles/:profileId')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @ApiOperation({ summary: 'Mettre à jour un profil enfant' })
   updateProfile(
     @CurrentUser() user: JwtPayload,
@@ -124,6 +126,7 @@ export class UserController {
   }
 
   @Delete('me/profiles/:profileId')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Supprimer un profil enfant (soft delete)' })
   deleteProfile(
@@ -134,6 +137,7 @@ export class UserController {
   }
 
   @Patch('me/profiles/:profileId/block-viewing')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Bloquer ou débloquer immédiatement le visionnage d\'un profil enfant' })
   @ApiParam({ name: 'profileId', type: 'string', format: 'uuid' })
@@ -146,6 +150,7 @@ export class UserController {
   }
 
   @Post('me/profiles/:profileId/reactivate')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Réactiver immédiatement le profil enfant (débloque et réinitialise le temps du jour)' })
   @ApiParam({ name: 'profileId', type: 'string', format: 'uuid' })
@@ -157,6 +162,7 @@ export class UserController {
   }
 
   @Patch('me/profiles/:profileId/add-time')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ajouter du temps de visionnage au profil enfant' })
   @ApiParam({ name: 'profileId', type: 'string', format: 'uuid' })
@@ -169,6 +175,7 @@ export class UserController {
   }
 
   @Patch('me/profiles/:profileId/disable-timer')
+  @UseGuards(ParentModeGuard) // réservé au mode parent (jeton serveur), pas à une session enfant
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Désactiver le timer et les limites pour ce profil enfant' })
   @ApiParam({ name: 'profileId', type: 'string', format: 'uuid' })
@@ -214,6 +221,7 @@ export class UserController {
   }
 
   @Get('me/history')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Historique détaillé multi-enfants pour les parents (filtres, recherche, pagination)' })
   getParentHistory(
     @CurrentUser() user: JwtPayload,
@@ -239,6 +247,7 @@ export class UserController {
   }
 
   @Get('me/history/stats')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Statistiques temps d’écran et vidéos les plus vues' })
   getParentHistoryStats(
     @CurrentUser() user: JwtPayload,
@@ -252,6 +261,7 @@ export class UserController {
   }
 
   @Get('me/history/export')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Exporter l’historique détaillé (CSV ou JSON)' })
   async exportParentHistory(
     @CurrentUser() user: JwtPayload,
@@ -346,6 +356,7 @@ export class UserController {
   }
 
   @Get('me/profiles/:profileId/history/export')
+  @UseGuards(ParentModeGuard)
   @ApiOperation({ summary: 'Export CSV de l\'historique de visionnage' })
   async exportHistory(
     @CurrentUser() user: JwtPayload,

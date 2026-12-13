@@ -26,7 +26,7 @@ export function ChildRealtimeBridge() {
       try {
         const profile = await api.users.getProfile(token, profileId)
         childCtx.applyRemoteState({
-          isViewingBlocked: Boolean(profile.isViewingBlocked),
+          isViewingBlocked: Boolean(profile.isViewingBlocked) || Boolean(profile.viewingDenial),
           dailyLimitMin: profile.dailyLimitMin,
           sessionLimitMin: profile.sessionLimitMin,
           viewingSchedule: profile.viewingSchedule,

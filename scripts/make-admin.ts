@@ -1,6 +1,11 @@
 import { PrismaClient, UserRole } from '@nourplay/db'
 
-const targetEmail = (process.argv[2] || 'bouaziziw@gmail.com').trim().toLowerCase()
+const rawEmail = process.argv[2]
+if (!rawEmail) {
+  console.error('Usage: tsx scripts/make-admin.ts <email>  (le compte doit exister et avoir un e-mail vérifié)')
+  process.exit(1)
+}
+const targetEmail = rawEmail.trim().toLowerCase()
 
 async function main() {
   const prisma = new PrismaClient()

@@ -4,14 +4,19 @@ import { AppState } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import {
   api,
+  onParentLockRequired,
+  setParentToken,
   REFRESH_KEY,
   refreshMobileAccessToken,
+  invalidateMobileSession,
+  refreshDetached,
   setMobileAuthCallbacks,
   TOKEN_KEY,
   USER_KEY,
   ApiError,
 } from '../api'
 import { isJwtExpiringSoon } from '../utils/token'
+import { releasePushToken } from './usePushNotifications'
 
 interface User {
   id: string
@@ -95,9 +100,12 @@ export function useAuthState() {
   }, [])
 
   const clearSession = useCallback(async () => {
+    // Synchronous, before any await: a refresh already in flight can no longer write tokens back.
+    invalidateMobileSession()
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
+    setParentToken(null)
     setState({ user: null, token: null, loading: false, parentModeUnlocked: false })
   }, [])
 
@@ -171,6 +179,7 @@ export function useAuthState() {
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.auth.login({ email, password })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -183,6 +192,7 @@ export function useAuthState() {
 
   const loginWith2fa = useCallback(async (userId: string, code: string) => {
     const result = await api.auth.loginWith2fa({ userId, code })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -191,6 +201,7 @@ export function useAuthState() {
 
   const loginWithMagicLink = useCallback(async (token: string) => {
     const result = await api.auth.verifyMagicLink(token)
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -198,8 +209,26 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
+    // Snapshot of the outgoing session, taken before anything is cleared.
+    const accessAtLogout = state.token
+    const refreshAtLogout = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
+    // 1) End the session now (invalidates pending refreshes synchronously, clears local credentials).
     await clearSession()
-  }, [clearSession])
+    // 2) Stop pushing to this device. Needs no account credentials and is retried on next launch if offline.
+    await releasePushToken().catch(() => {})
+    // 3) Revoke the refresh token server-side from the snapshot. An expired access token is renewed with an
+    //    isolated refresh that never touches the live (already signed-out) session.
+    let access = accessAtLogout
+    let refresh = refreshAtLogout
+    if (refresh && (!access || isJwtExpiringSoon(access, 30))) {
+      const renewed = await refreshDetached(refresh)
+      if (renewed) {
+        access = renewed.accessToken
+        refresh = renewed.refreshToken
+      }
+    }
+    if (access && refresh) await api.auth.logout(access, refresh).catch(() => {})
+  }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {
     let currentToken = state.token
@@ -218,8 +247,12 @@ export function useAuthState() {
   }, [state.token, refreshSession])
 
   const lockParentMode = useCallback(() => {
+    setParentToken(null)
     setState(current => ({ ...current, parentModeUnlocked: false }))
   }, [])
+
+  // Le serveur a refuse l'acces parent (jeton expire) : on reverrouille l'interface.
+  useEffect(() => onParentLockRequired(lockParentMode), [lockParentMode])
 
   return { state, login, loginWith2fa, loginWithMagicLink, logout, unlockParentMode, lockParentMode }
 }

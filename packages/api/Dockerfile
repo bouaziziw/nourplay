@@ -50,5 +50,6 @@ COPY --from=builder /app/packages/api/dist        ./packages/api/dist
 COPY --from=builder /app/packages/api/package.json ./packages/api/package.json
 
 WORKDIR /app/packages/api
+USER node
 EXPOSE 4000
 CMD ["node", "dist/main"]

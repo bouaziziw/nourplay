@@ -61,6 +61,23 @@ const securityHeaders = [
     key: 'Strict-Transport-Security',
     value: 'max-age=63072000; includeSubDomains; preload',
   },
+  {
+    // Report-Only d'abord : Next injecte des scripts inline ; passer en `Content-Security-Policy`
+    // (avec nonces via middleware) après avoir observé les rapports.
+    key: 'Content-Security-Policy-Report-Only',
+    value: [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https: wss:",
+      "script-src 'self' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com",
+      "style-src 'self' 'unsafe-inline'",
+    ].join('; '),
+  },
 ]
 
 let apiOrigin = process.env.API_PROXY_ORIGIN

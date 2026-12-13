@@ -18,6 +18,9 @@ export class ApiError extends Error {
 }
 
 let activeRefreshPromise: Promise<string | null> | null = null
+// Incremented on every logout: a refresh that started before it must not write credentials back.
+let sessionGeneration = 0
+let activeRefreshController: AbortController | null = null
 let onTokenUpdateCallback: ((token: string) => void) | null = null
 let onSessionExpiredCallback: (() => void) | null = null
 
@@ -30,12 +33,51 @@ export function setMobileAuthCallbacks(callbacks: {
 }
 
 /**
+ * One-off refresh for the cleanup of a session that was just ended (push unregistration, server logout).
+ * Works on a credentials snapshot only: no SecureStore write, no auth callback, never touches the live
+ * session, so it cannot bring a signed-out account back.
+ */
+export async function refreshDetached(refreshToken: string): Promise<{ accessToken: string; refreshToken: string } | null> {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Cookie: `refresh_token=${refreshToken}`, 'X-Refresh-Token': refreshToken },
+      body: JSON.stringify({ refreshToken }),
+    })
+    if (!res.ok) return null
+    const data = await res.json().catch(() => null) as { accessToken?: string; refreshToken?: string } | null
+    return data?.accessToken ? { accessToken: data.accessToken, refreshToken: data.refreshToken ?? refreshToken } : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+/**
+ * Ends the current session for refresh purposes: any in-flight refresh is aborted and its result is
+ * discarded, so a slow response can no longer restore tokens after the user logged out.
+ */
+export function invalidateMobileSession(): void {
+  sessionGeneration += 1
+  activeRefreshController?.abort()
+  activeRefreshController = null
+  activeRefreshPromise = null
+}
+
+/**
  * Performs a single-flight refresh token rotation shared across all API calls,
  * background timers, and foreground app resumes.
  */
 export async function refreshMobileAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) return activeRefreshPromise
-  activeRefreshPromise = (async () => {
+  const generation = sessionGeneration
+  const stale = () => generation !== sessionGeneration
+  let promise!: Promise<string | null>
+  promise = (async () => {
     try {
       const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY)
       if (!refreshToken) {
@@ -45,6 +87,7 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       }
 
       const controller = new AbortController()
+      activeRefreshController = controller
       const timeoutId = setTimeout(() => controller.abort(), 15000)
       let res: Response
       try {
@@ -62,6 +105,7 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
         clearTimeout(timeoutId)
       }
 
+      if (stale()) return null
       const kind = classifyRefreshStatus(res.status)
       if (kind === 'transient') {
         // Server hiccup / rate limit: keep credentials, the session is still valid.
@@ -76,6 +120,8 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       }
 
       const data = await res.json().catch(() => null) as { accessToken?: string; refreshToken?: string } | null
+      // The user logged out while the request was in flight: drop the new tokens, restore nothing.
+      if (stale()) return null
       if (!data?.accessToken) {
         await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
         await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
@@ -87,15 +133,26 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       if (data.refreshToken) {
         await SecureStore.setItemAsync(REFRESH_KEY, data.refreshToken)
       }
+      // The writes above are asynchronous: a logout that landed meanwhile has already cleared storage, so
+      // take back what was just written and tell nobody. Without this a late write could restore the account.
+      if (stale()) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        return null
+      }
       onTokenUpdateCallback?.(data.accessToken)
       return data.accessToken
     } catch {
       return null
     } finally {
-      activeRefreshPromise = null
+      if (activeRefreshPromise === promise) {
+        activeRefreshPromise = null
+        activeRefreshController = null
+      }
     }
   })()
-  return activeRefreshPromise
+  activeRefreshPromise = promise
+  return promise
 }
 
 function getHeaderValue(headers: RequestInit['headers'], name: string): string | undefined {
@@ -144,6 +201,10 @@ async function request<T>(
         }
       }
 
+      if (res.status === 403 && body.code === 'PARENT_UNLOCK_REQUIRED') {
+        parentToken = null
+        parentLockListeners.forEach((cb) => cb())
+      }
       throw new ApiError(res.status, msg, body.code, body.reason)
     }
     if (res.status === 204) return undefined as T
@@ -153,8 +214,24 @@ async function request<T>(
   }
 }
 
+// -- Jeton "mode parent" (exige par l'API pour l'historique)
+let parentToken: string | null = null
+const parentLockListeners = new Set<() => void>()
+
+export function setParentToken(token: string | null) {
+  parentToken = token
+}
+
+/** Appele quand le serveur refuse l'acces parent (jeton absent ou expire). */
+export function onParentLockRequired(cb: () => void): () => void {
+  parentLockListeners.add(cb)
+  return () => {
+    parentLockListeners.delete(cb)
+  }
+}
+
 function bearer(token: string): { headers: Record<string, string> } {
-  return { headers: { Authorization: `Bearer ${token}` } }
+  return { headers: { Authorization: `Bearer ${token}`, ...(parentToken ? { 'X-Parent-Token': parentToken } : {}) } }
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -169,6 +246,8 @@ export interface ProfileSummary {
   sessionLimitMin: number | null
   viewingSchedule: Record<string, string[]> | null
   isViewingBlocked?: boolean
+  /** Règle serveur « peut regarder maintenant ? » (pause, plages horaires, coucher) ; null = autorisé. */
+  viewingDenial?: 'BLOCKED' | 'OUTSIDE_SCHEDULE' | 'BEDTIME' | 'DAILY_LIMIT' | null
   searchDisabled?: boolean
   bedtimeStart?: string | null
   bedtimeEnd?: string | null
@@ -255,6 +334,7 @@ export interface PlaylistImportJob {
 
 export interface PlaylistDetail {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -359,11 +439,21 @@ export interface AccountLimits {
 
 export const api = {
   auth: {
+    /** Révoque le jeton de renouvellement côté serveur (best effort : l'appelant efface la session locale de toute façon). */
+    logout: (token: string, refreshToken: string) =>
+      request<void>('/auth/logout', {
+        method: 'POST',
+        headers: { ...bearer(token).headers, Cookie: `refresh_token=${refreshToken}` },
+      }),
+
     verifyParentPassword: (token: string, password: string) =>
-      request<{ verified: true }>('/auth/verify-parent-password', {
+      request<{ verified: true; parentToken: string; expiresIn: number }>('/auth/verify-parent-password', {
         method: 'POST',
         body: JSON.stringify({ password }),
         ...bearer(token),
+      }).then((r) => {
+        parentToken = r.parentToken
+        return r
       }),
 
     login: (data: { email: string; password: string }) =>
@@ -733,6 +823,7 @@ export const api = {
       token: string,
       id: string,
       data: {
+        profileId?: string
         name?: string
         description?: string
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'
@@ -884,6 +975,13 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
         ...bearer(token),
+      }),
+
+    /** Retrait sans session (déconnexion) : le jeton push est le secret de l'appareil, aucun jeton de compte requis. */
+    release: (deviceToken: string) =>
+      request<void>('/notifications/device-tokens/release', {
+        method: 'POST',
+        body: JSON.stringify({ token: deviceToken }),
       }),
 
     unregister: (token: string, deviceToken: string) =>
