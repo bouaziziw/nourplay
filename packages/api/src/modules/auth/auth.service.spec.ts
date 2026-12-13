@@ -122,6 +122,37 @@ describe('AuthService', () => {
 
       expect(prisma.user.create).not.toHaveBeenCalled()
     })
+
+    // Sécurité : l'inscription ne doit jamais prendre le contrôle d'un compte privilégié existant
+    // ni créer un compte privilégié activé sans validation de l'e-mail.
+    it('ne réinitialise jamais le mot de passe d\'un compte admin configuré (pas de prise de contrôle)', async () => {
+      process.env.ADMIN_EMAILS = 'root@example.com'
+      try {
+        prisma.user.findUnique.mockResolvedValue({ id: 'admin-id', role: 'ADMIN' })
+        await expect(
+          service.register({ email: 'Root@Example.com', password: 'AttackerPass1!', role: UserRole.PARENT, locale: 'fr' }),
+        ).rejects.toThrow(ConflictException)
+        expect(prisma.user.update).not.toHaveBeenCalled()
+        expect(prisma.user.create).not.toHaveBeenCalled()
+      } finally {
+        delete process.env.ADMIN_EMAILS
+      }
+    })
+
+    it('crée un compte à l\'e-mail privilégié en PARENT / PENDING, sans activation automatique', async () => {
+      process.env.ADMIN_EMAILS = 'root@example.com'
+      try {
+        prisma.user.findUnique.mockResolvedValue(null)
+        prisma.user.create.mockResolvedValue({ id: 'u1', email: 'root@example.com', role: 'PARENT', status: 'PENDING' })
+        await service.register({ email: 'root@example.com', password: 'TestPassword1!', role: UserRole.PARENT, locale: 'fr' })
+        const data = prisma.user.create.mock.calls[0][0].data
+        expect(data.role).toBe('PARENT')
+        expect(data.status).toBe('PENDING')
+        expect(data.emailVerified).toBe(false)
+      } finally {
+        delete process.env.ADMIN_EMAILS
+      }
+    })
   })
 
   describe('verifyEmail', () => {

@@ -1,3 +1,4 @@
+import { configuredRoleFor } from '../../common/privileged-accounts'
 import {
   Injectable,
   NotFoundException,
@@ -78,19 +79,10 @@ export class UserService implements OnModuleInit {
       select: { id: true, email: true, role: true, locale: true, weeklyDigestEnabled: true, createdAt: true, emailVerified: true, twoFactorEnabled: true, parentPinHash: true },
     })
     if (!user) throw new NotFoundException('Utilisateur introuvable')
-    if (user.email.trim().toLowerCase() === 'bouaziziw@gmail.com' && user.role !== 'ADMIN') {
-      await this.prisma.user.update({
-        where: { id },
-        data: { role: 'ADMIN', emailVerified: true },
-      })
-      user.role = 'ADMIN'
-    }
-    if (user.email.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
-      await this.prisma.user.update({
-        where: { id },
-        data: { role: 'MODERATOR', emailVerified: true },
-      })
-      user.role = 'MODERATOR'
+    const promoted = configuredRoleFor(user.email, user.emailVerified)
+    if (promoted && user.role !== promoted && user.role !== 'ADMIN') {
+      await this.prisma.user.update({ where: { id }, data: { role: promoted } })
+      user.role = promoted
     }
     const { parentPinHash, ...safeUser } = user
     return { ...safeUser, parentPinConfigured: Boolean(parentPinHash) }

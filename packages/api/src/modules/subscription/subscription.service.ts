@@ -1,3 +1,4 @@
+import { isConfiguredModeratorEmail } from '../../common/privileged-accounts'
 import {
   Injectable, NotFoundException, BadRequestException, OnModuleInit, ServiceUnavailableException,
 } from '@nestjs/common'
@@ -155,7 +156,7 @@ export class SubscriptionService implements OnModuleInit {
     const planSlug = isActive && sub?.plan.slug ? sub.plan.slug : 'free'
     const limits = SubscriptionService.PLAN_LIMITS[planSlug] ?? this.premiumLimits
 
-    const isModeratorOrAdmin = user?.role === 'MODERATOR' || user?.role === 'ADMIN' || user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com'
+    const isModeratorOrAdmin = user?.role === 'MODERATOR' || user?.role === 'ADMIN' || isConfiguredModeratorEmail(user?.email)
     const maxPlaylists = isModeratorOrAdmin ? 999 : limits.maxPlaylists
     const maxProfiles = isModeratorOrAdmin ? 999 : limits.maxProfiles
 

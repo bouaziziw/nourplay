@@ -1,3 +1,4 @@
+import { isConfiguredModeratorEmail } from '../../common/privileged-accounts'
 import {
   Injectable,
   NotFoundException,
@@ -242,10 +243,10 @@ export class PlaylistService {
         where: { id: userId },
         select: { role: true, email: true },
       })
-      if (user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+      if (isConfiguredModeratorEmail(user?.email) && user?.role !== 'MODERATOR' && user?.role !== 'ADMIN') {
         await this.prisma.user.update({
           where: { id: userId },
-          data: { role: 'MODERATOR', emailVerified: true },
+          data: { role: 'MODERATOR' },
         })
         role = 'MODERATOR'
       } else if (user?.role) {
@@ -1468,10 +1469,10 @@ export class PlaylistService {
         where: { id: userId },
         select: { role: true, email: true },
       })
-      if (user?.email?.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+      if (isConfiguredModeratorEmail(user?.email) && user?.role !== 'MODERATOR' && user?.role !== 'ADMIN') {
         await this.prisma.user.update({
           where: { id: userId },
-          data: { role: 'MODERATOR', emailVerified: true },
+          data: { role: 'MODERATOR' },
         })
         role = 'MODERATOR'
       } else if (user?.role) {
