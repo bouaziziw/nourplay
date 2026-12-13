@@ -363,8 +363,18 @@ export class UserService implements OnModuleInit {
         select: PIN_SELECT,
       })
       if (!profile) throw new NotFoundException('Profil introuvable')
+      // Règle serveur « peut-il regarder maintenant ? » (pause, plages horaires, coucher) : les clients
+      // l'appliquent telle quelle au lieu de réimplémenter l'heure du coucher. La limite quotidienne reste
+      // gérée par le temps regardé.
+      const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } })
+      const viewingDenial = getViewingDenial({
+        isViewingBlocked: profile.isViewingBlocked,
+        viewingSchedule: profile.viewingSchedule as Record<string, string[]> | null,
+        bedtimeStart: profile.bedtimeStart,
+        bedtimeEnd: profile.bedtimeEnd,
+      }, new Date(), owner?.timezone)
       // serverTime lets clients measure realtime latency without trusting their own clock.
-      return { ...profile, serverTime: Date.now() }
+      return { ...profile, viewingDenial, serverTime: Date.now() }
     } catch (err: any) {
       if (err instanceof NotFoundException) throw err
       if (err?.message?.includes('is_viewing_blocked') || err?.code === 'P2021' || err?.code === 'P2022') {
@@ -648,7 +658,8 @@ export class UserService implements OnModuleInit {
       bedtimeStart: profile.bedtimeStart,
       bedtimeEnd: profile.bedtimeEnd,
     }, new Date(), profile.user?.timezone)
-    if (denial) throw viewingDenied(denial)
+    // Un visionnage qui a réellement eu lieu est toujours enregistré (historique parent et totaux
+    // journaliers fiables) ; le refus est renvoyé APRÈS l'écriture pour que le client arrête la lecture.
 
     const entry = await this.prisma.watchHistory.create({
       data: {
@@ -706,6 +717,8 @@ export class UserService implements OnModuleInit {
       dto.durationWatchedSec,
     ).catch(() => {})
 
+    // Le visionnage est enregistré ci-dessus ; si le profil n'avait plus le droit de regarder, on le signale.
+    if (denial) throw viewingDenied(denial)
     return entry
   }
 
