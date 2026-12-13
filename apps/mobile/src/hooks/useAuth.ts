@@ -9,6 +9,7 @@ import {
   REFRESH_KEY,
   refreshMobileAccessToken,
   invalidateMobileSession,
+  refreshDetached,
   setMobileAuthCallbacks,
   TOKEN_KEY,
   USER_KEY,
@@ -99,6 +100,8 @@ export function useAuthState() {
   }, [])
 
   const clearSession = useCallback(async () => {
+    // Synchronous, before any await: a refresh already in flight can no longer write tokens back.
+    invalidateMobileSession()
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
@@ -176,6 +179,7 @@ export function useAuthState() {
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.auth.login({ email, password })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -188,6 +192,7 @@ export function useAuthState() {
 
   const loginWith2fa = useCallback(async (userId: string, code: string) => {
     const result = await api.auth.loginWith2fa({ userId, code })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -196,6 +201,7 @@ export function useAuthState() {
 
   const loginWithMagicLink = useCallback(async (token: string) => {
     const result = await api.auth.verifyMagicLink(token)
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -203,12 +209,26 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
-    // Order matters: unregister the device with the still-valid token first (best effort), then cut the
-    // session so no in-flight refresh can bring it back.
-    const current = state.token
-    if (current) await unregisterPushToken(current).catch(() => {})
-    invalidateMobileSession()
+    // Snapshot of the outgoing session, taken before anything is cleared.
+    const accessAtLogout = state.token
+    const refreshAtLogout = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
+    // 1) End the session now (invalidates pending refreshes synchronously, clears local credentials).
     await clearSession()
+    // 2) Best-effort server cleanup from the snapshot. An expired access token is renewed with an isolated
+    //    refresh that never touches the live (already signed-out) session.
+    let access = accessAtLogout
+    let refresh = refreshAtLogout
+    if (refresh && (!access || isJwtExpiringSoon(access, 30))) {
+      const renewed = await refreshDetached(refresh)
+      if (renewed) {
+        access = renewed.accessToken
+        refresh = renewed.refreshToken
+      }
+    }
+    if (access) {
+      await unregisterPushToken(access).catch(() => {})
+      if (refresh) await api.auth.logout(access, refresh).catch(() => {})
+    }
   }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {

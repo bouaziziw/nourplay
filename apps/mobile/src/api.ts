@@ -33,6 +33,31 @@ export function setMobileAuthCallbacks(callbacks: {
 }
 
 /**
+ * One-off refresh for the cleanup of a session that was just ended (push unregistration, server logout).
+ * Works on a credentials snapshot only: no SecureStore write, no auth callback, never touches the live
+ * session, so it cannot bring a signed-out account back.
+ */
+export async function refreshDetached(refreshToken: string): Promise<{ accessToken: string; refreshToken: string } | null> {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Cookie: `refresh_token=${refreshToken}`, 'X-Refresh-Token': refreshToken },
+      body: JSON.stringify({ refreshToken }),
+    })
+    if (!res.ok) return null
+    const data = await res.json().catch(() => null) as { accessToken?: string; refreshToken?: string } | null
+    return data?.accessToken ? { accessToken: data.accessToken, refreshToken: data.refreshToken ?? refreshToken } : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+/**
  * Ends the current session for refresh purposes: any in-flight refresh is aborted and its result is
  * discarded, so a slow response can no longer restore tokens after the user logged out.
  */
@@ -407,6 +432,13 @@ export interface AccountLimits {
 
 export const api = {
   auth: {
+    /** Révoque le jeton de renouvellement côté serveur (best effort : l'appelant efface la session locale de toute façon). */
+    logout: (token: string, refreshToken: string) =>
+      request<void>('/auth/logout', {
+        method: 'POST',
+        headers: { ...bearer(token).headers, Cookie: `refresh_token=${refreshToken}` },
+      }),
+
     verifyParentPassword: (token: string, password: string) =>
       request<{ verified: true; parentToken: string; expiresIn: number }>('/auth/verify-parent-password', {
         method: 'POST',
