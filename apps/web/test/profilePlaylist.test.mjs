@@ -43,3 +43,21 @@ test('parent history requests carry the parent token and re-lock on PARENT_UNLOC
   assert.match(s, /'X-Parent-Token': parent/)
   assert.match(s, /PARENT_UNLOCK_REQUIRED/)
 })
+
+test('icon-only back buttons have an accessible name', () => {
+  for (const p of [
+    'app/[locale]/dashboard/playlists/new/page.tsx',
+    'app/[locale]/dashboard/playlists/[id]/edit/page.tsx',
+    'app/[locale]/dashboard/profiles/new/page.tsx',
+    'app/[locale]/dashboard/profiles/[id]/page.tsx',
+    'app/[locale]/dashboard/videos/new/page.tsx',
+  ]) {
+    assert.match(read(p), /aria-label="Retour" onClick=\{\(\) => router\.back\(\)\}/, p)
+  }
+})
+
+test('dashboard header can shrink on small screens (no horizontal page overflow)', () => {
+  const s = read('app/[locale]/dashboard/layout.tsx')
+  assert.match(s, /min-w-0 items-center gap-1 overflow-x-auto/)
+  assert.match(s, /min-w-0 max-w-full items-center gap-4/)
+})
