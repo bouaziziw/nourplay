@@ -87,3 +87,9 @@ Conséquence produit : après un changement d'e-mail, l'utilisateur est déconne
 Corrigés : redirection de connexion non validée (haute), échappement HTML des e-mails, jetons d'authentification dans les logs de préversion, reprise d'import par un éditeur révoqué, routes de contrôle parental accessibles avec le seul jeton de compte (`updateProfile`, `deleteProfile`, `block-viewing`, `reactivate`, `add-time`, `disable-timer` exigent maintenant `ParentModeGuard`).
 Conséquence produit : une action parentale juste après la connexion redemande le mot de passe/PIN parent une fois (les clients envoient déjà `X-Parent-Token` et se reverrouillent sur `PARENT_UNLOCK_REQUIRED`).
 Restent ouverts : heure du coucher non appliquée à la lecture (client + `status` à adapter) ; mobile : renouvellement de session après déconnexion, désinscription des notifications push à la déconnexion.
+
+## Passe 5 — notifications push après déconnexion (finding Vercel n° 4)
+
+- **Faille résiduelle :** le retrait de l'appareil exigeait un jeton de compte valide ; hors ligne ou avec un jeton d'accès expiré, il échouait en silence et l'appareil restait abonné aux alertes de l'ancien foyer.
+- **Correctif :** `POST /notifications/device-tokens/release` (public, limité à 20/min, jeton Expo validé par motif, champs en trop refusés) supprime l'abonnement par jeton. Le jeton push est le secret de l'appareil et la suppression ne fait que réduire les notifications. Côté mobile, le jeton est marqué « à retirer » dans le stockage sécurisé, envoyé à la déconnexion et réessayé à chaque démarrage tant qu'il n'a pas réussi ; une reconnexion du même téléphone annule le retrait en attente.
+- **Tests :** unitaire du service, 3 tests HTTP (public, jeton valide, jeton ou champ invalide).

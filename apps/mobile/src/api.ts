@@ -977,6 +977,13 @@ export const api = {
         ...bearer(token),
       }),
 
+    /** Retrait sans session (déconnexion) : le jeton push est le secret de l'appareil, aucun jeton de compte requis. */
+    release: (deviceToken: string) =>
+      request<void>('/notifications/device-tokens/release', {
+        method: 'POST',
+        body: JSON.stringify({ token: deviceToken }),
+      }),
+
     unregister: (token: string, deviceToken: string) =>
       request<{ unregistered: boolean }>('/notifications/device-tokens/unregister', {
         method: 'DELETE',

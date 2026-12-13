@@ -6,8 +6,9 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { NotificationService } from './notification.service'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
+import { Public } from '../../common/decorators/public.decorator'
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator'
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsIn, Min, Max, ValidateNested } from 'class-validator'
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsIn, Min, Max, ValidateNested, MaxLength, Matches } from 'class-validator'
 import { Transform, Type } from 'class-transformer'
 import { NotificationFrequency } from '@nourplay/db'
 
@@ -45,6 +46,12 @@ class RegisterTokenDto {
 
 class UnregisterTokenDto {
   @IsString()
+  token!: string
+}
+
+class ReleaseTokenDto {
+  @IsString() @MaxLength(200)
+  @Matches(/^(Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$/, { message: 'Token push invalide' })
   token!: string
 }
 
@@ -139,6 +146,20 @@ export class NotificationController {
   @ApiOperation({ summary: 'Supprimer un token push Expo' })
   unregisterToken(@CurrentUser() user: JwtPayload, @Body() dto: UnregisterTokenDto) {
     return this.notificationService.unregisterToken(user.sub, dto.token)
+  }
+
+  /**
+   * Retire un appareil sans session. Utilisé à la déconnexion, quand le jeton d'accès a expiré ou que le
+   * téléphone était hors ligne. Le jeton push est un secret propre à l'appareil (non devinable) et la
+   * suppression ne fait que réduire les notifications : aucune donnée n'est exposée ni modifiée.
+   */
+  @Public()
+  @Post('device-tokens/release')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: 'Retirer un token push sans session (déconnexion)' })
+  async releaseToken(@Body() dto: ReleaseTokenDto) {
+    await this.notificationService.releaseToken(dto.token)
   }
 
   // ── Web Push ──────────────────────────────────────────────────
