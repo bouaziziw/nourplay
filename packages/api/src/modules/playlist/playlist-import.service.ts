@@ -258,6 +258,17 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
       return job
     }
 
+    // Réautorisation avant tout traitement (y compris en arrière-plan) : si le propriétaire de la tâche
+    // n'a plus l'écriture sur la playlist (partage révoqué, playlist supprimée), l'import est annulé.
+    if (!(await this.canWritePlaylist(job.userId, job.playlistId))) {
+      const cancelled = await this.prisma.playlistImportJob.update({
+        where: { id: jobId },
+        data: { status: PlaylistImportStatus.CANCELLED, lastError: 'Accès à la playlist révoqué' },
+      })
+      await this.cacheJobSnapshot(cancelled)
+      return cancelled
+    }
+
     let currentJob = await this.prisma.playlistImportJob.update({
       where: { id: jobId },
       data: { status: PlaylistImportStatus.PROCESSING, lastError: null },
@@ -642,6 +653,8 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     if (job.status === PlaylistImportStatus.COMPLETED) {
       return job
     }
+    // Droit actuel d'écriture (un éditeur révoqué ne peut pas reprendre un import déjà créé).
+    await this.assertPlaylistWritable(userId, job.playlistId)
     const updated = await this.prisma.playlistImportJob.update({
       where: { id: jobId },
       data: { status: PlaylistImportStatus.QUEUED, lastError: null },
@@ -656,6 +669,15 @@ export class PlaylistImportService implements OnModuleInit, OnModuleDestroy {
     }
     await this.dispatchJob(jobId)
     return updated
+  }
+
+  private async canWritePlaylist(userId: string, playlistId: string): Promise<boolean> {
+    try {
+      await this.assertPlaylistWritable(userId, playlistId)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private async assertPlaylistWritable(userId: string, playlistId: string) {
