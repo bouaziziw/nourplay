@@ -38,24 +38,24 @@ export function Logo({
         style={{
           width: iconSize,
           height: iconSize,
-          background: 'linear-gradient(135deg, #1c90d8 0%, #1570a8 100%)',
+          background: 'linear-gradient(135deg, #4cc3ff 0%, #1c90d8 50%, #0f4fa8 100%)',
           boxShadow: '0 4px 12px rgba(28, 144, 216, 0.28)',
         }}
       >
         <svg
-          viewBox="0 0 512 512"
-          width={iconSize * 0.72}
-          height={iconSize * 0.72}
+          viewBox="0 0 1024 1024"
+          width={iconSize * 0.78}
+          height={iconSize * 0.78}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
         >
-          {/* Play triangle */}
-          <polygon points="170,130 170,382 382,256" fill="#ffffff" />
-          {/* Star accent */}
-          <circle cx="380" cy="130" r="46" fill="#fbbf24" />
-          <polygon
-            points="380,94 388,122 416,122 393,140 401,168 380,150 359,168 367,140 344,122 372,122"
-            fill="#ffffff"
+          {/* Play triangle (rounded, optically centred) */}
+          <polygon points="381,288 381,736 773,512" fill="#ffffff" stroke="#ffffff" strokeWidth="64" strokeLinejoin="round" />
+          {/* Sparkle accent */}
+          <path
+            d="M800,150 C800,214 838,252 902,252 C838,252 800,290 800,354 C800,290 762,252 698,252 C762,252 800,214 800,150 Z"
+            fill="#fcd34d"
           />
         </svg>
       </div>

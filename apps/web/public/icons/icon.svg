@@ -1,8 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#1c90d8"/>
-  <!-- Play triangle -->
-  <polygon points="192,160 192,352 368,256" fill="#ffffff"/>
-  <!-- Star accent -->
-  <circle cx="368" cy="144" r="40" fill="#fbbf24"/>
-  <polygon points="368,112 375,136 400,136 380,152 387,176 368,160 349,176 356,152 336,136 361,136" fill="#ffffff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#4cc3ff"/><stop offset="0.5" stop-color="#1c90d8"/><stop offset="1" stop-color="#0f4fa8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.18" r="0.7">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff1a8"/><stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs><rect width="1024" height="1024" rx="232" fill="url(#bg)"/><rect width="1024" height="1024" rx="232" fill="url(#glow)"/><polygon points="381,288 381,736 773,512" fill="#ffffff" stroke="#ffffff" stroke-width="64" stroke-linejoin="round"/><path d="M800,150 C800,214 838,252 902,252 C838,252 800,290 800,354 C800,290 762,252 698,252 C762,252 800,214 800,150 Z" fill="url(#spark)"/></svg>

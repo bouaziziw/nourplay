@@ -77,3 +77,10 @@ test('mobile/TV blocked view shows the exact server reason, not always "pause pa
   assert.match(rt, /VIEWING_DENIAL_COPY\[childCtx\?\.session\?\.viewingDenial \?\? 'BLOCKED'\]/)
   assert.doesNotMatch(rt, /Visionnage interrompu<\/Text>/)
 })
+
+test('"Qui regarde ?" shows no profile picture on mobile/TV', () => {
+  const s = src('screens/child/ProfileSelectorScreen.tsx')
+  assert.doesNotMatch(s, /OptimizedImage/)
+  assert.doesNotMatch(s, /avatarKey/)
+  assert.match(s, /Qui regarde \?/)
+})
