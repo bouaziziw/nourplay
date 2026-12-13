@@ -370,7 +370,21 @@ describe('UserService', () => {
       const profile = { id: 'p-1', displayName: 'Alice' }
       prisma.childProfile.findFirst.mockResolvedValue(profile)
 
-      expect(await service.getProfile('u-1', 'p-1')).toEqual({ ...profile, serverTime: expect.any(Number) })
+      expect(await service.getProfile('u-1', 'p-1')).toEqual({ ...profile, viewingDenial: null, serverTime: expect.any(Number) })
+    })
+
+    it('expose la règle serveur : pendant l\'heure du coucher, viewingDenial = BEDTIME (appliquée par tous les clients)', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.setSystemTime(new Date('2024-01-15T22:00:00')) // dans 20:30 -> 07:00
+        prisma.user.findUnique.mockResolvedValue({ timezone: null })
+        prisma.childProfile.findFirst.mockResolvedValue({ id: 'p-1', bedtimeStart: '20:30', bedtimeEnd: '07:00', isViewingBlocked: false })
+        expect((await service.getProfile('u-1', 'p-1')).viewingDenial).toBe('BEDTIME')
+        vi.setSystemTime(new Date('2024-01-15T12:00:00'))
+        expect((await service.getProfile('u-1', 'p-1')).viewingDenial).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('throws NotFoundException when profile not found', async () => {
@@ -627,6 +641,22 @@ describe('UserService', () => {
       await expect(
         service.recordWatchEvent('u-1', 'p-1', { videoId: 'bad', durationWatchedSec: 0, completed: false }),
       ).rejects.toThrow(NotFoundException)
+    })
+
+    it('pendant l\'heure du coucher, le visionnage réel est enregistré PUIS refusé (historique et totaux préservés)', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.setSystemTime(new Date('2024-01-15T22:00:00'))
+        prisma.childProfile.findFirst.mockResolvedValue({ id: 'p-1', bedtimeStart: '20:30', bedtimeEnd: '07:00' })
+        prisma.video.findUnique.mockResolvedValue({ id: 'v-1', validationStatus: 'APPROVED' })
+        prisma.watchHistory.create.mockResolvedValue({ id: 'wh-1' })
+        await expect(
+          service.recordWatchEvent('u-1', 'p-1', { videoId: 'v-1', durationWatchedSec: 60, completed: false }),
+        ).rejects.toMatchObject({ response: { code: 'VIEWING_DENIED', reason: 'BEDTIME' } })
+        expect(prisma.watchHistory.create).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     describe('viewing schedule enforcement', () => {

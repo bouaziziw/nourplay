@@ -237,8 +237,12 @@ export default function WatchScreen({ route, navigation }: Props) {
       deviceType: Platform.OS,
       deviceName: isTV ? 'Android TV' : `Mobile ${Platform.OS}`,
       actionType: 'WATCH',
-    }).catch(() => {})
-  }, [auth?.token, childCtx?.session?.profileId, videoId, isTV])
+    }).catch((err: unknown) => {
+      // Pause, plage horaire ou heure du coucher refusées par le serveur : on arrête la lecture.
+      const kind = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+      if (kind) childCtx?.applyRemoteState({ isViewingBlocked: true })
+    })
+  }, [auth?.token, childCtx, videoId, isTV])
 
   // Parent block/unblock/limit changes are applied app-wide by ChildRealtimeBridge (AppNavigator),
   // which unmounts this screen (and playback) while viewing is paused.

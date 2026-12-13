@@ -189,6 +189,8 @@ export interface ProfileSummary {
   sessionLimitMin: number | null
   viewingSchedule: Record<string, string[]> | null
   isViewingBlocked?: boolean
+  /** Règle serveur « peut regarder maintenant ? » (pause, plages horaires, coucher) ; null = autorisé. */
+  viewingDenial?: 'BLOCKED' | 'OUTSIDE_SCHEDULE' | 'BEDTIME' | 'DAILY_LIMIT' | null
   searchDisabled?: boolean
   bedtimeStart?: string | null
   bedtimeEnd?: string | null

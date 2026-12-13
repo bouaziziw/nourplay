@@ -130,7 +130,9 @@ export default function ChildWatchPage() {
       deviceName: typeof navigator !== 'undefined' ? navigator.platform || 'Navigateur Web' : 'Web',
       actionType: 'WATCH',
     }).catch((err: unknown) => {
-      if (err instanceof Error && (err.message.includes('pause') || err.message.includes('bloqué'))) {
+      // Toute interdiction serveur (pause, plage horaire, coucher) arrête la lecture.
+      const denial = err instanceof ApiError ? classifyViewingDenial(err.status, err.message, err) : null
+      if (denial || (err instanceof Error && (err.message.includes('pause') || err.message.includes('bloqué')))) {
         updateViewingBlocked(true)
       }
     })
