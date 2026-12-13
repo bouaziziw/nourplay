@@ -16,7 +16,7 @@ import {
   ApiError,
 } from '../api'
 import { isJwtExpiringSoon } from '../utils/token'
-import { unregisterPushToken } from './usePushNotifications'
+import { releasePushToken } from './usePushNotifications'
 
 interface User {
   id: string
@@ -214,8 +214,10 @@ export function useAuthState() {
     const refreshAtLogout = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
     // 1) End the session now (invalidates pending refreshes synchronously, clears local credentials).
     await clearSession()
-    // 2) Best-effort server cleanup from the snapshot. An expired access token is renewed with an isolated
-    //    refresh that never touches the live (already signed-out) session.
+    // 2) Stop pushing to this device. Needs no account credentials and is retried on next launch if offline.
+    await releasePushToken().catch(() => {})
+    // 3) Revoke the refresh token server-side from the snapshot. An expired access token is renewed with an
+    //    isolated refresh that never touches the live (already signed-out) session.
     let access = accessAtLogout
     let refresh = refreshAtLogout
     if (refresh && (!access || isJwtExpiringSoon(access, 30))) {
@@ -225,10 +227,7 @@ export function useAuthState() {
         refresh = renewed.refreshToken
       }
     }
-    if (access) {
-      await unregisterPushToken(access).catch(() => {})
-      if (refresh) await api.auth.logout(access, refresh).catch(() => {})
-    }
+    if (access && refresh) await api.auth.logout(access, refresh).catch(() => {})
   }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {

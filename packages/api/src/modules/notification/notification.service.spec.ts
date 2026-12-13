@@ -91,4 +91,11 @@ describe('NotificationService', () => {
       })
     })
   })
+
+  describe('releaseToken', () => {
+    it('supprime l\'abonnement par jeton, sans condition de compte (déconnexion sans session)', async () => {
+      await service.releaseToken('ExponentPushToken[abc123]')
+      expect(prisma.deviceToken.deleteMany).toHaveBeenCalledWith({ where: { token: 'ExponentPushToken[abc123]' } })
+    })
+  })
 })

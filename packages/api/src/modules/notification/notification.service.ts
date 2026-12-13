@@ -353,6 +353,11 @@ export class NotificationService {
     return { unregistered: true }
   }
 
+  /** Supprime ce jeton quel que soit le compte (appelé sans session, à la déconnexion). */
+  async releaseToken(token: string) {
+    await this.prisma.deviceToken.deleteMany({ where: { token } })
+  }
+
   // ── Push delivery ─────────────────────────────────────────────
 
   private async sendPushToUser(userId: string, type: string, payload: Record<string, unknown>) {

@@ -19,14 +19,31 @@ let handlerConfigured = false
 // Token Expo enregistré pour la session courante : sert à le retirer à la déconnexion.
 let registeredPushToken: string | null = null
 
-/** Retire ce téléphone des notifications du compte (à appeler AVANT d'effacer la session). */
-export async function unregisterPushToken(accessToken: string): Promise<void> {
-  // Le jeton est aussi gardé en stockage sécurisé : il survit à un redémarrage de l'appli avant la déconnexion.
+const PENDING_RELEASE_KEY = 'nourplay_push_release_pending'
+
+/**
+ * Retire ce téléphone des notifications du compte qui se déconnecte. Sans session ni jeton de compte : le
+ * jeton push est marqué « à retirer » (stockage sécurisé) puis envoyé ; s'il échoue (hors ligne), il reste
+ * en attente et `flushPendingPushRelease` le réessaie au prochain démarrage.
+ */
+export async function releasePushToken(): Promise<void> {
   const token = registeredPushToken ?? (await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null))
   registeredPushToken = null
   await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY).catch(() => {})
-  if (!token) return
-  await api.deviceTokens.unregister(accessToken, token)
+  if (token) await SecureStore.setItemAsync(PENDING_RELEASE_KEY, token).catch(() => {})
+  await flushPendingPushRelease()
+}
+
+/** Réessaie un retrait resté en attente (téléphone hors ligne à la déconnexion). Silencieux en cas d'échec. */
+export async function flushPendingPushRelease(): Promise<void> {
+  const pending = await SecureStore.getItemAsync(PENDING_RELEASE_KEY).catch(() => null)
+  if (!pending) return
+  try {
+    await api.deviceTokens.release(pending)
+    await SecureStore.deleteItemAsync(PENDING_RELEASE_KEY).catch(() => {})
+  } catch {
+    // Toujours hors ligne : le jeton reste en attente.
+  }
 }
 
 function getNotificationsModule(): typeof NotificationsTypes | null {
@@ -83,9 +100,11 @@ export function usePushNotifications(accessToken: string | null) {
   const registeredRef = useRef(false)
 
   useEffect(() => {
-    // Déconnecté : on réarme l'enregistrement pour le prochain compte (le flag n'est plus collant).
+    // Déconnecté : on réarme l'enregistrement pour le prochain compte (le flag n'est plus collant) et on
+    // réessaie un retrait resté en attente.
     if (!accessToken) {
       registeredRef.current = false
+      void flushPendingPushRelease()
       return
     }
     if (registeredRef.current || isExpoGo) return
@@ -171,6 +190,8 @@ async function registerForPushNotificationsAsync(accessToken: string): Promise<s
   const token = tokenData.data
   const platform = Platform.OS === 'ios' ? 'ios' : 'android'
 
+  // Le même téléphone se reconnecte : annuler un retrait en attente, sinon il supprimerait ce nouvel abonnement.
+  await SecureStore.deleteItemAsync(PENDING_RELEASE_KEY).catch(() => {})
   await api.deviceTokens.register(accessToken, { token, platform })
   return token
 }
