@@ -99,6 +99,8 @@ export function useAuthState() {
   }, [])
 
   const clearSession = useCallback(async () => {
+    // Synchronous, before any await: a refresh already in flight can no longer write tokens back.
+    invalidateMobileSession()
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
     await SecureStore.deleteItemAsync(USER_KEY).catch(() => {})
@@ -176,6 +178,7 @@ export function useAuthState() {
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.auth.login({ email, password })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -188,6 +191,7 @@ export function useAuthState() {
 
   const loginWith2fa = useCallback(async (userId: string, code: string) => {
     const result = await api.auth.loginWith2fa({ userId, code })
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -196,6 +200,7 @@ export function useAuthState() {
 
   const loginWithMagicLink = useCallback(async (token: string) => {
     const result = await api.auth.verifyMagicLink(token)
+    invalidateMobileSession()
     if (result.refreshToken) {
       await SecureStore.setItemAsync(REFRESH_KEY, result.refreshToken)
     }
@@ -203,12 +208,12 @@ export function useAuthState() {
   }, [loadUser])
 
   const logout = useCallback(async () => {
-    // Order matters: unregister the device with the still-valid token first (best effort), then cut the
-    // session so no in-flight refresh can bring it back.
-    const current = state.token
-    if (current) await unregisterPushToken(current).catch(() => {})
-    invalidateMobileSession()
+    const previous = state.token
+    // End the session first (invalidates pending refreshes synchronously), THEN tell the server to stop
+    // pushing to this device with the token captured before logout. Waiting on the network first left a
+    // window where a late refresh response could restore the account.
     await clearSession()
+    if (previous) await unregisterPushToken(previous).catch(() => {})
   }, [clearSession, state.token])
 
   const unlockParentMode = useCallback(async (password: string) => {
