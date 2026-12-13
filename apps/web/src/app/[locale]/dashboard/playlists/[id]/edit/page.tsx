@@ -6,7 +6,7 @@ import { useLocale } from 'next-intl'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { useAuth } from '../../../../../../hooks/useAuth'
-import { useAccountLimits } from '../../../../../../hooks/useAccountLimits'
+import { useAccountLimits, isMoveBlockedByLimit } from '../../../../../../hooks/useAccountLimits'
 import { api, PlaylistDetail, PlaylistImportJob, PlaylistVideo, VideoSearchResult, PlaylistAccess } from '../../../../../../lib/api'
 import { RemoteImage } from '../../../../../../components/RemoteImage'
 import { VirtualizedVideoList } from '../../../../../../components/VirtualizedVideoList'
@@ -47,6 +47,8 @@ export default function EditPlaylistPage() {
   const { limits, profiles } = useAccountLimits(token)
   // Une playlist est toujours rattachée à un profil : le choix est obligatoire avant d'enregistrer.
   const [profileId, setProfileId] = useState('')
+  // Profile the playlist belongs to on the server: only moving elsewhere consumes another profile's quota.
+  const [originalProfileId, setOriginalProfileId] = useState('')
 
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null)
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
@@ -185,6 +187,7 @@ export default function EditPlaylistPage() {
         setVideoPages(vPage.pages)
         const { category, cleanDescription } = unpackPlaylistDescription(pl.description, pl.name)
         setProfileId(pl.profileId ?? '')
+        setOriginalProfileId(pl.profileId ?? '')
         setMeta({
           name: pl.name,
           description: cleanDescription,
@@ -326,6 +329,11 @@ export default function EditPlaylistPage() {
       const packedDesc = packPlaylistDescription(meta.category, meta.description)
       if (!profileId) {
         setError('Choisissez un profil : une playlist doit être rattachée à un profil.')
+        setSaving(false)
+        return
+      }
+      if (isMoveBlockedByLimit(limits, profileId, originalProfileId)) {
+        setError(`Limite atteinte : ${limits?.playlists.max} playlists maximum par profil. Passez à Premium.`)
         setSaving(false)
         return
       }
@@ -670,12 +678,17 @@ export default function EditPlaylistPage() {
               >
                 {!profileId && <option value="">Choisir un profil…</option>}
                 {profiles.map(p => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.id} disabled={isMoveBlockedByLimit(limits, p.id, originalProfileId)}>
                     {p.displayName}
                     {limits?.playlists.max != null ? ` — ${limits.playlists.byProfile?.[p.id] ?? 0}/${limits.playlists.max} playlists` : ''}
                   </option>
                 ))}
               </select>
+              {isMoveBlockedByLimit(limits, profileId, originalProfileId) && (
+                <p role="alert" className="mt-1 text-xs text-amber-700">
+                  Limite atteinte : {limits?.playlists.max} playlists maximum par profil. Passez à Premium.
+                </p>
+              )}
             </div>
 
             <div>

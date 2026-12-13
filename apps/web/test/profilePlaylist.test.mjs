@@ -61,3 +61,13 @@ test('dashboard header can shrink on small screens (no horizontal page overflow)
   assert.match(s, /min-w-0 items-center gap-1 overflow-x-auto/)
   assert.match(s, /min-w-0 max-w-full items-center gap-4/)
 })
+
+test('edit playlist page disables a full target profile, warns, and guards the save', () => {
+  const s = read('app/[locale]/dashboard/playlists/[id]/edit/page.tsx')
+  assert.match(s, /setOriginalProfileId\(pl\.profileId \?\? ''\)/)
+  assert.match(s, /disabled=\{isMoveBlockedByLimit\(limits, p\.id, originalProfileId\)\}/)
+  assert.match(s, /if \(isMoveBlockedByLimit\(limits, profileId, originalProfileId\)\)/)
+  assert.match(s, /Limite atteinte : \{limits\?\.playlists\.max\} playlists maximum par profil/)
+  const h = read('hooks/useAccountLimits.ts')
+  assert.match(h, /if \(!targetProfileId \|\| targetProfileId === currentProfileId\) return false/)
+})
