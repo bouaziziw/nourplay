@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isPlaylistLimitReached, isProfileLimitReached, playlistCountFor } from '../src/utils/accountLimits.ts'
+import { isMoveBlockedByLimit, isPlaylistLimitReached, isProfileLimitReached, playlistCountFor } from '../src/utils/accountLimits.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const src = (p: string) => fs.readFileSync(path.join(here, '../src', p), 'utf8')
@@ -53,4 +53,20 @@ test('create-profile screen disables at the free limit and returns to playlist c
 test('TV (Android TV build) shares these screens and uses focusable controls', () => {
   const s = src('screens/parent/ParentPlaylistEditScreen.tsx')
   assert.match(s, /hasTVPreferredFocus=\{isTV && selected\}/)
+})
+
+test('moving a playlist: a full target profile is blocked, its own profile never is', () => {
+  const l = free(2, { a: 5, b: 1 })
+  assert.equal(isMoveBlockedByLimit(l, 'a', 'b'), true, 'moving into a full profile is refused')
+  assert.equal(isMoveBlockedByLimit(l, 'b', 'a'), false, 'moving into a profile with room is fine')
+  assert.equal(isMoveBlockedByLimit(l, 'a', 'a'), false, 'a playlist already in the full profile can still be edited')
+  assert.equal(isMoveBlockedByLimit(l, '', 'a'), false)
+  assert.equal(isMoveBlockedByLimit(null, 'a', 'b'), false, 'unknown limits never block: the server decides')
+})
+
+test('mobile/TV edit screen disables a full profile and guards the save', () => {
+  const s = src('screens/parent/ParentPlaylistEditScreen.tsx')
+  assert.match(s, /isMoveBlockedByLimit\(limits, p\.id, originalProfileId\)/)
+  assert.match(s, /onPress=\{\(\) => \{ if \(!full\) setProfileId\(p\.id\) \}\}/)
+  assert.match(s, /if \(isMoveBlockedByLimit\(limits, profileId, originalProfileId\)\)/)
 })
