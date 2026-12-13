@@ -6,7 +6,6 @@ import { useLocale } from 'next-intl'
 import { useAuth } from '../../../hooks/useAuth'
 import { useChildSession } from '../../../hooks/useChildSession'
 import { PinModal } from '../../../components/PinModal'
-import { ProfileAvatar } from '../../../components/ProfileAvatar'
 import { api, ProfileSummary } from '../../../lib/api'
 import { isTvDevice, useTvNavigation } from '../../../hooks/useTvNavigation'
 
@@ -106,8 +105,14 @@ export default function ChildProfileSelector() {
                   : 'bg-white/70 border-black/10 hover:border-[#1c90d8] hover:shadow-xl'
               }`}
             >
-              <div className="transition-transform group-hover:scale-110 group-focus:scale-110">
-                <ProfileAvatar avatarKey={p.avatarKey} displayName={p.displayName} size={isTv ? 96 : 84} />
+              {/* No profile picture on this screen: a plain initial keeps it light and quick to scan. */}
+              <div
+                aria-hidden="true"
+                className={`flex items-center justify-center rounded-full font-black transition-transform group-hover:scale-110 group-focus:scale-110 ${
+                  isTv ? 'h-24 w-24 text-3xl bg-sky-500/20 text-sky-200' : 'h-20 w-20 text-2xl bg-[#1c90d8]/10 text-[#1c90d8]'
+                }`}
+              >
+                {p.displayName.trim().charAt(0).toUpperCase() || '?'}
               </div>
               <div className="text-center">
                 <p className={`font-black text-base transition-colors ${isTv ? 'text-white group-hover:text-sky-400' : 'text-black group-hover:text-[#1c90d8]'}`}>{p.displayName}</p>

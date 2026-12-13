@@ -14,7 +14,6 @@ import type { RootStackParamList } from '../../navigation/AppNavigator'
 import { Logo } from '../../components/Logo'
 import { TvFocusable } from '../../components/TvFocusable'
 import { TvTextInput } from '../../components/TvTextInput'
-import { OptimizedImage } from '../../components/OptimizedImage'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import { computeLayoutMetrics } from '../../utils/responsive'
 import { getAuthErrorMessage } from '../../utils/authError'
@@ -233,18 +232,10 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
                 hasTVPreferredFocus={isTV && index === 0}
               >
                 <View style={[styles.avatar, isTV && styles.tvAvatar, { backgroundColor: bg }]}>
-                  {p.avatarKey && process.env.EXPO_PUBLIC_S3_PUBLIC_URL ? (
-                    <OptimizedImage
-                      uri={`${process.env.EXPO_PUBLIC_S3_PUBLIC_URL}/${p.avatarKey}`}
-                      style={[styles.avatarImg, isTV && styles.tvAvatarImg]}
-                      accessibilityLabel={p.displayName}
-                      recyclingKey={p.id}
-                    />
-                  ) : (
-                    <Text style={[styles.avatarText, isTV && { fontSize: 32 }, { color: fg }]}>
-                      {p.displayName.slice(0, 2).toUpperCase()}
-                    </Text>
-                  )}
+                  {/* No profile picture on this screen: a plain initial keeps it light and quick to scan. */}
+                  <Text style={[styles.avatarText, isTV && { fontSize: 32 }, { color: fg }]}>
+                    {p.displayName.trim().charAt(0).toUpperCase() || '?'}
+                  </Text>
                 </View>
                 <Text style={[styles.profileName, isTV && styles.tvProfileName]} numberOfLines={1}>{p.displayName}</Text>
                 <Text style={[styles.profileAge, isTV && styles.tvProfileAge]}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans</Text>
@@ -430,16 +421,6 @@ const styles = StyleSheet.create({
     height: 108,
     borderRadius: 54,
     marginBottom: 16,
-  },
-  avatarImg: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-  },
-  tvAvatarImg: {
-    width: 108,
-    height: 108,
-    borderRadius: 54,
   },
   avatarText: {
     fontSize: 24,
