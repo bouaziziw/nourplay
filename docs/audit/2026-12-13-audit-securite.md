@@ -73,3 +73,11 @@ IDOR sur toutes les routes (revue systématique des contrôleurs), SSRF, uploads
 - Inscription : l'énumération d'e-mails via le `409` subsiste (P3).
 - Journalisation de sécurité avec alertes, sauvegardes et moindre privilège en base : non audités (infrastructure).
 - Fail-open sans Redis (verrous PIN/connexion, renvoi d'e-mail) : exiger Redis en production.
+
+# Passe 3 — retour de revue : adresses privilégiées inutilisées
+
+| # | Faille | Gravité | Correctif |
+|---|---|---|---|
+| S9 | `PATCH /users/me` changeait l'e-mail sans invalider `emailVerified`. Un client vérifié pouvait prendre une adresse de `ADMIN_EMAILS` sans compte, puis être promu ADMIN (`GET /users/me`, connexion, refresh) | Critique (élévation de privilèges) | (1) adresses `ADMIN_EMAILS`/`MODERATOR_EMAILS` refusées dans `updateMe` ; (2) tout changement d'e-mail passe le compte en `PENDING`, efface `emailVerified`/`emailVerifiedAt`, révoque les sessions et envoie un lien de validation à la nouvelle adresse. Tests de régression ajoutés |
+
+Conséquence produit : après un changement d'e-mail, l'utilisateur est déconnecté et doit valider la nouvelle adresse avant de se reconnecter. Les clients web et mobile ne montrent pas encore de message dédié (à ajouter, P2).
