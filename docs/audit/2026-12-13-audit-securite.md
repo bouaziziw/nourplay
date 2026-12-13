@@ -81,3 +81,9 @@ IDOR sur toutes les routes (revue systématique des contrôleurs), SSRF, uploads
 | S9 | `PATCH /users/me` changeait l'e-mail sans invalider `emailVerified`. Un client vérifié pouvait prendre une adresse de `ADMIN_EMAILS` sans compte, puis être promu ADMIN (`GET /users/me`, connexion, refresh) | Critique (élévation de privilèges) | (1) adresses `ADMIN_EMAILS`/`MODERATOR_EMAILS` refusées dans `updateMe` ; (2) tout changement d'e-mail passe le compte en `PENDING`, efface `emailVerified`/`emailVerifiedAt`, révoque les sessions et envoie un lien de validation à la nouvelle adresse. Tests de régression ajoutés |
 
 Conséquence produit : après un changement d'e-mail, l'utilisateur est déconnecté et doit valider la nouvelle adresse avant de se reconnecter. Les clients web et mobile ne montrent pas encore de message dédié (à ajouter, P2).
+
+# Passe 4 — constats Vercel Security Review
+
+Corrigés : redirection de connexion non validée (haute), échappement HTML des e-mails, jetons d'authentification dans les logs de préversion, reprise d'import par un éditeur révoqué, routes de contrôle parental accessibles avec le seul jeton de compte (`updateProfile`, `deleteProfile`, `block-viewing`, `reactivate`, `add-time`, `disable-timer` exigent maintenant `ParentModeGuard`).
+Conséquence produit : une action parentale juste après la connexion redemande le mot de passe/PIN parent une fois (les clients envoient déjà `X-Parent-Token` et se reverrouillent sur `PARENT_UNLOCK_REQUIRED`).
+Restent ouverts : heure du coucher non appliquée à la lecture (client + `status` à adapter) ; mobile : renouvellement de session après déconnexion, désinscription des notifications push à la déconnexion.
