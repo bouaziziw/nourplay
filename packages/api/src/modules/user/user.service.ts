@@ -1,3 +1,4 @@
+import { configuredRoleFor, isConfiguredAdminEmail, isConfiguredModeratorEmail } from '../../common/privileged-accounts'
 import {
   Injectable,
   NotFoundException,
@@ -15,6 +16,7 @@ import * as argon2 from 'argon2'
 import type { Redis } from 'ioredis'
 import type { Prisma } from '@nourplay/db'
 import { PrismaService } from '../../common/prisma/prisma.service'
+import { RedisTokenService } from '../../common/redis/redis-token.service'
 import { REDIS_CLIENT } from '../../common/bull/bull.module'
 import { SubscriptionService } from '../subscription/subscription.service'
 import { EmailService } from '../../common/email/email.service'
@@ -60,6 +62,7 @@ export class UserService implements OnModuleInit {
     private readonly notificationService: NotificationService,
     @Optional() private readonly tvCastGateway?: TvCastGateway,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
+    @Optional() private readonly tokenService?: RedisTokenService,
   ) {}
 
   async onModuleInit() {
@@ -78,19 +81,10 @@ export class UserService implements OnModuleInit {
       select: { id: true, email: true, role: true, locale: true, weeklyDigestEnabled: true, createdAt: true, emailVerified: true, twoFactorEnabled: true, parentPinHash: true },
     })
     if (!user) throw new NotFoundException('Utilisateur introuvable')
-    if (user.email.trim().toLowerCase() === 'bouaziziw@gmail.com' && user.role !== 'ADMIN') {
-      await this.prisma.user.update({
-        where: { id },
-        data: { role: 'ADMIN', emailVerified: true },
-      })
-      user.role = 'ADMIN'
-    }
-    if (user.email.trim().toLowerCase() === 'welidbouazizi@gmail.com' && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
-      await this.prisma.user.update({
-        where: { id },
-        data: { role: 'MODERATOR', emailVerified: true },
-      })
-      user.role = 'MODERATOR'
+    const promoted = configuredRoleFor(user.email, user.emailVerified)
+    if (promoted && user.role !== promoted && user.role !== 'ADMIN') {
+      await this.prisma.user.update({ where: { id }, data: { role: promoted } })
+      user.role = promoted
     }
     const { parentPinHash, ...safeUser } = user
     return { ...safeUser, parentPinConfigured: Boolean(parentPinHash) }
@@ -103,6 +97,7 @@ export class UserService implements OnModuleInit {
     if (!user) throw new NotFoundException('Utilisateur introuvable')
 
     const data: Prisma.UserUpdateInput = {}
+    let emailChanged = false
 
     if (dto.locale !== undefined) {
       const VALID = ['fr', 'en', 'ar', 'es']
@@ -117,6 +112,11 @@ export class UserService implements OnModuleInit {
     if (dto.email !== undefined) {
       const normalizedEmail = dto.email.trim().toLowerCase()
       if (normalizedEmail !== user.email.toLowerCase()) {
+        // Un changement d'e-mail n'est pas revérifié : on interdit de s'approprier une adresse
+        // réservée aux rôles ADMIN / MODERATOR (même sans compte existant), sinon promotion automatique.
+        if (isConfiguredAdminEmail(normalizedEmail) || isConfiguredModeratorEmail(normalizedEmail)) {
+          throw new ConflictException('Cette adresse email est déjà utilisée par un autre compte')
+        }
         const existing = await this.prisma.user.findFirst({
           where: {
             email: { equals: normalizedEmail, mode: 'insensitive' },
@@ -128,6 +128,12 @@ export class UserService implements OnModuleInit {
           throw new ConflictException('Cette adresse email est déjà utilisée par un autre compte')
         }
         data.email = normalizedEmail
+        // Nouvelle adresse non prouvée : la vérification est invalidée (le compte repasse PENDING,
+        // donc aucune route authentifiée ni promotion de rôle tant que le lien n'a pas été ouvert).
+        data.emailVerified = false
+        data.emailVerifiedAt = null
+        data.status = 'PENDING'
+        emailChanged = true
       }
     }
 
@@ -146,6 +152,18 @@ export class UserService implements OnModuleInit {
         createdAt: true,
       },
     })
+    if (emailChanged) {
+      // Sessions existantes révoquées ; lien de validation envoyé à la nouvelle adresse.
+      await this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } })
+      try {
+        if (this.tokenService) {
+          const token = await this.tokenService.createEmailVerificationToken(userId)
+          await this.emailService.sendVerificationEmail(updated.email, token, updated.locale ?? 'fr')
+        }
+      } catch {
+        // Le renvoi reste possible depuis l'écran de connexion (« Renvoyer l'e-mail de validation »).
+      }
+    }
     const { parentPinHash, ...safeUser } = updated
     return { ...safeUser, parentPinConfigured: Boolean(parentPinHash) }
   }

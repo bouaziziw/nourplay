@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common'
 import { PlaylistService } from './playlist.service'
+import { UpdatePlaylistDto } from './dto/update-playlist.dto'
 
 const makePrisma = () => ({
   playlist: {
@@ -81,6 +82,48 @@ describe('PlaylistService', () => {
       expect(call.select.playlistVideos.where.video.OR).toEqual([
         { validationStatus: 'APPROVED', ageRating: { in: expect.any(Array) }, embedStatus: 'OK' },
       ])
+    })
+  })
+
+  describe('findAll — profile scoping and search', () => {
+    beforeEach(() => {
+      prisma.userBlock.findMany.mockResolvedValue([])
+      prisma.playlist.findMany.mockResolvedValue([])
+    })
+
+    it('rejects a profileId that does not belong to the caller', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue(null)
+      await expect(service.findAll('user-1', 'foreign-profile')).rejects.toBeInstanceOf(BadRequestException)
+      expect(prisma.playlist.findMany).not.toHaveBeenCalled()
+    })
+
+    it('returns only playlists bound to the profile (no shared-access playlists)', async () => {
+      prisma.childProfile.findFirst.mockResolvedValue({ ageGroup: 'AGE_4_6' })
+      await service.findAll('user-1', 'profile-1')
+      const where = prisma.playlist.findMany.mock.calls[0][0].where
+      expect(where.ownerId).toBe('user-1')
+      expect(where.profileId).toBe('profile-1')
+      expect(JSON.stringify(where)).not.toContain('accesses')
+    })
+
+    it('applies name, visibility and creation-date filters', async () => {
+      await service.findAll('user-1', undefined, {
+        q: 'nature',
+        visibility: 'SHARED_LINK',
+        createdFrom: '2026-01-01',
+        createdTo: '2026-02-01',
+      })
+      const where = prisma.playlist.findMany.mock.calls[0][0].where
+      expect(where.ownerId).toBe('user-1')
+      expect(where.name).toEqual({ contains: 'nature', mode: 'insensitive' })
+      expect(where.visibility).toBe('SHARED_LINK')
+      expect(where.createdAt.gte).toEqual(new Date('2026-01-01'))
+      expect(where.createdAt.lte).toEqual(new Date('2026-02-01'))
+    })
+
+    it('ignores an invalid visibility value', async () => {
+      await service.findAll('user-1', undefined, { visibility: 'NOPE' })
+      expect(prisma.playlist.findMany.mock.calls[0][0].where.visibility).toBeUndefined()
     })
   })
 
@@ -545,10 +588,11 @@ describe('PlaylistService', () => {
   // ── update ────────────────────────────────────────────────────
 
   describe('update', () => {
-    it('updates when user owns the playlist', async () => {
-      prisma.playlist.findFirst
-        .mockResolvedValueOnce({ id: 'pl-1', ownerId: 'user-1' }) // assertOwner
-        .mockResolvedValueOnce({ id: 'pl-1', name: 'Updated' })   // update return
+    const owned = { id: 'pl-1', ownerId: 'user-1', profileId: 'profile-1' }
+
+    it('updates when user owns the playlist and its profile still exists', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
       const updated = { id: 'pl-1', name: 'Updated' }
       prisma.playlist.update.mockResolvedValue(updated)
 
@@ -558,6 +602,60 @@ describe('PlaylistService', () => {
     it('throws NotFoundException when user does not own playlist', async () => {
       prisma.playlist.findFirst.mockResolvedValue(null)
       await expect(service.update('user-2', 'pl-1', {} as never)).rejects.toThrow(NotFoundException)
+    })
+
+    it('refuses to save a playlist whose profile no longer exists', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue(null)
+      await expect(service.update('user-1', 'pl-1', { name: 'X' } as never)).rejects.toMatchObject({
+        response: { code: 'PROFILE_REQUIRED' },
+      })
+      expect(prisma.playlist.update).not.toHaveBeenCalled()
+    })
+
+    it('a class-instance DTO without profileId (as built by ValidationPipe) does not touch the profile', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.playlist.update.mockResolvedValue({ id: 'pl-1' })
+      const dto = new UpdatePlaylistDto()
+      dto.name = 'Renamed' // profileId stays an own `undefined` property after class-transformer
+
+      await service.update('user-1', 'pl-1', dto)
+
+      expect(prisma.playlist.update.mock.calls[0][0].data.profileId).toBeUndefined()
+      expect(prisma.playlist.update.mock.calls[0][0].data.name).toBe('Renamed')
+    })
+
+    it('refuses to detach the playlist from its profile (profileId null/empty)', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      await expect(service.update('user-1', 'pl-1', { profileId: null } as never)).rejects.toMatchObject({
+        response: { code: 'PROFILE_REQUIRED' },
+      })
+      expect(prisma.playlist.update).not.toHaveBeenCalled()
+    })
+
+    it('refuses to move the playlist to a profile the caller does not own', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValueOnce({ id: 'profile-1' }).mockResolvedValueOnce(null)
+      await expect(service.update('user-1', 'pl-1', { profileId: 'foreign' } as never)).rejects.toBeInstanceOf(
+        BadRequestException,
+      )
+      expect(prisma.playlist.update).not.toHaveBeenCalled()
+    })
+
+    it('moves to another owned profile and enforces that profile quota', async () => {
+      prisma.playlist.findFirst.mockResolvedValue(owned)
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-2' })
+      prisma.playlist.count.mockResolvedValue(5) // target profile already full (free = 5)
+      await expect(service.update('user-1', 'pl-1', { profileId: 'profile-2' } as never)).rejects.toMatchObject({
+        response: { code: 'PLAYLIST_LIMIT_REACHED' },
+      })
+
+      prisma.playlist.count.mockResolvedValue(2)
+      prisma.playlist.update.mockResolvedValue({ id: 'pl-1' })
+      await service.update('user-1', 'pl-1', { profileId: 'profile-2' } as never)
+      expect(prisma.playlist.update.mock.calls[0][0].data.profileId).toBe('profile-2')
     })
   })
 
@@ -578,7 +676,8 @@ describe('PlaylistService', () => {
 
   describe('addVideo', () => {
     it('adds an approved video to the playlist', async () => {
-      prisma.playlist.findFirst.mockResolvedValue({ id: 'pl-1' }) // assertOwnerOrEditor
+      prisma.playlist.findFirst.mockResolvedValue({ id: 'pl-1', profileId: 'profile-1' }) // assertOwnerOrEditor
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
       prisma.video.findFirst.mockResolvedValue({ id: 'vid-1', validationStatus: 'APPROVED' })
       prisma.playlistVideo.aggregate.mockResolvedValue({ _max: { position: 2 } })
       const pv = { playlistId: 'pl-1', videoId: 'vid-1', position: 3 }
@@ -590,8 +689,18 @@ describe('PlaylistService', () => {
       expect(prisma.playlistVideo.create.mock.calls[0][0].data.position).toBe(3)
     })
 
+    it('refuses to add a video when the playlist profile no longer exists', async () => {
+      prisma.playlist.findFirst.mockResolvedValue({ id: 'pl-1', profileId: 'gone' })
+      prisma.childProfile.findFirst.mockResolvedValue(null)
+      await expect(service.addVideo('user-1', 'pl-1', { videoId: 'vid-1' } as never)).rejects.toMatchObject({
+        response: { code: 'PROFILE_REQUIRED' },
+      })
+      expect(prisma.playlistVideo.create).not.toHaveBeenCalled()
+    })
+
     it('throws BadRequestException when video is not approved', async () => {
-      prisma.playlist.findFirst.mockResolvedValue({ id: 'pl-1' })
+      prisma.playlist.findFirst.mockResolvedValue({ id: 'pl-1', profileId: 'profile-1' })
+      prisma.childProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
       prisma.video.findFirst.mockResolvedValue(null)
 
       await expect(

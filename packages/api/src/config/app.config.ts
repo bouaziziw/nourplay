@@ -73,6 +73,13 @@ export const appConfig = () => ({
     bucket: process.env.S3_BUCKET,
     publicUrl: process.env.S3_PUBLIC_URL,
   },
+  plans: {
+    // Limites du forfait premium, configurables sans redéploiement de code.
+    premium: {
+      maxProfiles: Number(process.env.PREMIUM_MAX_PROFILES) || 10,
+      maxPlaylists: Number(process.env.PREMIUM_MAX_PLAYLISTS) || 100,
+    },
+  },
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY || '',
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common'
 import * as argon2 from 'argon2'
+import { isConfiguredAdminEmail } from '../../common/privileged-accounts'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { AuditService } from '../../common/audit/audit.service'
 import { QueryUsersDto } from './dto/query-users.dto'
@@ -73,7 +74,7 @@ export class AdminService {
     const existing = await this.prisma.user.findUnique({ where: { id: userId } })
     if (!existing) throw new NotFoundException('Utilisateur introuvable')
 
-    if (existing.email?.trim().toLowerCase() === 'bouaziziw@gmail.com' && dto.role && dto.role !== UserRole.ADMIN) {
+    if (isConfiguredAdminEmail(existing.email) && dto.role && dto.role !== UserRole.ADMIN) {
       throw new BadRequestException('Impossible de rétrograder le compte super-administrateur principal')
     }
 

@@ -144,6 +144,10 @@ async function request<T>(
         }
       }
 
+      if (res.status === 403 && body.code === 'PARENT_UNLOCK_REQUIRED') {
+        parentToken = null
+        parentLockListeners.forEach((cb) => cb())
+      }
       throw new ApiError(res.status, msg, body.code, body.reason)
     }
     if (res.status === 204) return undefined as T
@@ -153,8 +157,24 @@ async function request<T>(
   }
 }
 
+// -- Jeton "mode parent" (exige par l'API pour l'historique)
+let parentToken: string | null = null
+const parentLockListeners = new Set<() => void>()
+
+export function setParentToken(token: string | null) {
+  parentToken = token
+}
+
+/** Appele quand le serveur refuse l'acces parent (jeton absent ou expire). */
+export function onParentLockRequired(cb: () => void): () => void {
+  parentLockListeners.add(cb)
+  return () => {
+    parentLockListeners.delete(cb)
+  }
+}
+
 function bearer(token: string): { headers: Record<string, string> } {
-  return { headers: { Authorization: `Bearer ${token}` } }
+  return { headers: { Authorization: `Bearer ${token}`, ...(parentToken ? { 'X-Parent-Token': parentToken } : {}) } }
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -255,6 +275,7 @@ export interface PlaylistImportJob {
 
 export interface PlaylistDetail {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -360,10 +381,13 @@ export interface AccountLimits {
 export const api = {
   auth: {
     verifyParentPassword: (token: string, password: string) =>
-      request<{ verified: true }>('/auth/verify-parent-password', {
+      request<{ verified: true; parentToken: string; expiresIn: number }>('/auth/verify-parent-password', {
         method: 'POST',
         body: JSON.stringify({ password }),
         ...bearer(token),
+      }).then((r) => {
+        parentToken = r.parentToken
+        return r
       }),
 
     login: (data: { email: string; password: string }) =>
@@ -733,6 +757,7 @@ export const api = {
       token: string,
       id: string,
       data: {
+        profileId?: string
         name?: string
         description?: string
         visibility?: 'PRIVATE' | 'SHARED_USERS' | 'SHARED_LINK'

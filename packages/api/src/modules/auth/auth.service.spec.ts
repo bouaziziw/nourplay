@@ -88,6 +88,19 @@ describe('AuthService', () => {
       expect(prisma.user.create).toHaveBeenCalledOnce()
     })
 
+    it('normalise l\'e-mail en minuscules à l\'inscription (sinon la connexion échoue)', async () => {
+      prisma.user.findUnique.mockResolvedValue(null)
+      prisma.user.create.mockResolvedValue({
+        id: 'uuid-1', email: 'parent@example.com', role: UserRole.PARENT, locale: 'fr', createdAt: new Date(),
+      })
+
+      await service.register({ email: '  Parent@Example.COM ', password: 'TestPassword1!', role: UserRole.PARENT, locale: 'fr' })
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'parent@example.com' } })
+      expect(prisma.user.create.mock.calls[0][0].data.email).toBe('parent@example.com')
+      expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('parent@example.com', 'test-verify-token', 'fr')
+    })
+
     it('envoie un email de vérification après la création', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
       prisma.user.create.mockResolvedValue({
@@ -108,6 +121,37 @@ describe('AuthService', () => {
       ).rejects.toThrow(ConflictException)
 
       expect(prisma.user.create).not.toHaveBeenCalled()
+    })
+
+    // Sécurité : l'inscription ne doit jamais prendre le contrôle d'un compte privilégié existant
+    // ni créer un compte privilégié activé sans validation de l'e-mail.
+    it('ne réinitialise jamais le mot de passe d\'un compte admin configuré (pas de prise de contrôle)', async () => {
+      process.env.ADMIN_EMAILS = 'root@example.com'
+      try {
+        prisma.user.findUnique.mockResolvedValue({ id: 'admin-id', role: 'ADMIN' })
+        await expect(
+          service.register({ email: 'Root@Example.com', password: 'AttackerPass1!', role: UserRole.PARENT, locale: 'fr' }),
+        ).rejects.toThrow(ConflictException)
+        expect(prisma.user.update).not.toHaveBeenCalled()
+        expect(prisma.user.create).not.toHaveBeenCalled()
+      } finally {
+        delete process.env.ADMIN_EMAILS
+      }
+    })
+
+    it('crée un compte à l\'e-mail privilégié en PARENT / PENDING, sans activation automatique', async () => {
+      process.env.ADMIN_EMAILS = 'root@example.com'
+      try {
+        prisma.user.findUnique.mockResolvedValue(null)
+        prisma.user.create.mockResolvedValue({ id: 'u1', email: 'root@example.com', role: 'PARENT', status: 'PENDING' })
+        await service.register({ email: 'root@example.com', password: 'TestPassword1!', role: UserRole.PARENT, locale: 'fr' })
+        const data = prisma.user.create.mock.calls[0][0].data
+        expect(data.role).toBe('PARENT')
+        expect(data.status).toBe('PENDING')
+        expect(data.emailVerified).toBe(false)
+      } finally {
+        delete process.env.ADMIN_EMAILS
+      }
     })
   })
 
@@ -215,7 +259,11 @@ describe('AuthService', () => {
     it('valide le mot de passe du compte', async () => {
       prisma.user.findUnique.mockResolvedValue({ passwordHash: '$argon2id$hashed' })
 
-      await expect(service.verifyParentPassword('uuid-1', 'correct')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPassword('uuid-1', 'correct')).resolves.toMatchObject({
+        verified: true,
+        parentToken: expect.any(String),
+        expiresIn: 900,
+      })
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'uuid-1', deletedAt: null },
         select: { passwordHash: true },
@@ -241,7 +289,19 @@ describe('AuthService', () => {
         .mockResolvedValueOnce(false) // passwordHash check fails
         .mockResolvedValueOnce(true)  // parentPinHash check succeeds
 
-      await expect(service.verifyParentPassword('uuid-1', '1234')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPassword('uuid-1', '1234')).resolves.toMatchObject({ verified: true })
+    })
+
+    it('refuse le PIN d\'un profil enfant : un enfant ne doit pas pouvoir ouvrir le mode parent', async () => {
+      prisma.user.findUnique.mockResolvedValue({ passwordHash: '$argon2id$x', parentPinHash: null })
+      prisma.childProfile.findMany.mockResolvedValue([{ pinHash: '$argon2id$child' }])
+      const argon2 = await import('argon2')
+      // Même si le PIN correspondait au hash de l'enfant, aucune vérification n'est faite contre lui.
+      vi.mocked(argon2.verify).mockResolvedValue(false)
+      vi.mocked(argon2.verify).mockResolvedValueOnce(false)
+
+      await expect(service.verifyParentPassword('uuid-1', '0000')).rejects.toThrow(UnauthorizedException)
+      expect(prisma.childProfile.findMany).not.toHaveBeenCalled()
     })
   })
 
@@ -249,7 +309,10 @@ describe('AuthService', () => {
     it('valide le PIN depuis son hash', async () => {
       prisma.user.findUnique.mockResolvedValue({ parentPinHash: '$argon2id$hashed' })
 
-      await expect(service.verifyParentPin('uuid-1', '123456')).resolves.toEqual({ verified: true })
+      await expect(service.verifyParentPin('uuid-1', '123456')).resolves.toMatchObject({
+        verified: true,
+        parentToken: expect.any(String),
+      })
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'uuid-1', deletedAt: null },
         select: { parentPinHash: true },

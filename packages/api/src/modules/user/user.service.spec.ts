@@ -17,6 +17,7 @@ const makePrisma = () => ({
     findFirst: vi.fn(),
     update: vi.fn(),
   },
+  refreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   childProfile: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -167,6 +168,9 @@ describe('UserService', () => {
         where: { id: 'u-1' },
         data: {
           email: 'new@test.com',
+          emailVerified: false,
+          emailVerifiedAt: null,
+          status: 'PENDING',
           locale: 'en',
           weeklyDigestEnabled: false,
         },
@@ -179,6 +183,31 @@ describe('UserService', () => {
       prisma.user.findFirst.mockResolvedValue({ id: 'u-2', email: 'taken@test.com' })
 
       await expect(service.updateMe('u-1', { email: 'taken@test.com' })).rejects.toThrow(ConflictException)
+    })
+
+    it('refuse de s\'approprier une adresse ADMIN/MODERATOR configurée (élévation de privilèges)', async () => {
+      process.env.ADMIN_EMAILS = 'root@example.com'
+      process.env.MODERATOR_EMAILS = 'mod@example.com'
+      try {
+        prisma.user.findUnique.mockResolvedValue({ id: 'u-1', email: 'current@test.com' })
+        prisma.user.findFirst.mockResolvedValue(null)
+        await expect(service.updateMe('u-1', { email: ' Root@Example.com ' })).rejects.toThrow(ConflictException)
+        await expect(service.updateMe('u-1', { email: 'MOD@example.com' })).rejects.toThrow(ConflictException)
+        expect(prisma.user.update).not.toHaveBeenCalled()
+      } finally {
+        delete process.env.ADMIN_EMAILS
+        delete process.env.MODERATOR_EMAILS
+      }
+    })
+
+    it('un changement d\'e-mail invalide la vérification, passe en PENDING et révoque les sessions', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'u-1', email: 'old@test.com' })
+      prisma.user.findFirst.mockResolvedValue(null)
+      prisma.user.update.mockResolvedValue({ id: 'u-1', email: 'n@test.com', locale: 'fr', parentPinHash: null })
+      await service.updateMe('u-1', { email: 'n@test.com' })
+      const data = prisma.user.update.mock.calls[0][0].data
+      expect(data).toMatchObject({ emailVerified: false, emailVerifiedAt: null, status: 'PENDING' })
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalled()
     })
 
     it('throws BadRequestException for invalid locale', async () => {

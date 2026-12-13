@@ -208,7 +208,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
   const [metaError, setMetaError] = useState('')
 
   useEffect(() => {
-    if (isEditing || !auth?.token) return
+    if (!auth?.token) return
     let cancelled = false
     setMetaLoading(true)
     setMetaError('')
@@ -217,9 +217,10 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         if (cancelled) return
         setProfiles(p)
         setLimits(l)
-        setProfileId(current => (p.some(x => x.id === current) ? current : (p[0]?.id ?? '')))
+        // En modification, on garde le profil de la playlist (chargé séparément) ; en création, le 1er profil.
+        if (!isEditing) setProfileId(current => (p.some(x => x.id === current) ? current : (p[0]?.id ?? '')))
         // No profile yet: creating a playlist is blocked, send the user to profile creation.
-        if (p.length === 0) navigation.replace('ParentProfileEdit', { fromPlaylist: true })
+        if (p.length === 0 && !isEditing) navigation.replace('ParentProfileEdit', { fromPlaylist: true })
       })
       .catch(e => {
         if (!cancelled) setMetaError(getAuthErrorMessage(e, 'Impossible de charger vos profils.'))
@@ -335,6 +336,7 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
         api.playlists.listImportJobs(auth.token, playlistId).catch(() => [] as PlaylistImportJob[]),
       ])
       setPlaylist(pl)
+      setProfileId(pl.profileId ?? '')
       setVideos(videosPage.items)
       setTotalVideos(videosPage.total)
       setCurrentPage(videosPage.page)
@@ -511,11 +513,16 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
       setError('Le nom de la playlist est obligatoire.')
       return
     }
+    if (!profileId) {
+      setError('Choisissez un profil : une playlist doit être rattachée à un profil.')
+      return
+    }
     setError('')
     setSaving(true)
     try {
       const packedDesc = packPlaylistDescription(category, description)
       await api.playlists.update(auth.token, playlistId, {
+        profileId,
         name: trimmedName,
         description: packedDesc || undefined,
         visibility,
@@ -1219,6 +1226,31 @@ export default function ParentPlaylistEditScreen({ route, navigation }: Props) {
 
         {showMetaForm ? (
           <View style={styles.collapseBody}>
+            <Text style={styles.label}>Profil *</Text>
+            <View style={styles.categoryList}>
+              {profiles.map(p => {
+                const selected = profileId === p.id
+                const count = playlistCountFor(limits, p.id)
+                const max = limits?.playlists.max
+                return (
+                  <TvFocusable
+                    key={p.id}
+                    focusColor={TV_THEME.brandBlue}
+                    style={[styles.categoryCard, selected && styles.categoryCardActive]}
+                    onPress={() => setProfileId(p.id)}
+                    activeOpacity={0.8}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                  >
+                    <View style={styles.categoryInfo}>
+                      <Text style={[styles.categoryLabel, selected && styles.categoryLabelActive]}>{p.displayName}</Text>
+                      {max != null ? <Text style={styles.categoryDesc}>{count}/{max} playlists</Text> : null}
+                    </View>
+                  </TvFocusable>
+                )
+              })}
+            </View>
+
             <Text style={styles.label}>Nom</Text>
             <TvTextInput
               style={styles.input}

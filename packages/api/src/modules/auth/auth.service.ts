@@ -15,11 +15,19 @@ import { createHash, randomBytes } from 'crypto'
 import * as argon2 from 'argon2'
 import { authenticator } from 'otplib'
 import { toDataURL } from 'qrcode'
+import { isConfiguredAdminEmail, isConfiguredModeratorEmail } from '../../common/privileged-accounts'
 import { PrismaService } from '../../common/prisma/prisma.service'
 import { EmailService } from '../../common/email/email.service'
 import { RedisTokenService } from '../../common/redis/redis-token.service'
 import { isRedisReady } from '../../common/bull/bull.module'
 import { RegisterDto } from './dto/register.dto'
+import { PARENT_TOKEN_TTL_SEC, signParentToken } from '../../common/parent-token'
+
+export interface ParentUnlockResult {
+  verified: true
+  parentToken: string
+  expiresIn: number
+}
 
 /** Window during which a just-rotated refresh token may be replayed (lost response / concurrent client). */
 export const REFRESH_REUSE_WINDOW_MS = 30_000
@@ -38,41 +46,18 @@ export class AuthService {
 
   // ── Register & Email verification ───────────────────────────
 
-  async register(dto: RegisterDto) {
+  async register(rawDto: RegisterDto) {
+    // L'e-mail est stocké normalisé : la connexion et le renvoi de validation le comparent en minuscules.
+    const dto = { ...rawDto, email: rawDto.email.trim().toLowerCase() }
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } })
     if (existing) {
-      if (this.isSuperAdminEmail(dto.email) || this.isModeratorEmail(dto.email)) {
-        const passwordHash = await argon2.hash(dto.password, {
-          type: argon2.argon2id,
-          memoryCost: 65536,
-          timeCost: 3,
-          parallelism: 1,
-        })
-        const updated = await this.prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            passwordHash,
-            role: this.isSuperAdminEmail(dto.email) ? 'ADMIN' : 'MODERATOR',
-            locale: dto.locale,
-            status: 'ACTIVE',
-            emailVerified: true,
-            emailVerifiedAt: new Date(),
-          },
-          select: { id: true, email: true, role: true, status: true, locale: true, createdAt: true },
-        })
-        this.logger.log(`Admin/Moderator user password updated on register: ${updated.email} (${updated.role})`)
-        return updated
-      }
       throw new ConflictException('Un compte avec cet email existe déjà')
     }
 
-    const assignedRole = this.isSuperAdminEmail(dto.email)
-      ? 'ADMIN'
-      : this.isModeratorEmail(dto.email)
-        ? 'MODERATOR'
-        : dto.role
-
-    const isAutoVerified = this.isSuperAdminEmail(dto.email) || this.isModeratorEmail(dto.email)
+    // Jamais de rôle privilégié ni d'activation automatique à l'inscription : la promotion
+    // (ADMIN_EMAILS / MODERATOR_EMAILS) ne s'applique qu'à un compte dont l'e-mail est vérifié.
+    const assignedRole = dto.role
+    const isAutoVerified = false
 
     const passwordHash = await argon2.hash(dto.password, {
       type: argon2.argon2id,
@@ -234,12 +219,13 @@ export class AuthService {
     }
   }
 
+  // Rôles privilégiés pilotés par la configuration (ADMIN_EMAILS / MODERATOR_EMAILS), jamais en dur.
   private isSuperAdminEmail(email: string): boolean {
-    return email.trim().toLowerCase() === 'bouaziziw@gmail.com'
+    return isConfiguredAdminEmail(email)
   }
 
   private isModeratorEmail(email: string): boolean {
-    return email.trim().toLowerCase() === 'welidbouazizi@gmail.com'
+    return isConfiguredModeratorEmail(email)
   }
 
   // ── Login ────────────────────────────────────────────────────
@@ -290,22 +276,16 @@ export class AuthService {
       await redis.del(failKey, lockKey).catch(() => {})
     }
 
-    if (this.isSuperAdminEmail(user.email) && (user.role !== 'ADMIN' || !user.emailVerified || user.status !== 'ACTIVE')) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { role: 'ADMIN', status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
-      })
-      user.role = 'ADMIN'
-      user.emailVerified = true
-      user.status = 'ACTIVE'
-    } else if (this.isModeratorEmail(user.email) && (user.role !== 'MODERATOR' && user.role !== 'ADMIN')) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { role: 'MODERATOR', status: 'ACTIVE', emailVerified: true, emailVerifiedAt: new Date() },
-      })
-      user.role = 'MODERATOR'
-      user.emailVerified = true
-      user.status = 'ACTIVE'
+    // Promotion de rôle uniquement pour un compte déjà actif ET vérifié : la connexion par mot de passe
+    // n'active ni ne vérifie jamais un compte.
+    if (user.emailVerified && user.status === 'ACTIVE') {
+      if (this.isSuperAdminEmail(user.email) && user.role !== 'ADMIN') {
+        await this.prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } })
+        user.role = 'ADMIN'
+      } else if (this.isModeratorEmail(user.email) && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
+        await this.prisma.user.update({ where: { id: user.id }, data: { role: 'MODERATOR' } })
+        user.role = 'MODERATOR'
+      }
     }
 
     if (user.status === 'SUSPENDED') {
@@ -331,10 +311,16 @@ export class AuthService {
     return Boolean(user?.passwordHash && await argon2.verify(user.passwordHash, password))
   }
 
-  async verifyParentPassword(userId: string, passwordOrPin: string): Promise<{ verified: true }> {
+  /** Jeton de déverrouillage du mode parent (courte durée), exigé par `ParentModeGuard`. */
+  private parentUnlocked(userId: string): ParentUnlockResult {
+    const secret = this.config.get<string>('jwt.accessSecret') ?? ''
+    return { verified: true, parentToken: signParentToken(userId, secret), expiresIn: PARENT_TOKEN_TTL_SEC }
+  }
+
+  async verifyParentPassword(userId: string, passwordOrPin: string): Promise<ParentUnlockResult> {
     // 1. Vérifier si c'est le mot de passe principal du compte
     if (await this.verifyAccountPassword(userId, passwordOrPin)) {
-      return { verified: true }
+      return this.parentUnlocked(userId)
     }
 
     // 2. Vérifier si c'est le code PIN parent configuré
@@ -343,22 +329,10 @@ export class AuthService {
       select: { parentPinHash: true },
     })
     if (user?.parentPinHash && (await argon2.verify(user.parentPinHash, passwordOrPin))) {
-      return { verified: true }
+      return this.parentUnlocked(userId)
     }
 
-    // 3. Secours : vérifier si le parent a saisi le PIN d'un de ses profils enfants
-    if (this.prisma.childProfile?.findMany) {
-      const childProfiles = await this.prisma.childProfile.findMany({
-        where: { userId, deletedAt: null },
-        select: { pinHash: true },
-      })
-      for (const cp of childProfiles) {
-        if (cp.pinHash && (await argon2.verify(cp.pinHash, passwordOrPin))) {
-          return { verified: true }
-        }
-      }
-    }
-
+    // Le PIN d'un profil enfant ne déverrouille JAMAIS le mode parent : l'enfant le connaît.
     throw new UnauthorizedException('Mot de passe ou code PIN incorrect')
   }
 
@@ -419,7 +393,7 @@ export class AuthService {
     return { success: true, message: 'Mot de passe modifié avec succès' }
   }
 
-  async verifyParentPin(userId: string, pin: string): Promise<{ verified: true }> {
+  async verifyParentPin(userId: string, pin: string): Promise<ParentUnlockResult> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId, deletedAt: null },
       select: { parentPinHash: true },
@@ -427,20 +401,20 @@ export class AuthService {
     if (!user?.parentPinHash || !(await argon2.verify(user.parentPinHash, pin))) {
       throw new UnauthorizedException('Code PIN incorrect')
     }
-    return { verified: true }
+    return this.parentUnlocked(userId)
   }
 
   async login(userId: string, email: string, role: string, fingerprint: string) {
     if (this.isSuperAdminEmail(email) && role !== 'ADMIN') {
       await this.prisma.user.update({
         where: { id: userId },
-        data: { role: 'ADMIN', emailVerified: true },
+        data: { role: 'ADMIN' },
       })
       role = 'ADMIN'
     } else if (this.isModeratorEmail(email) && role !== 'MODERATOR' && role !== 'ADMIN') {
       await this.prisma.user.update({
         where: { id: userId },
-        data: { role: 'MODERATOR', emailVerified: true },
+        data: { role: 'MODERATOR' },
       })
       role = 'MODERATOR'
     }
@@ -493,13 +467,13 @@ export class AuthService {
     if (this.isSuperAdminEmail(user.email) && user.role !== 'ADMIN') {
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { role: 'ADMIN', emailVerified: true },
+        data: { role: 'ADMIN' },
       })
       user.role = 'ADMIN'
     } else if (this.isModeratorEmail(user.email) && user.role !== 'MODERATOR' && user.role !== 'ADMIN') {
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { role: 'MODERATOR', emailVerified: true },
+        data: { role: 'MODERATOR' },
       })
       user.role = 'MODERATOR'
     }

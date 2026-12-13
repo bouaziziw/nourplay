@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest'
+import { ForbiddenException, type ExecutionContext } from '@nestjs/common'
+import { ParentModeGuard } from './parent-mode.guard'
+import { signParentToken } from '../parent-token'
+
+const SECRET = 'access-secret-for-tests'
+const config = { get: (k: string) => (k === 'jwt.accessSecret' ? SECRET : undefined) }
+
+const ctx = (user: { sub: string } | undefined, headers: Record<string, string>) =>
+  ({
+    switchToHttp: () => ({ getRequest: () => ({ user, headers }) }),
+  }) as unknown as ExecutionContext
+
+describe('ParentModeGuard', () => {
+  const guard = new ParentModeGuard(config as never)
+
+  it('lets the parent through with a valid parent token for the same user', () => {
+    const token = signParentToken('user-1', SECRET)
+    expect(guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': token }))).toBe(true)
+  })
+
+  it('refuses when the header is missing (child session)', () => {
+    try {
+      guard.canActivate(ctx({ sub: 'user-1' }, {}))
+      expect.unreachable()
+    } catch (e) {
+      expect(e).toBeInstanceOf(ForbiddenException)
+      expect((e as ForbiddenException).getResponse()).toMatchObject({ code: 'PARENT_UNLOCK_REQUIRED' })
+    }
+  })
+
+  it('refuses a parent token that belongs to another user', () => {
+    const token = signParentToken('user-2', SECRET)
+    expect(() => guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': token }))).toThrow(ForbiddenException)
+  })
+
+  it('refuses an expired token', () => {
+    const token = signParentToken('user-1', SECRET, -10)
+    expect(() => guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': token }))).toThrow(ForbiddenException)
+  })
+
+  it('refuses a token signed with the wrong key, or a regular access token', () => {
+    expect(() =>
+      guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': signParentToken('user-1', 'other') })),
+    ).toThrow(ForbiddenException)
+    expect(() => guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': 'not.a.jwt' }))).toThrow(ForbiddenException)
+  })
+})

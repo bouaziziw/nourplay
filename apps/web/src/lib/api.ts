@@ -108,6 +108,7 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
+    notifyParentLockRequired(res.status, body.code)
     throw new ApiError(res.status, msg, body.code, body.reason)
   }
 
@@ -252,6 +253,7 @@ export interface PlaylistImportJob {
 
 export interface PlaylistDetail {
   id: string
+  profileId?: string
   name: string
   description: string | null
   visibility: string
@@ -506,8 +508,38 @@ export interface WatchPartyInfo {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// -- Jeton "mode parent" (exige par l'API pour l'historique)
+const PARENT_TOKEN_KEY = 'nourplay_parent_token'
+export const PARENT_LOCK_EVENT = 'nourplay:parent-lock-required'
+let parentTokenMem: string | null = null
+
+export function setParentToken(token: string | null) {
+  parentTokenMem = token
+  try {
+    if (token) sessionStorage.setItem(PARENT_TOKEN_KEY, token)
+    else sessionStorage.removeItem(PARENT_TOKEN_KEY)
+  } catch {}
+}
+
+function getParentToken(): string | null {
+  if (parentTokenMem) return parentTokenMem
+  try {
+    return typeof window !== 'undefined' ? sessionStorage.getItem(PARENT_TOKEN_KEY) : null
+  } catch {
+    return null
+  }
+}
+
+function notifyParentLockRequired(status: number, code?: string) {
+  if (status === 403 && code === 'PARENT_UNLOCK_REQUIRED') {
+    setParentToken(null)
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(PARENT_LOCK_EVENT))
+  }
+}
+
 function bearer(token: string): { headers: Record<string, string> } {
-  return { headers: { Authorization: `Bearer ${token}` } }
+  const parent = getParentToken()
+  return { headers: { Authorization: `Bearer ${token}`, ...(parent ? { 'X-Parent-Token': parent } : {}) } }
 }
 
 async function requestBlob(path: string, init: RequestInit = {}, isRetry = false): Promise<Blob> {
@@ -536,6 +568,7 @@ async function requestBlob(path: string, init: RequestInit = {}, isRetry = false
       res.status === 429 && (!rawMsg || /throttler|too many requests/i.test(rawMsg))
         ? 'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         : (rawMsg ?? res.statusText)
+    notifyParentLockRequired(res.status, body.code)
     throw new ApiError(res.status, msg, body.code, body.reason)
   }
   return res.blob()
@@ -549,10 +582,13 @@ export const api = {
       request<{ id: string; email: string }>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
 
     verifyParentPassword: (token: string, password: string) =>
-      request<{ verified: true }>('/auth/verify-parent-password', {
+      request<{ verified: true; parentToken: string; expiresIn: number }>('/auth/verify-parent-password', {
         method: 'POST',
         body: JSON.stringify({ password }),
         ...bearer(token),
+      }).then((r) => {
+        setParentToken(r.parentToken)
+        return r
       }),
 
     login: (data: { email: string; password: string }) =>
@@ -950,7 +986,7 @@ export const api = {
     update: (
       token: string,
       id: string,
-      data: { name?: string; description?: string; visibility?: string; targetAgeGroup?: string[]; languages?: string[] },
+      data: { profileId?: string; name?: string; description?: string; visibility?: string; targetAgeGroup?: string[]; languages?: string[] },
     ) => request<PlaylistSummary>(`/playlists/${id}`, { method: 'PATCH', body: JSON.stringify(data), ...bearer(token) }),
 
     delete: (token: string, id: string) =>

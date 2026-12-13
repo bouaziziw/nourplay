@@ -45,8 +45,12 @@ export class PlaylistController {
   findAll(
     @CurrentUser() user: JwtPayload,
     @Query('profileId') profileId?: string,
+    @Query('q') q?: string,
+    @Query('visibility') visibility?: string,
+    @Query('createdFrom') createdFrom?: string,
+    @Query('createdTo') createdTo?: string,
   ) {
-    return this.playlistService.findAll(user.sub, profileId)
+    return this.playlistService.findAll(user.sub, profileId, { q, visibility, createdFrom, createdTo })
   }
 
   @Post()

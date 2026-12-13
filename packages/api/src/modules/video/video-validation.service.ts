@@ -218,6 +218,7 @@ export class VideoValidationService {
     try {
       const res = await (fetch(imageUrl as never, {
         signal: controller.signal,
+        redirect: 'error', // anti-SSRF : jamais de redirection vers un hôte non vérifié
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; NourPlayBot/1.0)',
           'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
@@ -238,7 +239,7 @@ export class VideoValidationService {
   private isTrustedImageUrl(value: string): boolean {
     try {
       const url = new URL(value)
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
+      if (url.protocol !== 'https:' || url.username || url.password || url.port) return false
       return ['i.ytimg.com', 'img.youtube.com', 'i.vimeocdn.com', 'www.dailymotion.com'].includes(url.hostname)
         || url.hostname.endsWith('.ytimg.com')
         || url.hostname.endsWith('.vimeocdn.com')

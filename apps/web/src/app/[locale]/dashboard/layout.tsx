@@ -35,11 +35,11 @@ function DashboardNav() {
   return (
     <nav className="sticky top-0 z-40 flex min-h-14 flex-wrap items-center justify-between border-b border-slate-200/80 bg-white/70 px-3 sm:px-6 shadow-xs backdrop-blur-md">
       {/* ── Gauche : Logo & Liens de navigation principaux épurés ── */}
-      <div className="flex min-h-14 items-center gap-4 sm:gap-6">
+      <div className="flex min-h-14 min-w-0 max-w-full items-center gap-4 sm:gap-6">
         <Link href={`/${locale}/dashboard`} aria-label="NourPlay" className="shrink-0 hover:opacity-90 transition-opacity">
           <Logo size="sm" subtitle="Parent" theme="light" />
         </Link>
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
           {HEADER_NAV_LINKS.map(link => {
             const href = `/${locale}${link.href}`
             const active = link.exact ? pathname === href : pathname.startsWith(href)
@@ -59,7 +59,7 @@ function DashboardNav() {
       </div>
 
       {/* ── Droite : (Mode Parent, Mode Enfant, Langue, Nom User, Déconnexion) avec icônes compactes & tooltips ── */}
-      <div className="flex min-h-14 items-center gap-2 sm:gap-2.5">
+      <div className="flex min-h-14 max-w-full flex-wrap items-center gap-1.5 sm:gap-2.5">
         
         {/* 1. Statut Mode Parent avec tooltip */}
         <div className="relative group flex items-center justify-center">

@@ -144,9 +144,24 @@ describe('SubscriptionService', () => {
 
       const result = await service.getUserPlanLimits('u-1')
 
-      expect(result.maxProfiles).toBe(999)
-      expect(result.maxPlaylists).toBe(999)
+      expect(result.maxProfiles).toBe(10)
+      expect(result.maxPlaylists).toBe(100)
       expect(result.planSlug).toBe('premium-monthly')
+    })
+
+    it('utilise les limites premium configurables (plans.premium.*)', async () => {
+      const cfg = {
+        get: vi.fn((key: string, def?: unknown) =>
+          ({ 'plans.premium.maxProfiles': 6, 'plans.premium.maxPlaylists': 40 } as Record<string, unknown>)[key] ?? def,
+        ),
+      }
+      const configurable = new SubscriptionService(prisma as never, cfg as never, cache as never)
+      prisma.subscription.findUnique.mockResolvedValue({ status: 'ACTIVE', plan: { slug: 'premium-monthly' } })
+
+      const result = await configurable.getUserPlanLimits('u-1')
+
+      expect(result.maxProfiles).toBe(6)
+      expect(result.maxPlaylists).toBe(40)
     })
 
     it('retourne les limites premium quand le statut est TRIALING', async () => {
@@ -157,7 +172,7 @@ describe('SubscriptionService', () => {
 
       const result = await service.getUserPlanLimits('u-1')
 
-      expect(result.maxProfiles).toBe(999)
+      expect(result.maxProfiles).toBe(10)
     })
 
     it('retourne les limites free pour le plan free même si ACTIVE', async () => {
