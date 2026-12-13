@@ -133,6 +133,13 @@ export async function refreshMobileAccessToken(): Promise<string | null> {
       if (data.refreshToken) {
         await SecureStore.setItemAsync(REFRESH_KEY, data.refreshToken)
       }
+      // The writes above are asynchronous: a logout that landed meanwhile has already cleared storage, so
+      // take back what was just written and tell nobody. Without this a late write could restore the account.
+      if (stale()) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {})
+        await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+        return null
+      }
       onTokenUpdateCallback?.(data.accessToken)
       return data.accessToken
     } catch {
