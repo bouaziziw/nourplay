@@ -7,7 +7,7 @@ env:
 - runFlow: "../helpers/_login.yaml"
 
 # Navigate from ProfileSelector to parent tab bar via Mode Parent unlock modal
-- tapOn: "🔒 Mode Parent"
+- tapOn: "Mode Parent"
 - assertVisible: "Accès Parent"
 - tapOn: "Mot de passe du compte"
 - inputText: ${TEST_PASSWORD}

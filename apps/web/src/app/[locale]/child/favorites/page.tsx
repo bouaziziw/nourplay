@@ -9,6 +9,7 @@ import { api, VideoFavorite } from '../../../../lib/api'
 import { RemoteImage } from '../../../../components/RemoteImage'
 import { LoadError } from '../../../../components/LoadError'
 import { useTvNavigation } from '../../../../hooks/useTvNavigation'
+import { Clapperboard, Heart, Play } from 'lucide-react'
 
 function formatDuration(sec: number | null): string {
   if (!sec) return ''
@@ -61,13 +62,13 @@ export default function ChildFavoritesPage() {
 
   return (
     <div className={`space-y-6 ${isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white text-black'}`}>
-      <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Mes favoris ❤️</h1>
+      <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Mes favoris</h1>
 
       {loadFailed ? (
         <LoadError dark={isTv} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1) }} />
       ) : favorites.length === 0 ? (
         <div className={`text-center py-16 rounded-3xl border max-w-md mx-auto shadow-sm ${isTv ? 'bg-[#162033] border-white/10' : 'bg-white/80 border-black/10'}`}>
-          <p className="text-5xl mb-4">💝</p>
+          <Heart className="mx-auto mb-4 h-12 w-12 text-rose-400" strokeWidth={1.5} aria-hidden="true" />
           <p className={`font-bold ${isTv ? 'text-white' : 'text-black'}`}>Aucun favori pour l&apos;instant.</p>
           <p className={`text-sm mt-1 ${isTv ? 'text-slate-400' : 'text-black/70'}`}>
             Ajoute des vidéos depuis tes playlists !
@@ -96,7 +97,7 @@ export default function ChildFavoritesPage() {
                     />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-3xl">🎥</span>
+                      <Clapperboard className="h-8 w-8 text-slate-400" strokeWidth={1.5} aria-hidden="true" />
                     </div>
                   )}
                   {fav.video.durationSec && (
@@ -106,7 +107,7 @@ export default function ChildFavoritesPage() {
                   )}
                   <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-md">
-                      <span className="text-black font-black ml-0.5">▶</span>
+                      <Play className="ml-0.5 h-4 w-4 fill-black text-black" aria-hidden="true" />
                     </div>
                   </div>
                 </div>
@@ -123,7 +124,7 @@ export default function ChildFavoritesPage() {
                   isTv ? 'text-slate-300 bg-white/10 hover:bg-white/20' : 'text-black/60 bg-black/5 hover:bg-black/10'
                 }`}
               >
-                {removing === fav.videoId ? 'Suppression…' : '❤️ Retirer'}
+                {removing === fav.videoId ? 'Suppression…' : (<span className="inline-flex items-center gap-1"><Heart className="h-3.5 w-3.5 fill-current" aria-hidden="true" /> Retirer</span>)}
               </button>
             </div>
           ))}

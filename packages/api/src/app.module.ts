@@ -4,6 +4,9 @@ import { APP_GUARD } from '@nestjs/core'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { ThrottlerModule } from '@nestjs/throttler'
 import { AppThrottlerGuard } from './common/guards/app-throttler.guard'
+import { RedisThrottlerStorage } from './common/guards/redis-throttler.storage'
+import { REDIS_CLIENT } from './common/bull/bull.module'
+import type { Redis } from 'ioredis'
 import { ScheduleModule } from '@nestjs/schedule'
 import { PrismaModule } from './common/prisma/prisma.module'
 import { BullModule } from './common/bull/bull.module'
@@ -43,13 +46,17 @@ import { appConfig, validateConfig } from './config/app.config'
 
     // ── Rate limiting global ─────────────────────────────────────
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => [
-        {
-          ttl: config.get<number>('RATE_LIMIT_TTL', 60) * 1000,
-          limit: config.get<number>('RATE_LIMIT_MAX', 100),
-        },
-      ],
+      inject: [ConfigService, REDIS_CLIENT],
+      useFactory: (config: ConfigService, redis: Redis) => ({
+        throttlers: [
+          {
+            ttl: config.get<number>('RATE_LIMIT_TTL', 60) * 1000,
+            limit: config.get<number>('RATE_LIMIT_MAX', 100),
+          },
+        ],
+        // Counters shared across instances (serverless / multi-replica), with local fallback.
+        storage: new RedisThrottlerStorage(redis),
+      }),
     }),
 
     // ── Tâches planifiées ────────────────────────────────────────

@@ -3,6 +3,8 @@ import { Modal, View, Text, StyleSheet, ScrollView, TouchableWithoutFeedback } f
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage } from '../OptimizedImage'
 import { TV_THEME } from '../../utils/tv'
+import { IconText } from '../IconText'
+import { Film, FolderOpen, Play } from 'lucide-react-native'
 import type { PlaylistSummary } from '../../api'
 
 interface Props {
@@ -59,9 +61,9 @@ export function TvInfoModal({
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{categoryEmoji} {categoryLabel}</Text>
               </View>
-              <Text style={styles.countText}>
-                🎬 {videoCount} vidéo{videoCount !== 1 ? 's' : ''}
-              </Text>
+              <IconText icon={Film} gap={5} style={styles.countText}>
+                {videoCount} vidéo{videoCount !== 1 ? 's' : ''}
+              </IconText>
             </View>
           </View>
 
@@ -103,7 +105,7 @@ export function TvInfoModal({
               focusScale={1.06}
               style={styles.playBtn}
             >
-              <Text style={styles.playBtnText}>▶ Lire maintenant</Text>
+              <IconText icon={Play} fill gap={8} style={styles.playBtnText}>Lire maintenant</IconText>
             </TvFocusable>
 
             {onOpenPlaylist && playlist ? (
@@ -116,7 +118,7 @@ export function TvInfoModal({
                 focusScale={1.06}
                 style={styles.secondaryBtn}
               >
-                <Text style={styles.secondaryBtnText}>📂 Voir les épisodes</Text>
+                <IconText icon={FolderOpen} gap={8} style={styles.secondaryBtnText}>Voir les épisodes</IconText>
               </TvFocusable>
             ) : null}
 

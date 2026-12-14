@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
 import { useLocale } from 'next-intl'
+import { Lock } from 'lucide-react'
 
 interface Props {
   onSubmit: (password: string) => Promise<void>
@@ -55,9 +56,7 @@ export function ParentUnlockModal({ onSubmit, onClose }: Props) {
         onClick={event => event.stopPropagation()}
       >
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-sky-100 text-primary-600">
-          <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-          </svg>
+          <Lock className="h-7 w-7" aria-hidden="true" />
         </div>
         <h2 id="parent-unlock-title" className="mb-2 text-center text-xl font-bold text-gray-900">
           Mode Parent

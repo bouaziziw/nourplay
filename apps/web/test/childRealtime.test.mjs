@@ -82,3 +82,17 @@ test('stop disconnects, clears the timer and ignores later events', () => {
   ctl.notify('online')
   assert.equal(calls.length, before)
 })
+
+test('poll backs off while the API is unreachable and snaps back after one success', async () => {
+  let fail = true
+  const { activeTimer } = setup({ sync: () => (fail ? Promise.reject(new Error('refused')) : Promise.resolve()) })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(activeTimer().ms, 10_000) // 5 s x 2 after the first failure
+  activeTimer().fn()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(activeTimer().ms, 20_000)
+  fail = false
+  activeTimer().fn()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(activeTimer().ms, 5_000)
+})

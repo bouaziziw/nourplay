@@ -15,6 +15,15 @@ import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } fr
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { IconText } from '../../components/IconText'
+import { AlarmClock, ChevronLeft, Clapperboard, Heart, Lock, Moon, Pause, Play, RotateCw, SkipForward, Star, Tv, type LucideIcon } from 'lucide-react-native'
+
+const DENIAL_ICONS: Record<ViewingDenialKind, LucideIcon> = {
+  DAILY_LIMIT: Star,
+  OUTSIDE_SCHEDULE: AlarmClock,
+  BEDTIME: Moon,
+  BLOCKED: Pause,
+}
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Watch'>
 
@@ -62,13 +71,13 @@ const CarouselThumbCard = memo(function CarouselThumbCard({
           <OptimizedImage uri={item.video.thumbnailUrl} variant="card" style={styles.thumbImg} recyclingKey={item.video.id} />
         ) : (
           <View style={styles.thumbPlaceholder}>
-            <Text style={{ fontSize: 24 }}>🎥</Text>
+            <Clapperboard size={24} color="rgba(255,255,255,0.7)" strokeWidth={1.5} />
           </View>
         )}
 
         {isActive ? (
           <View style={styles.playingBadge}>
-            <Text style={styles.playingText}>En cours ▶</Text>
+            <IconText icon={Play} fill size={11} gap={4} style={styles.playingText}>En cours</IconText>
           </View>
         ) : null}
 
@@ -300,7 +309,7 @@ export default function WatchScreen({ route, navigation }: Props) {
       <View style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
         <ActivityIndicator size="large" color="#38bdf8" />
         <Text style={[styles.loadingText, isTV && { color: TV_THEME.textSecondary }]}>
-          Lancement de la vidéo... 🍿
+          Lancement de la vidéo…
         </Text>
       </View>
     )
@@ -308,9 +317,10 @@ export default function WatchScreen({ route, navigation }: Props) {
 
   if (viewingDenial) {
     const copy = VIEWING_DENIAL_COPY[viewingDenial]
+    const DenialIcon = DENIAL_ICONS[viewingDenial]
     return (
       <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
-        <Text style={styles.emptyEmoji}>{copy.emoji}</Text>
+        <DenialIcon size={48} color="#38bdf8" strokeWidth={1.5} style={{ marginBottom: 12 }} />
         <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>{copy.title}</Text>
         <Text style={[styles.notFound, { fontSize: 16 }, isTV && { color: TV_THEME.textPrimary }]}>{copy.message}</Text>
         <TvFocusable
@@ -328,7 +338,7 @@ export default function WatchScreen({ route, navigation }: Props) {
   if (loadError || !video) {
     return (
       <SafeAreaView style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
-        <Text style={styles.emptyEmoji}>{isApprovedForChild ? '🎬' : '🔒'}</Text>
+        {isApprovedForChild ? <Clapperboard size={48} color="#94a3b8" strokeWidth={1.5} style={{ marginBottom: 12 }} /> : <Lock size={48} color="#94a3b8" strokeWidth={1.5} style={{ marginBottom: 12 }} />}
         <Text style={[styles.notFound, isTV && { color: TV_THEME.textPrimary }]}>
           {!isApprovedForChild
             ? 'Cette vidéo est en attente de validation parentale.'
@@ -345,7 +355,7 @@ export default function WatchScreen({ route, navigation }: Props) {
               focusColor={TV_THEME.gold}
               hasTVPreferredFocus
             >
-              <Text style={styles.backHomeText}>↻ Réessayer</Text>
+              <IconText icon={RotateCw} style={styles.backHomeText}>Réessayer</IconText>
             </TvFocusable>
           ) : null}
           <TvFocusable
@@ -388,13 +398,13 @@ export default function WatchScreen({ route, navigation }: Props) {
             focusScale={1.06}
             style={[styles.backBtn, isTV && styles.tvBackBtn]}
           >
-            <Text style={[styles.backBtnIcon, isTV && { color: TV_THEME.accent }]}>‹</Text>
+            <ChevronLeft size={22} color={isTV ? TV_THEME.accent : '#1c90d8'} strokeWidth={2.75} />
             <Text style={[styles.backBtnText, isTV && { color: TV_THEME.textPrimary, fontSize: 15 }]}>Retour</Text>
           </TvFocusable>
 
           {playlist ? (
             <View style={[styles.playlistBadgePill, isTV && styles.tvPlaylistBadgePill]}>
-              <Text style={styles.playlistBadgeEmoji}>{theme?.emoji ?? '🎬'}</Text>
+              <Tv size={14} color={isTV ? '#bae6fd' : '#0369a1'} strokeWidth={2.25} />
               <Text style={[styles.playlistBadgeName, isTV && { color: '#bae6fd', fontSize: 14 }]} numberOfLines={1}>
                 {playlist.name}
               </Text>
@@ -456,7 +466,7 @@ export default function WatchScreen({ route, navigation }: Props) {
                 focusScale={1.06}
                 style={[styles.loveBtn, isLoved && styles.loveBtnActive]}
               >
-                <Text style={styles.loveEmoji}>{isLoved ? '❤️' : '🤍'}</Text>
+                <Heart size={16} color={isLoved ? '#ffffff' : '#fb7185'} fill={isLoved ? '#ffffff' : 'none'} strokeWidth={2.25} />
                 <Text style={[styles.loveText, isLoved && styles.loveTextActive]}>
                   {isLoved ? 'J\'adore !' : 'J\'aime'}
                 </Text>
@@ -472,7 +482,7 @@ export default function WatchScreen({ route, navigation }: Props) {
               onPress={() => handleSelectVideo(nextVideo.id)}
             >
               <View style={styles.nextBigIconBox}>
-                <Text style={styles.nextBigIcon}>⏭️</Text>
+                <SkipForward size={20} color="#ffffff" fill="#ffffff" />
               </View>
               <View style={styles.nextBigTextBox}>
                 <Text style={[styles.nextBigLabel, isTV && { color: TV_THEME.accent }]}>Vidéo suivante</Text>
@@ -537,7 +547,6 @@ const styles = StyleSheet.create({
   safeFullscreen: { backgroundColor: '#000000' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#ffffff' },
   loadingText: { marginTop: 12, fontSize: 14, fontWeight: '700', color: '#64748b' },
-  emptyEmoji: { fontSize: 48, marginBottom: 12 },
   notFound: { fontSize: 16, fontWeight: '700', color: '#000000', marginBottom: 16 },
   backHomeBtn: { backgroundColor: '#0284c7', borderRadius: 16, paddingHorizontal: 18, paddingVertical: 10 },
   backHomeText: { color: '#ffffff', fontWeight: '800', fontSize: 14 },
@@ -574,7 +583,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
   },
-  backBtnIcon: { fontSize: 24, fontWeight: '900', color: '#1c90d8', lineHeight: 26 },
   backBtnText: { fontSize: 13, fontWeight: '700', color: '#000000' },
   playlistBadgePill: {
     flexDirection: 'row',
@@ -594,7 +602,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  playlistBadgeEmoji: { fontSize: 14 },
   playlistBadgeName: { fontSize: 12, fontWeight: '800', color: '#1c90d8' },
 
   detailsScroll: { flex: 1 },
@@ -673,7 +680,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(244, 63, 94, 0.3)',
   },
   loveBtnActive: { backgroundColor: '#f43f5e', borderColor: '#f43f5e' },
-  loveEmoji: { fontSize: 15 },
   loveText: { fontSize: 13, fontWeight: '800', color: '#fb7185' },
   loveTextActive: { color: '#ffffff' },
 
@@ -700,7 +706,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  nextBigIcon: { fontSize: 20 },
   nextBigTextBox: { flex: 1 },
   nextBigLabel: { fontSize: 11, fontWeight: '800', color: '#0284c7', textTransform: 'uppercase', letterSpacing: 0.6 },
   nextBigTitle: { fontSize: 15, fontWeight: '800', color: '#0f172a', marginTop: 2 },

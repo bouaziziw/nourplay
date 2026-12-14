@@ -185,6 +185,8 @@ export function useAuthState() {
     }
     if (result.accessToken) {
       await loadUser(result.accessToken)
+      // Password just typed: get the parent token the API requires for history & co (else a 403 on first use).
+      await api.auth.verifyParentPassword(result.accessToken, password).catch(() => {})
       syncHouseholdTimezone(result.accessToken, password)
     }
     return result

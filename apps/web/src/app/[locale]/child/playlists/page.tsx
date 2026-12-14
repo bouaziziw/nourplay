@@ -6,6 +6,7 @@ import { useLocale } from "next-intl";
 import { useAuth } from "../../../../hooks/useAuth";
 import { useChildSession } from "../../../../hooks/useChildSession";
 import { useTvNavigation } from "../../../../hooks/useTvNavigation";
+import { Clapperboard, FolderOpen, Heart, Info, Play, PlayCircle, Star, Film } from "lucide-react";
 import {
   api,
   PlaylistSummary,
@@ -160,7 +161,7 @@ export default function ChildPlaylistsPage() {
             isTv ? "text-slate-200" : "text-black"
           }`}
         >
-          Chargement de ton univers... 🎈
+          Chargement de ton univers…
         </p>
       </div>
     );
@@ -208,8 +209,9 @@ export default function ChildPlaylistsPage() {
 
           <div className="relative z-10 max-w-3xl p-8 sm:p-12 lg:p-14 space-y-4">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="rounded-md bg-amber-400 px-3 py-1 text-xs font-black uppercase tracking-wider text-slate-950">
-                ★ À la une
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-1 text-xs font-black uppercase tracking-wider text-slate-950">
+                <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                À la une
               </span>
               <span className="rounded-md border border-sky-400/40 bg-sky-500/20 px-3 py-1 text-xs font-extrabold text-sky-200">
                 {featuredTheme.emoji} {featuredTheme.channelLabel}
@@ -235,7 +237,7 @@ export default function ChildPlaylistsPage() {
                 data-tv-focus="primary"
                 className="inline-flex items-center justify-center gap-3 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-black text-base sm:text-lg px-8 py-3.5 shadow-xl transition-transform"
               >
-                <span>▶</span>
+                <Play className="h-5 w-5 fill-current" aria-hidden="true" />
                 <span>Lire</span>
               </Link>
 
@@ -244,7 +246,7 @@ export default function ChildPlaylistsPage() {
                 onClick={() => setInfoOpen(true)}
                 className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-extrabold text-base sm:text-lg px-7 py-3.5 backdrop-blur-md transition-transform"
               >
-                <span>ⓘ</span>
+                <Info className="h-5 w-5" aria-hidden="true" />
                 <span>Plus d&apos;infos</span>
               </button>
             </div>
@@ -255,7 +257,7 @@ export default function ChildPlaylistsPage() {
         {inProgress.length > 0 && (
           <section aria-label="Reprendre la lecture" className="space-y-3">
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>⏯️</span>
+              <PlayCircle className="h-6 w-6 text-sky-400" aria-hidden="true" />
               <span>Reprendre la lecture</span>
             </h2>
             <div
@@ -289,8 +291,8 @@ export default function ChildPlaylistsPage() {
                           className="object-cover"
                         />
                       ) : (
-                        <div className="absolute inset-0 flex items-center justify-center text-3xl">
-                          🎬
+                        <div className="absolute inset-0 flex items-center justify-center text-slate-500">
+                          <Clapperboard className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
                         </div>
                       )}
                       <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-white/20">
@@ -319,7 +321,7 @@ export default function ChildPlaylistsPage() {
         {/* 4. Playlists pour Enfants */}
         <section aria-label="Playlists pour Enfants" className="space-y-3">
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-            <span>🎬</span>
+            <Clapperboard className="h-6 w-6 text-sky-400" aria-hidden="true" />
             <span>Playlists pour Enfants</span>
           </h2>
           <div
@@ -394,7 +396,7 @@ export default function ChildPlaylistsPage() {
         {favorites.length > 0 && (
           <section aria-label="Mes Favoris" className="space-y-3">
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>❤️</span>
+              <Heart className="h-6 w-6 text-rose-400" aria-hidden="true" />
               <span>Mes Favoris</span>
             </h2>
             <div
@@ -416,8 +418,8 @@ export default function ChildPlaylistsPage() {
                         className="object-cover"
                       />
                     ) : (
-                      <div className="absolute inset-0 flex items-center justify-center text-3xl">
-                        ❤️
+                      <div className="absolute inset-0 flex items-center justify-center text-rose-400">
+                        <Heart className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
                       </div>
                     )}
                   </div>
@@ -503,7 +505,7 @@ export default function ChildPlaylistsPage() {
                     {featuredTheme.emoji} {featuredTheme.channelLabel}
                   </span>
                   <span className="rounded-lg bg-black/60 px-3 py-1 text-xs font-bold text-white">
-                    🎬 {featuredCount} vidéo{featuredCount !== 1 ? "s" : ""}
+                    <Film className="mr-1 inline h-3.5 w-3.5 -mt-0.5" aria-hidden="true" /> {featuredCount} vidéo{featuredCount !== 1 ? "s" : ""}
                   </span>
                 </div>
               </div>
@@ -548,7 +550,7 @@ export default function ChildPlaylistsPage() {
                     data-tv-focus="primary"
                     className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 font-black text-slate-950"
                   >
-                    <span>▶</span>
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                     <span>Lire maintenant</span>
                   </Link>
                   {featuredPlaylist && (
@@ -556,7 +558,7 @@ export default function ChildPlaylistsPage() {
                       href={`/${locale}/child/playlists/${featuredPlaylist.id}`}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#162033] border border-white/20 px-5 py-3 font-bold text-white"
                     >
-                      <span>📂</span>
+                      <FolderOpen className="h-4 w-4" aria-hidden="true" />
                       <span>Voir les épisodes</span>
                     </Link>
                   )}
@@ -609,7 +611,7 @@ export default function ChildPlaylistsPage() {
               href={featuredWatchUrl}
               className="inline-flex items-center justify-center gap-2.5 rounded-lg bg-[#fbbf24] hover:bg-[#f59e0b] text-black font-extrabold text-sm sm:text-base px-6 sm:px-8 py-3 shadow-md transition-all active:scale-95 hover:scale-105"
             >
-              <span className="text-base sm:text-lg">▶</span>
+              <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" aria-hidden="true" />
               <span>Lire la vidéo</span>
             </Link>
           </div>
@@ -652,8 +654,8 @@ export default function ChildPlaylistsPage() {
                     ) : null}
 
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-10 h-10 flex items-center justify-center text-white text-2xl font-black drop-shadow-md transition-transform group-hover:scale-110">
-                        ▶
+                      <div className="w-10 h-10 flex items-center justify-center text-white drop-shadow-md transition-transform group-hover:scale-110">
+                        <Play className="h-7 w-7 fill-current" aria-hidden="true" />
                       </div>
                     </div>
                   </div>
@@ -677,8 +679,8 @@ export default function ChildPlaylistsPage() {
                   className="relative w-full aspect-video rounded-xl overflow-hidden shadow-md transition-all duration-200 group-hover:scale-105 group-focus:scale-105 group-focus:ring-4 group-focus:ring-[#1c90d8] flex items-center justify-center"
                   style={{ backgroundColor: card.color }}
                 >
-                  <div className="w-10 h-10 flex items-center justify-center text-white text-2xl font-black drop-shadow-md transition-transform group-hover:scale-110">
-                    ▶
+                  <div className="w-10 h-10 flex items-center justify-center text-white drop-shadow-md transition-transform group-hover:scale-110">
+                    <Play className="h-7 w-7 fill-current" aria-hidden="true" />
                   </div>
                 </div>
 
@@ -714,7 +716,7 @@ export default function ChildPlaylistsPage() {
                     />
                   )}
                   <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <span className="text-white text-2xl font-bold">▶</span>
+                    <Play className="h-8 w-8 fill-white text-white" aria-hidden="true" />
                   </div>
                 </div>
                 <p className="mt-2 font-bold text-sm sm:text-base text-black group-hover:text-[#1c90d8] transition-colors truncate">

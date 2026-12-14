@@ -1,6 +1,7 @@
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { classifyRefreshStatus, normalizeApiErrorMessage, shouldAttemptTokenRefresh } from './utils/token'
+import { cachedGet, invalidateRequestCache, isCacheablePath } from './utils/requestCache'
 
 export const TOKEN_KEY = 'nourplay_access_token'
 export const USER_KEY = 'nourplay_user'
@@ -175,6 +176,24 @@ async function request<T>(
   init: RequestInit & { timeoutMs?: number } = {},
   isRetry = false,
 ): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (method !== 'GET') {
+    try {
+      return await requestNetwork<T>(path, init, isRetry)
+    } finally {
+      invalidateRequestCache()
+    }
+  }
+  if (isRetry || init.signal || !isCacheablePath(path)) return requestNetwork<T>(path, init, isRetry)
+  const auth = getHeaderValue(init.headers, 'Authorization') ?? ''
+  return cachedGet<T>(`${auth}|${path}`, () => requestNetwork<T>(path, init, isRetry))
+}
+
+async function requestNetwork<T>(
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+  isRetry = false,
+): Promise<T> {
   const { timeoutMs = 15000, ...fetchInit } = init
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
@@ -207,6 +226,9 @@ async function request<T>(
       }
       throw new ApiError(res.status, msg, body.code, body.reason)
     }
+    // Sliding renewal: the API re-issues the parent token while the parent is active.
+    const renewedParentToken = res.headers.get('X-Parent-Token')
+    if (renewedParentToken) parentToken = renewedParentToken
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>
   } finally {

@@ -26,4 +26,4 @@ env:
 
 # Exit back to profile selector cleanly
 - tapOn: "Profils"
-- assertVisible: "Qui regarde ? 🌈"
+- assertVisible: "Qui regarde ?"

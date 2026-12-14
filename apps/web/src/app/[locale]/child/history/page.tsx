@@ -9,6 +9,7 @@ import { api } from '../../../../lib/api'
 import { LoadError } from '../../../../components/LoadError'
 import { RemoteImage } from '../../../../components/RemoteImage'
 import { useTvNavigation } from '../../../../hooks/useTvNavigation'
+import { Check, Clapperboard, Tv } from 'lucide-react'
 
 interface HistoryEntry {
   id: string
@@ -85,7 +86,7 @@ export default function ChildHistoryPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-slate-900'}`}>Mon Historique ⏱️</h1>
+          <h1 className={`text-2xl sm:text-3xl font-black ${isTv ? 'text-white' : 'text-slate-900'}`}>Mon Historique</h1>
           {!loading && history.length > 0 && (
             <p className={`text-xs mt-1 ${isTv ? 'text-slate-400' : 'text-slate-500'}`}>
               {history.length} vidéo{history.length > 1 ? 's' : ''} regardée{history.length > 1 ? 's' : ''}
@@ -133,14 +134,14 @@ export default function ChildHistoryPage() {
         <div className={`flex flex-col items-center justify-center py-20 text-center rounded-3xl border shadow-sm backdrop-blur-md ${
           isTv ? 'bg-[#162033] border-white/10' : 'bg-white/80 border-slate-200/90'
         }`}>
-          <span className="text-5xl mb-4">📺</span>
+          <Tv className="mb-4 h-12 w-12 text-[#1c90d8]" strokeWidth={1.5} aria-hidden="true" />
           <p className={`font-bold ${isTv ? 'text-white' : 'text-slate-900'}`}>Aucune vidéo regardée pour l&apos;instant.</p>
           <button
             onClick={() => router.push(`/${locale}/child/playlists`)}
             data-tv-focus="primary"
             className="mt-5 h-10 px-5 bg-[#1c90d8] text-white text-sm font-black rounded-xl hover:bg-[#1570a8] transition-colors shadow-md"
           >
-            Découvrir des vidéos ⭐
+            Découvrir des vidéos
           </button>
         </div>
       ) : (
@@ -172,7 +173,7 @@ export default function ChildHistoryPage() {
                     />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-2xl">🎥</span>
+                      <Clapperboard className="h-6 w-6 text-slate-400" strokeWidth={1.5} aria-hidden="true" />
                     </div>
                   )}
 
@@ -189,9 +190,7 @@ export default function ChildHistoryPage() {
                   {/* Completed badge */}
                   {entry.completed && (
                     <div className="absolute top-1 right-1 w-4 h-4 bg-emerald-500 rounded-full flex items-center justify-center">
-                      <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
+                      <Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} aria-hidden="true" />
                     </div>
                   )}
                 </div>

@@ -18,6 +18,8 @@ import type {
 import { getPlaylistTheme } from '../../utils/channelTheme'
 import { PLAYLIST_CATEGORIES, unpackPlaylistDescription } from '../../utils/playlistCategory'
 import { TV_THEME, useTvLayoutMetrics } from '../../utils/tv'
+import { IconText } from '../IconText'
+import { Clapperboard, Film, Heart, History, Lock, Play, PlayCircle, Popcorn, RotateCw, Sparkles, type LucideIcon } from 'lucide-react-native'
 import { computeTvGridCardWidth } from '../../utils/tvLayout'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage, prefetchImages } from '../OptimizedImage'
@@ -50,7 +52,7 @@ function focusNativeView(node: View | null | undefined): void {
 interface HomeRowSection {
   key: string
   title: string
-  emoji: string
+  icon: LucideIcon
   items: TvRowItem[]
 }
 
@@ -61,7 +63,7 @@ interface GridCardItem {
   thumbnailUrl?: string | null
   badgeText?: string
   fallbackColor: string
-  fallbackEmoji: string
+  fallbackEmoji?: string
   accentColor: string
   onPress: () => void
 }
@@ -340,19 +342,19 @@ export function TvHomeView({
   const homeSections = useMemo<HomeRowSection[]>(() => {
     const sections: HomeRowSection[] = []
     if (inProgressItems.length > 0) {
-      sections.push({ key: 'resume', title: 'Reprendre la lecture', emoji: '⏯️', items: inProgressItems })
+      sections.push({ key: 'resume', title: 'Reprendre la lecture', icon: PlayCircle, items: inProgressItems })
     }
     if (newVideoItems.length > 0) {
-      sections.push({ key: 'new', title: 'Nouveautés & Vidéos', emoji: '✨', items: newVideoItems })
+      sections.push({ key: 'new', title: 'Nouveautés & Vidéos', icon: Sparkles, items: newVideoItems })
     }
     if (allPlaylistItems.length > 0) {
-      sections.push({ key: 'playlists', title: 'Playlists pour Enfants', emoji: '🎬', items: allPlaylistItems })
+      sections.push({ key: 'playlists', title: 'Playlists pour Enfants', icon: Clapperboard, items: allPlaylistItems })
     }
     if (favoriteItems.length > 0) {
-      sections.push({ key: 'favorites', title: 'Mes Favoris', emoji: '❤️', items: favoriteItems })
+      sections.push({ key: 'favorites', title: 'Mes Favoris', icon: Heart, items: favoriteItems })
     }
     for (const { cat, items } of categoryRows) {
-      sections.push({ key: `cat:${cat.id}`, title: cat.label, emoji: cat.emoji, items })
+      sections.push({ key: `cat:${cat.id}`, title: cat.label, icon: Film, items })
     }
     return sections
   }, [inProgressItems, newVideoItems, allPlaylistItems, favoriteItems, categoryRows])
@@ -458,7 +460,6 @@ export function TvHomeView({
         thumbnailUrl: v.thumbnailUrl,
         badgeText: formatDuration(v.durationSec),
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
-        fallbackEmoji: '🎥',
         accentColor: '#34D399',
         onPress: () => onPlayVideo(v.id, v.playlistId, v),
       }))
@@ -472,7 +473,6 @@ export function TvHomeView({
         thumbnailUrl: fav.video.thumbnailUrl,
         badgeText: formatDuration(fav.video.durationSec),
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
-        fallbackEmoji: '❤️',
         accentColor: '#FB7185',
         onPress: () => onPlayVideo(fav.video.id, videoMap.get(fav.video.id)?.playlistId, fav.video),
       }))
@@ -484,9 +484,8 @@ export function TvHomeView({
         id: h.id,
         title: h.video.title,
         thumbnailUrl: h.video.thumbnailUrl,
-        badgeText: h.completed ? '✓ Terminé' : 'Revoir',
+        badgeText: h.completed ? 'Terminé' : 'Revoir',
         fallbackColor: CARD_PALETTE[idx % CARD_PALETTE.length],
-        fallbackEmoji: '📺',
         accentColor: TV_THEME.gold,
         onPress: () => onPlayVideo(h.video.id, mapped?.playlistId, mapped),
       }
@@ -522,10 +521,10 @@ export function TvHomeView({
             {item.thumbnailUrl ? (
               <OptimizedImage uri={item.thumbnailUrl} variant="card" style={StyleSheet.absoluteFill} recyclingKey={item.id} />
             ) : (
-              <Text style={{ fontSize: 36 }}>{item.fallbackEmoji}</Text>
+              item.fallbackEmoji ? <Text style={{ fontSize: 36 }}>{item.fallbackEmoji}</Text> : <Clapperboard size={36} color="rgba(255,255,255,0.7)" strokeWidth={1.5} />
             )}
             <View style={styles.gridPlayPill} pointerEvents="none">
-              <Text style={styles.gridPlayIcon}>▶</Text>
+              <Play size={13} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
             </View>
             {item.badgeText ? (
               <View style={styles.gridBadge}>
@@ -554,7 +553,7 @@ export function TvHomeView({
     const padX = metrics.overscanX
     const padY = metrics.overscanY
     const langs = [
-      { id: 'all', label: '🌐 Toutes' },
+      { id: 'all', label: 'Toutes' },
       { id: 'fr', label: '🇫🇷 Français' },
       { id: 'ar', label: '🇸🇦 Arabe' },
       { id: 'en', label: '🇬🇧 Anglais' },
@@ -562,12 +561,14 @@ export function TvHomeView({
 
     const heading =
       activeTab === 'playlists'
-        ? '🎬 Toutes les Playlists'
+        ? 'Toutes les Playlists'
         : activeTab === 'videos'
-          ? '🍿 Catalogue Vidéos'
+          ? 'Catalogue Vidéos'
           : activeTab === 'favorites'
-            ? '❤️ Mes Favoris'
-            : '⏱️ Historique de lecture'
+            ? 'Mes Favoris'
+            : 'Historique de lecture'
+    const headingIcon: LucideIcon =
+      activeTab === 'playlists' ? Clapperboard : activeTab === 'videos' ? Popcorn : activeTab === 'favorites' ? Heart : History
 
     const emptyMessage =
       activeTab === 'playlists'
@@ -580,9 +581,15 @@ export function TvHomeView({
 
     const headerElement = (
       <View>
-        <Text style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}>
+        <IconText
+          icon={headingIcon}
+          color={TV_THEME.focusBorder}
+          gap={14}
+          style={[styles.tabHeading, { fontSize: metrics.heroTitleSize * 0.88 }]}
+          containerStyle={{ justifyContent: 'flex-start', marginBottom: 16 }}
+        >
           {heading}
-        </Text>
+        </IconText>
 
         {activeTab === 'playlists' ? (
           <View style={styles.chipsWrap}>
@@ -687,7 +694,7 @@ export function TvHomeView({
       <TvContentRow
         rowIndex={index}
         title={item.title}
-        emoji={item.emoji}
+        icon={item.icon}
         items={item.items}
         metrics={metrics}
         menuFocusHandle={menuNodeHandle}
@@ -713,12 +720,12 @@ export function TvHomeView({
     if (!featuredPlaylist) {
       return (
         <View style={[styles.emptyHomeHero, { marginHorizontal: metrics.overscanX, marginTop: metrics.overscanY }]}>
-          <Text style={styles.emptyHomeEmoji}>🎬</Text>
+          <Clapperboard size={52} color={TV_THEME.textPrimary} strokeWidth={1.5} />
           <Text style={[styles.emptyHomeTitle, { fontSize: metrics.heroTitleSize * 0.85 }]}>
             Aucune vidéo validée pour le moment
           </Text>
           <Text style={[styles.emptyHomeSub, { fontSize: metrics.heroBodySize }]}>
-            Un parent peut ajouter et valider des vidéos depuis le Mode Parent 🔒 dans le menu à gauche.
+            Un parent peut ajouter et valider des vidéos depuis le Mode Parent dans le menu à gauche.
           </Text>
           <TvFocusable
             ref={setContentEntryNode}
@@ -729,7 +736,7 @@ export function TvHomeView({
             onFocus={() => { inMenuRef.current = false }}
             onPress={onOpenParent}
           >
-            <Text style={styles.emptyParentCtaText}>🔒 Ouvrir le Mode Parent</Text>
+            <IconText icon={Lock} style={styles.emptyParentCtaText}>Ouvrir le Mode Parent</IconText>
           </TvFocusable>
         </View>
       )
@@ -742,7 +749,6 @@ export function TvHomeView({
           subtitle="Sélection du jour"
           description={featuredDesc}
           badgeLabel={featuredTheme.channelLabel}
-          badgeEmoji={featuredTheme.emoji}
           accentColor={featuredTheme.accentColor}
           backdropUri={featuredFirstVideo?.thumbnailUrl}
           metaItems={featuredMeta}
@@ -794,7 +800,7 @@ export function TvHomeView({
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={TV_THEME.accent} />
-            <Text style={styles.loadingText}>Chargement de ton univers TV… 🎬</Text>
+            <Text style={styles.loadingText}>Chargement de ton univers TV…</Text>
           </View>
         ) : loadError ? (
           <View style={styles.center}>
@@ -808,7 +814,7 @@ export function TvHomeView({
               onPress={onRetry}
               hasTVPreferredFocus
             >
-              <Text style={styles.retryBtnText}>↻ Réessayer</Text>
+              <IconText icon={RotateCw} style={styles.retryBtnText}>Réessayer</IconText>
             </TvFocusable>
           </View>
         ) : activeTab !== 'home' ? (
@@ -899,9 +905,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  emptyHomeEmoji: {
-    fontSize: 52,
-  },
   emptyHomeTitle: {
     color: TV_THEME.textPrimary,
     fontWeight: '900',
@@ -927,7 +930,6 @@ const styles = StyleSheet.create({
   tabHeading: {
     color: TV_THEME.textPrimary,
     fontWeight: '900',
-    marginBottom: 16,
   },
   chipsWrap: {
     flexDirection: 'row',
@@ -983,11 +985,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  gridPlayIcon: {
-    color: '#ffffff',
-    fontSize: 12,
-    marginLeft: 2,
   },
   gridBadge: {
     position: 'absolute',

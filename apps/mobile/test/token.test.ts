@@ -33,6 +33,15 @@ describe('shouldAttemptTokenRefresh', () => {
     assert.equal(shouldAttemptTokenRefresh(401, '/auth/login', false, 'Email ou mot de passe incorrect'), false)
     assert.equal(shouldAttemptTokenRefresh(403, '/playlists', true, 'Forbidden'), false)
   })
+
+  it('does not treat a mistyped child PIN as an expired session (real API path and message)', () => {
+    const pinPath = '/users/me/profiles/6f1c2b9e-0a53-4a0e-9f7a-0d1d9b6f3a11/pin/verify'
+    assert.equal(shouldAttemptTokenRefresh(401, pinPath, true, 'PIN incorrect'), false)
+    // Whatever the message, the credential-check endpoint never rotates the refresh token.
+    assert.equal(shouldAttemptTokenRefresh(401, pinPath, true, 'anything'), false)
+    // A genuinely expired token on a normal route still refreshes silently.
+    assert.equal(shouldAttemptTokenRefresh(401, '/users/me/profiles', true, 'Token invalide ou expiré'), true)
+  })
 })
 
 describe('normalizeApiErrorMessage', () => {

@@ -61,7 +61,9 @@ export class TvCastService {
     if (!session || session.expiresAt < new Date()) {
       throw new NotFoundException('Session TV introuvable ou expirée')
     }
-    return session
+    // Public endpoint: never expose which parent account the TV is paired with.
+    const { userId: _userId, ...publicSession } = session
+    return publicSession
   }
 
   async pairSession(userId: string, pairingCode: string, deviceName?: string) {

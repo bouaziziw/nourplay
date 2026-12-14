@@ -3,13 +3,14 @@ import { View, Text, StyleSheet } from 'react-native'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage } from '../OptimizedImage'
 import { TV_THEME, type TvLayoutMetrics } from '../../utils/tv'
+import { IconText } from '../IconText'
+import { Info, Play, Star } from 'lucide-react-native'
 
 interface Props {
   title: string
   subtitle?: string
   description: string
   badgeLabel: string
-  badgeEmoji?: string
   accentColor?: string
   backdropUri?: string | null
   metaItems?: string[]
@@ -32,7 +33,6 @@ export const TvHeroBanner = memo(function TvHeroBanner({
   subtitle,
   description,
   badgeLabel,
-  badgeEmoji = '★',
   accentColor = TV_THEME.accent,
   backdropUri,
   metaItems = [],
@@ -81,9 +81,9 @@ export const TvHeroBanner = memo(function TvHeroBanner({
         {/* Featured Badge */}
         <View style={styles.badgeRow}>
           <View style={styles.featuredBadge}>
-            <Text style={styles.featuredBadgeText}>
-              {badgeEmoji} À LA UNE
-            </Text>
+            <IconText icon={Star} fill gap={5} style={styles.featuredBadgeText}>
+              À LA UNE
+            </IconText>
           </View>
           <View style={[styles.categoryPill, { borderColor: accentColor }]}>
             <Text style={styles.categoryPillText}>{badgeLabel}</Text>
@@ -140,7 +140,7 @@ export const TvHeroBanner = memo(function TvHeroBanner({
             focusScale={1.08}
             style={styles.playBtn}
           >
-            <Text style={styles.playBtnIcon}>▶</Text>
+            <Play size={20} color={TV_THEME.primaryText} fill={TV_THEME.primaryText} />
             <Text style={styles.playBtnText}>Lire</Text>
           </TvFocusable>
 
@@ -152,7 +152,7 @@ export const TvHeroBanner = memo(function TvHeroBanner({
             focusScale={1.08}
             style={styles.infoBtn}
           >
-            <Text style={styles.infoBtnIcon}>ⓘ</Text>
+            <Info size={22} color="#ffffff" strokeWidth={2.25} />
             <Text style={styles.infoBtnText}>Plus d&apos;infos</Text>
           </TvFocusable>
         </View>
@@ -287,11 +287,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 14,
   },
-  playBtnIcon: {
-    color: TV_THEME.primaryText,
-    fontSize: 17,
-    fontWeight: '900',
-  },
   playBtnText: {
     color: TV_THEME.primaryText,
     fontSize: 18,
@@ -307,11 +302,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 2,
     borderColor: 'rgba(255, 255, 255, 0.34)',
-  },
-  infoBtnIcon: {
-    color: '#ffffff',
-    fontSize: 17,
-    fontWeight: '800',
   },
   infoBtnText: {
     color: '#ffffff',

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { api, ProfileSummary } from '../lib/api'
 
 interface Props {
@@ -47,9 +48,7 @@ export function AddToFavoritesModal({ videoId, videoTitle, token, onClose }: Pro
             <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{videoTitle}</p>
           </div>
           <button onClick={onClose} aria-label="Fermer" className="text-gray-400 hover:text-gray-600 mt-0.5 shrink-0">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -81,7 +80,7 @@ export function AddToFavoritesModal({ videoId, videoTitle, token, onClose }: Pro
                   </div>
                   <span className="font-medium truncate flex-1 text-left">{p.displayName}</span>
                   <span className="text-xs text-gray-400 shrink-0">
-                    {added === p.id ? '♥ Ajouté' : adding === p.id ? '…' : p.ageGroup.replace('AGE_', '').replace('_', '–') + ' ans'}
+                    {added === p.id ? 'Ajouté' : adding === p.id ? '…' : p.ageGroup.replace('AGE_', '').replace('_', '–') + ' ans'}
                   </span>
                 </button>
               </li>

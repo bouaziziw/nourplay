@@ -3,6 +3,7 @@ import { View, Text, FlatList, StyleSheet, findNodeHandle } from 'react-native'
 import { TvFocusable } from '../TvFocusable'
 import { OptimizedImage } from '../OptimizedImage'
 import { TV_THEME, type TvLayoutMetrics } from '../../utils/tv'
+import { Clapperboard, Play, type LucideIcon } from 'lucide-react-native'
 
 export interface TvRowItem {
   id: string
@@ -11,6 +12,7 @@ export interface TvRowItem {
   thumbnailUrl?: string | null
   badgeText?: string
   fallbackColor?: string
+  /** Category emoji for playlist posters; other items get a generic film icon. */
   fallbackEmoji?: string
   accentColor?: string
   progressPct?: number
@@ -74,7 +76,7 @@ const TvPosterCard = memo(function TvPosterCard({
             recyclingKey={item.id}
           />
         ) : (
-          <Text style={styles.fallbackEmoji}>{item.fallbackEmoji ?? '🎬'}</Text>
+          item.fallbackEmoji ? <Text style={styles.fallbackEmoji}>{item.fallbackEmoji}</Text> : <Clapperboard size={40} color="rgba(255,255,255,0.7)" strokeWidth={1.5} />
         )}
 
         {/* Bottom gradient vignette */}
@@ -82,7 +84,7 @@ const TvPosterCard = memo(function TvPosterCard({
 
         {/* Colorful kid-friendly play pill */}
         <View style={[styles.playPill, { borderColor: accent }]} pointerEvents="none">
-          <Text style={styles.playPillIcon}>▶</Text>
+          <Play size={14} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
         </View>
 
         {/* Top-right badge (duration / count) */}
@@ -118,7 +120,7 @@ const TvPosterCard = memo(function TvPosterCard({
 interface RowProps {
   rowIndex: number
   title: string
-  emoji?: string
+  icon?: LucideIcon
   items: TvRowItem[]
   metrics: TvLayoutMetrics
   menuFocusHandle?: number
@@ -136,7 +138,7 @@ interface RowProps {
 export const TvContentRow = memo(function TvContentRow({
   rowIndex,
   title,
-  emoji,
+  icon: RowIcon,
   items,
   metrics,
   menuFocusHandle,
@@ -240,9 +242,10 @@ export const TvContentRow = memo(function TvContentRow({
   return (
     <View style={styles.rowSection}>
       <View style={[styles.rowHeader, { paddingHorizontal: metrics.overscanX }]}>
-        <Text style={[styles.rowTitle, { fontSize: metrics.sectionTitleSize }]}>
-          {emoji ? `${emoji} ` : ''}{title}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {RowIcon ? <RowIcon size={Math.round(metrics.sectionTitleSize * 1.1)} color={TV_THEME.focusBorder} strokeWidth={2.25} /> : null}
+          <Text style={[styles.rowTitle, { fontSize: metrics.sectionTitleSize }]}>{title}</Text>
+        </View>
         <Text style={styles.rowCount}>{items.length}</Text>
       </View>
 
@@ -331,11 +334,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  playPillIcon: {
-    color: '#ffffff',
-    fontSize: 13,
-    marginLeft: 2,
   },
   badge: {
     position: 'absolute',

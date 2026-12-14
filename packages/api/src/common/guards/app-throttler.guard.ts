@@ -24,12 +24,15 @@ function firstHeaderIp(value: string | string[] | undefined): string {
  * not lock out unrelated users.
  */
 export function extractClientTracker(req: TrackerRequest): string {
+  // Forwarding headers are client-controlled unless a trusted edge rewrites them. Trusting them
+  // blindly let an attacker rotate X-Forwarded-For to get a fresh rate-limit bucket on every
+  // request (unlimited password guesses). Only Vercel's edge header is trusted, and only when we
+  // really run on Vercel; everywhere else Express resolves `req.ip` through its `trust proxy`
+  // setting, which ignores forged leftmost entries.
   const clientIp =
-    firstHeaderIp(req.headers?.['x-vercel-forwarded-for']) ||
-    firstHeaderIp(req.headers?.['x-forwarded-for']) ||
-    firstHeaderIp(req.headers?.['x-real-ip']) ||
-    req.ips?.[0] ||
+    (process.env.VERCEL ? firstHeaderIp(req.headers?.['x-vercel-forwarded-for']) : '') ||
     req.ip ||
+    req.ips?.[req.ips.length - 1] ||
     'unknown'
 
   const route = (req.originalUrl ?? req.url ?? req.path ?? '').split('?')[0]
