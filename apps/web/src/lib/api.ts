@@ -1,3 +1,4 @@
+import { hasRecentUserInteraction, installUserInteractionTracking } from './parentActivity'
 import { classifyRefreshStatus, isCredentialCheckPath } from './refreshStatus'
 import { cachedGet, invalidateRequestCache, isCacheablePath } from './requestCache'
 function getApiUrl(): string {
@@ -531,6 +532,8 @@ export interface WatchPartyInfo {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // -- Jeton "mode parent" (exige par l'API pour l'historique)
+installUserInteractionTracking(typeof window !== 'undefined' ? window : undefined)
+
 const PARENT_TOKEN_KEY = 'nourplay_parent_token'
 export const PARENT_LOCK_EVENT = 'nourplay:parent-lock-required'
 let parentTokenMem: string | null = null
@@ -561,7 +564,9 @@ function notifyParentLockRequired(status: number, code?: string) {
 
 function bearer(token: string): { headers: Record<string, string> } {
   const parent = getParentToken()
-  return { headers: { Authorization: `Bearer ${token}`, ...(parent ? { 'X-Parent-Token': parent } : {}) } }
+  // The activity flag lets the API renew the unlock; it is sent only after a real user interaction.
+  const activity: Record<string, string> = parent && hasRecentUserInteraction() ? { 'X-Parent-Activity': '1' } : {}
+  return { headers: { Authorization: `Bearer ${token}`, ...(parent ? { 'X-Parent-Token': parent } : {}), ...activity } }
 }
 
 async function requestBlob(path: string, init: RequestInit = {}, isRetry = false): Promise<Blob> {

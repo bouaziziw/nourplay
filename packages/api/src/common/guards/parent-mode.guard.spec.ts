@@ -23,10 +23,18 @@ describe('ParentModeGuard', () => {
     const sent: Record<string, string> = {}
     const res = { setHeader: (k: string, v: string) => { sent[k] = v } }
     const nearlyExpired = signParentToken('user-1', SECRET, 60)
-    expect(guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': nearlyExpired }, res))).toBe(true)
+    expect(guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': nearlyExpired, 'x-parent-activity': '1' }, res))).toBe(true)
     expect(sent['X-Parent-Token']).toBeTruthy()
     expect(sent['X-Parent-Token']).not.toBe(nearlyExpired)
     expect(inspectParentToken(sent['X-Parent-Token'], SECRET)?.sub).toBe('user-1')
+  })
+
+  it('does not renew on background traffic: an unattended dashboard re-locks (no activity flag)', () => {
+    const sent: Record<string, string> = {}
+    const res = { setHeader: (k: string, v: string) => { sent[k] = v } }
+    const nearlyExpired = signParentToken('user-1', SECRET, 60)
+    expect(guard.canActivate(ctx({ sub: 'user-1' }, { 'x-parent-token': nearlyExpired }, res))).toBe(true)
+    expect(sent).toEqual({})
   })
 
   it('does not renew a fresh token (no header churn)', () => {

@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { inspectParentToken, shouldRenewParentToken, signParentToken } from '../parent-token'
+import { hasParentActivity, inspectParentToken, PARENT_ACTIVITY_HEADER, renewParentToken } from '../parent-token'
 
 /**
  * Protège le mode parent côté serveur : en plus du jeton d'accès, la requête doit porter
@@ -23,10 +23,11 @@ export class ParentModeGuard implements CanActivate {
         code: 'PARENT_UNLOCK_REQUIRED',
       })
     }
-    // Sliding renewal: an active parent is never kicked out mid-session by the fixed 15 min lifetime.
-    if (shouldRenewParentToken(info.exp)) {
+    // Sliding renewal, only on a deliberate action of the parent (never background polling), capped overall.
+    const renewed = renewParentToken(info, secret, hasParentActivity(req.headers[PARENT_ACTIVITY_HEADER]))
+    if (renewed) {
       const res = context.switchToHttp().getResponse?.() as { setHeader?: (k: string, v: string) => void } | undefined
-      res?.setHeader?.('X-Parent-Token', signParentToken(info.sub, secret))
+      res?.setHeader?.('X-Parent-Token', renewed)
     }
     return true
   }

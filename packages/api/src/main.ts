@@ -78,7 +78,7 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Cookie', 'X-Parent-Token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Cookie', 'X-Parent-Token', 'X-Parent-Activity'],
     // Lets the browser read the renewed parent token (sliding unlock).
     exposedHeaders: ['X-Parent-Token'],
   })

@@ -252,8 +252,24 @@ export function onParentLockRequired(cb: () => void): () => void {
   }
 }
 
+// Le serveur ne renouvelle le deverrouillage parent que pour une interaction recente de l'utilisateur,
+// jamais pour du polling en arriere-plan (sinon un appareil laisse deverrouille le resterait indefiniment).
+export const PARENT_ACTIVITY_WINDOW_MS = 5 * 60 * 1000
+let lastInteractionAt = 0
+
+export function markUserInteraction(now = Date.now()): void {
+  lastInteractionAt = now
+}
+
+export function hasRecentUserInteraction(now = Date.now(), windowMs = PARENT_ACTIVITY_WINDOW_MS): boolean {
+  return lastInteractionAt > 0 && now - lastInteractionAt <= windowMs
+}
+
 function bearer(token: string): { headers: Record<string, string> } {
-  return { headers: { Authorization: `Bearer ${token}`, ...(parentToken ? { 'X-Parent-Token': parentToken } : {}) } }
+  const activity: Record<string, string> = parentToken && hasRecentUserInteraction() ? { 'X-Parent-Activity': '1' } : {}
+  return {
+    headers: { Authorization: `Bearer ${token}`, ...(parentToken ? { 'X-Parent-Token': parentToken } : {}), ...activity },
+  }
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────

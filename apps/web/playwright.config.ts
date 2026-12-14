@@ -17,6 +17,9 @@ export default defineConfig({
     baseURL: process.env.BASE_URL || 'http://localhost:3000',
     trace: 'on-first-retry',
     locale: 'fr-FR',
+    // The PWA service worker (production build) serves fetches itself, which page.route() cannot intercept:
+    // mocked API calls would silently hit the real API. Tests must see the network, not the worker.
+    serviceWorkers: 'block',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

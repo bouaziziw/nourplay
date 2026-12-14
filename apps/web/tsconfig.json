@@ -1,19 +1,41 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "preserve",
-    "plugins": [{ "name": "next" }],
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "paths": {
-      "@/*": ["./src/*"],
-      "@nourplay/ui": ["../../packages/ui/src/index.ts"],
-      "@nourplay/i18n": ["../../packages/i18n/src/index.ts"],
-      "react": ["./node_modules/@types/react"],
-      "react/*": ["./node_modules/@types/react/*"],
-      "react-dom": ["./node_modules/@types/react-dom"],
-      "react-dom/*": ["./node_modules/@types/react-dom/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@nourplay/ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@nourplay/i18n": [
+        "../../packages/i18n/src/index.ts"
+      ],
+      "react": [
+        "./node_modules/@types/react"
+      ],
+      "react/*": [
+        "./node_modules/@types/react/*"
+      ],
+      "react-dom": [
+        "./node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "./node_modules/@types/react-dom/*"
+      ]
     },
     "allowJs": true,
     "noEmit": true,
@@ -21,6 +43,14 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "messages/**/*.json", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": [
+    ".next/types/**/*.ts",
+    "messages/**/*.json",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    ".next-audit/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

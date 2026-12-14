@@ -1,3 +1,4 @@
+import { markUserInteraction } from './src/api'
 import React, { Component, useEffect } from 'react'
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native'
 import { StatusBar } from 'expo-status-bar'
@@ -118,9 +119,11 @@ export default function App() {
     <SafeAreaProvider>
       <RootErrorBoundary>
         <NavigationContainer theme={isTV ? tvNavTheme : lightNavTheme}>
-          <Providers>
-            <AppNavigator />
-          </Providers>
+          <View style={{ flex: 1 }} onTouchStart={() => markUserInteraction()}>
+            <Providers>
+              <AppNavigator />
+            </Providers>
+          </View>
           <StatusBar style={isTV ? 'light' : 'dark'} />
         </NavigationContainer>
       </RootErrorBoundary>
