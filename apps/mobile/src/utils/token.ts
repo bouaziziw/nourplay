@@ -11,9 +11,15 @@ const NON_SESSION_AUTH_PATHS = new Set([
   '/auth/resend-verification',
 ])
 
+const CREDENTIAL_CHECK_PATH_PATTERNS = [
+  /^\/auth\/verify-parent-password$/,
+  /^\/users\/me\/profiles\/[^/]+\/pin\/verify$/,
+]
+
 const CREDENTIAL_401_MESSAGES = new Set([
   'Mot de passe ou code PIN incorrect',
   'Code PIN incorrect',
+  'PIN incorrect',
   'Code TOTP incorrect',
   'Email ou mot de passe incorrect',
 ])
@@ -72,6 +78,8 @@ export function shouldAttemptTokenRefresh(
   if (status !== 401 || !hasAuthHeader) return false
   const cleanPath = path.split('?')[0] ?? path
   if (NON_SESSION_AUTH_PATHS.has(cleanPath)) return false
+  // A wrong child PIN / parent secret answers 401 too: that is a typo, not an expired session.
+  if (CREDENTIAL_CHECK_PATH_PATTERNS.some(re => re.test(cleanPath))) return false
   if (errorMessage && CREDENTIAL_401_MESSAGES.has(errorMessage)) return false
   return true
 }

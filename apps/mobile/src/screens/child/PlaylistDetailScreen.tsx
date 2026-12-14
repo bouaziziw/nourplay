@@ -15,6 +15,8 @@ import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import { computeTvGridCardWidth } from '../../utils/tvLayout'
 import { unpackPlaylistDescription } from '../../utils/playlistCategory'
 import type { RootStackParamList } from '../../navigation/AppNavigator'
+import { IconText } from '../../components/IconText'
+import { Clapperboard, Film, Play, RotateCw, Tv } from 'lucide-react-native'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChildPlaylistDetail'>
 
@@ -70,13 +72,13 @@ const VideoCardItem = memo(function VideoCardItem({
           />
         ) : (
           <View style={[styles.thumb, styles.thumbPlaceholder]}>
-            <Text style={{ fontSize: 30 }}>🎥</Text>
+            <Clapperboard size={30} color="rgba(255,255,255,0.7)" strokeWidth={1.5} />
           </View>
         )}
 
         <View style={styles.playOverlay} pointerEvents="none">
           <View style={[styles.playBtn, isTV && styles.tvPlayBtn]}>
-            <Text style={styles.playBtnIcon}>▶</Text>
+            <Play size={16} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
           </View>
         </View>
 
@@ -274,7 +276,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
       <View style={[styles.center, isTV && { backgroundColor: TV_THEME.bg }]}>
         <ActivityIndicator size="large" color="#38bdf8" />
         <Text style={[styles.loadingText, isTV && { color: TV_THEME.textSecondary }]}>
-          Ouverture de la playlist... 🎬
+          Ouverture de la playlist…
         </Text>
       </View>
     )
@@ -305,9 +307,9 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
               <Text style={[styles.channelLabel, isTV && { color: '#bae6fd', fontSize: 13 }]}>{theme.channelLabel}</Text>
             </View>
             <View style={styles.heroCountBadge}>
-              <Text style={styles.heroCount}>
-                🎬 {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
-              </Text>
+              <IconText icon={Film} gap={5} style={styles.heroCount}>
+                {totalVideos} vidéo{totalVideos !== 1 ? 's' : ''}
+              </IconText>
             </View>
           </View>
 
@@ -332,7 +334,7 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
               focusScale={1.06}
               hasTVPreferredFocus
             >
-              <Text style={styles.playAllIcon}>▶</Text>
+              <Play size={17} color="#090D16" fill="#090D16" />
               <Text style={[styles.playAllText, isTV && styles.tvPlayAllText]}>Tout regarder</Text>
             </TvFocusable>
           ) : null}
@@ -401,13 +403,13 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
               focusColor={TV_THEME.gold}
               hasTVPreferredFocus
             >
-              <Text style={styles.retryBtnText}>↻ Réessayer</Text>
+              <IconText icon={RotateCw} style={styles.retryBtnText}>Réessayer</IconText>
             </TvFocusable>
           </View>
         ) : videos.length === 0 ? (
           <View style={styles.center}>
             {isTV ? <View style={{ width: '100%', paddingHorizontal: tvMetrics.overscanX }}>{heroBannerBlock}</View> : null}
-            <Text style={styles.emptyEmoji}>🎬</Text>
+            <Clapperboard size={48} color="#94a3b8" strokeWidth={1.5} style={{ marginBottom: 12 }} />
             <Text style={[styles.emptyText, isTV && { color: TV_THEME.textSecondary }]}>
               Aucune vidéo validée dans cette playlist pour le moment.
             </Text>
@@ -422,9 +424,14 @@ export default function ChildPlaylistDetailScreen({ route, navigation }: Props) 
               isTV ? (
                 <View style={styles.tvListHeader}>
                   {heroBannerBlock}
-                  <Text style={[styles.tvEpisodesHeading, { fontSize: tvMetrics.sectionTitleSize }]}>
-                    📺 Épisodes ({totalVideos})
-                  </Text>
+                  <IconText
+                    icon={Tv}
+                    gap={10}
+                    style={[styles.tvEpisodesHeading, { fontSize: tvMetrics.sectionTitleSize }]}
+                    containerStyle={{ justifyContent: 'flex-start' }}
+                  >
+                    Épisodes ({totalVideos})
+                  </IconText>
                 </View>
               ) : undefined
             }
@@ -611,7 +618,6 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: 14,
   },
-  playAllIcon: { fontSize: 15, color: '#090D16', fontWeight: '900' },
   playAllText: { fontSize: 14, fontWeight: '900', color: '#090D16' },
   tvPlayAllText: { fontSize: 16, fontWeight: '900', color: '#090D16' },
 
@@ -658,7 +664,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'rgba(255, 255, 255, 0.55)',
   },
-  playBtnIcon: { color: '#ffffff', fontSize: 14, marginLeft: 2 },
   positionBadge: {
     position: 'absolute',
     top: 8,
@@ -687,7 +692,6 @@ const styles = StyleSheet.create({
   tvVideoTitle: { lineHeight: 21, color: TV_THEME.textPrimary, fontWeight: '800' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   loadingText: { marginTop: 12, fontSize: 15, fontWeight: '700', color: '#64748b' },
-  emptyEmoji: { fontSize: 48, marginBottom: 12 },
   emptyText: { fontSize: 16, color: '#64748b', textAlign: 'center', fontWeight: '600' },
   retryBtn: {
     backgroundColor: TV_THEME.brandBlue,

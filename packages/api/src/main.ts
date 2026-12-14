@@ -8,6 +8,7 @@ import helmet from 'helmet'
 import { AppModule } from './app.module'
 import { getConfiguredCorsOrigins, isAllowedCorsOrigin } from './common/http/cors-origins'
 import { compressionMiddleware } from './common/http/compression.middleware'
+import { parentTokenRenewalMiddleware } from './common/http/parent-token-renewal.middleware'
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap')
@@ -60,10 +61,11 @@ async function bootstrap() {
   )
   app.use(cookieParser(config.get<string>('COOKIE_SECRET')))
   app.use(compressionMiddleware)
+  app.use(parentTokenRenewalMiddleware(config.get<string>('jwt.accessSecret') ?? ''))
 
   // ── CORS ──────────────────────────────────────────────────────
   app.enableCors({
-    origin: (origin, callback) => {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       // Allow non-browser requests (server-to-server, curl, mobile native app)
       if (!origin) {
         return callback(null, true)
@@ -76,7 +78,9 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Cookie', 'X-Parent-Token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Cookie', 'X-Parent-Token', 'X-Parent-Activity'],
+    // Lets the browser read the renewed parent token (sliding unlock).
+    exposedHeaders: ['X-Parent-Token'],
   })
   logger.log(`CORS configured for: ${configuredOrigins.join(', ')} and *.vercel.app`)
 

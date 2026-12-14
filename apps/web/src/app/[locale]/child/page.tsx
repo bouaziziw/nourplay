@@ -8,6 +8,7 @@ import { useChildSession } from '../../../hooks/useChildSession'
 import { PinModal } from '../../../components/PinModal'
 import { api, ProfileSummary } from '../../../lib/api'
 import { isTvDevice, useTvNavigation } from '../../../hooks/useTvNavigation'
+import { Baby, Lock, Pause } from 'lucide-react'
 
 const AGE_LABELS: Record<string, string> = {
   AGE_0_3: '0–3', AGE_4_6: '4–6', AGE_7_9: '7–9',
@@ -79,7 +80,7 @@ export default function ChildProfileSelector() {
   return (
     <div className={`min-h-[70vh] flex flex-col items-center justify-center ${isTv ? 'bg-[#090d16] text-slate-50' : 'text-black bg-white'}`}>
       <div className="text-center mb-10">
-        <h1 className={`text-3xl sm:text-5xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Qui regarde ? 🌈</h1>
+        <h1 className={`text-3xl sm:text-5xl font-black ${isTv ? 'text-white' : 'text-black'}`}>Qui regarde ?</h1>
         <p className={`font-bold mt-3 text-sm sm:text-base ${isTv ? 'text-sky-400' : 'text-[#1c90d8]'}`}>
           Choisis ton profil pour commencer tes vidéos
         </p>
@@ -87,7 +88,7 @@ export default function ChildProfileSelector() {
 
       {profiles.length === 0 ? (
         <div className={`text-center p-8 rounded-3xl border max-w-md shadow-xl backdrop-blur-md ${isTv ? 'bg-[#162033] border-white/15' : 'bg-white/80 border-black/10'}`}>
-          <p className="text-4xl mb-3">👶</p>
+          <Baby className="mx-auto mb-3 h-10 w-10 text-[#1c90d8]" strokeWidth={1.75} aria-hidden="true" />
           <p className={`font-bold mb-2 ${isTv ? 'text-white' : 'text-black'}`}>Aucun profil enfant disponible.</p>
           <p className={`text-sm ${isTv ? 'text-slate-300' : 'text-black'}`}>Demande à ton parent de créer un profil enfant.</p>
         </div>
@@ -122,8 +123,8 @@ export default function ChildProfileSelector() {
                   {AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans
                 </p>
                 {p.isViewingBlocked && (
-                  <p className="text-[11px] text-rose-400 font-extrabold mt-1 bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-500/30">
-                    ⏸️ En pause
+                  <p className="inline-flex items-center gap-1 text-[11px] text-rose-400 font-extrabold mt-1 bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-500/30">
+                    <Pause className="h-3 w-3" aria-hidden="true" /> En pause
                   </p>
                 )}
               </div>
@@ -144,7 +145,7 @@ export default function ChildProfileSelector() {
               : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
           }`}
         >
-          <span>🔒</span>
+          <Lock className="h-4 w-4" aria-hidden="true" />
           <span>Accéder au Mode Parent</span>
         </button>
       </div>

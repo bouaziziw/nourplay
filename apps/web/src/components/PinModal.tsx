@@ -122,7 +122,7 @@ export function PinModal({ profileName, onSubmit, onClose }: Props) {
               disabled={pin.length < 4 || loading}
               className="h-12 rounded-2xl bg-primary-600 hover:bg-[#1572ab] text-white text-xs font-black uppercase tracking-wider transition-all disabled:opacity-30 active:scale-95 shadow-md flex items-center justify-center"
             >
-              OK ▶
+              OK
             </button>
           </div>
 

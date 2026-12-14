@@ -17,6 +17,8 @@ import { TvTextInput } from '../../components/TvTextInput'
 import { TV_THEME, useIsTV, useTvLayoutMetrics } from '../../utils/tv'
 import { computeLayoutMetrics } from '../../utils/responsive'
 import { getAuthErrorMessage } from '../../utils/authError'
+import { IconText } from '../../components/IconText'
+import { Lock, Pause } from 'lucide-react-native'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ProfileSelector'>
 
@@ -44,6 +46,8 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
   const [parentPassword, setParentPassword] = useState('')
   const [unlockError, setUnlockError] = useState('')
   const [unlocking, setUnlocking] = useState(false)
+  // Signing out is sensitive: it goes through the same parent check as leaving child mode.
+  const logoutAfterUnlockRef = useRef(false)
   const childCtxRef = useRef(childCtx)
   childCtxRef.current = childCtx
 
@@ -122,13 +126,21 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
   }
 
   const handleLogout = () => {
-    Alert.alert('Déconnexion', 'Voulez-vous vous déconnecter ?', [
+    Alert.alert('Déconnexion', 'Le code parent est nécessaire pour se déconnecter. Continuer ?', [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Déconnexion', style: 'destructive', onPress: () => auth?.logout() },
+      {
+        text: 'Continuer',
+        onPress: () => {
+          logoutAfterUnlockRef.current = true
+          setUnlockError('')
+          setUnlockVisible(true)
+        },
+      },
     ])
   }
 
   const closeUnlockModal = () => {
+    logoutAfterUnlockRef.current = false
     setUnlockVisible(false)
     setParentPassword('')
     setUnlockError('')
@@ -140,6 +152,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
     setUnlocking(true)
     try {
       await auth.unlockParentMode(parentPassword)
+      if (logoutAfterUnlockRef.current) {
+        logoutAfterUnlockRef.current = false
+        setUnlockVisible(false)
+        setParentPassword('')
+        await auth.logout()
+        return
+      }
       await childCtx?.clear()
       setUnlockVisible(false)
       setParentPassword('')
@@ -180,13 +199,13 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
               focusColor={TV_THEME.gold}
               style={[styles.parentModeButton, isTV && styles.tvParentModeButton]}
             >
-              <Text style={[styles.dashboardLink, isTV && { fontSize: 15 }]}>🔒 Mode Parent</Text>
+              <IconText icon={Lock} style={[styles.dashboardLink, isTV && { fontSize: 15 }]}>Mode Parent</IconText>
             </TvFocusable>
           </View>
         </View>
 
         <View style={[styles.titleBlock, isTV && { marginTop: 12, marginBottom: 32 }]}>
-          <Text style={[styles.title, isTV && styles.tvTitle]}>Qui regarde ? 🌈</Text>
+          <Text style={[styles.title, isTV && styles.tvTitle]}>Qui regarde ?</Text>
           <Text style={[styles.subtitle, isTV && styles.tvSubtitle]}>
             {isTV ? 'Sélectionne ton profil avec la télécommande' : 'Touche ton prénom pour commencer !'}
           </Text>
@@ -240,7 +259,7 @@ export default function ProfileSelectorScreen({ navigation, route }: Props) {
                 <Text style={[styles.profileName, isTV && styles.tvProfileName]} numberOfLines={1}>{p.displayName}</Text>
                 <Text style={[styles.profileAge, isTV && styles.tvProfileAge]}>{AGE_LABELS[p.ageGroup] ?? p.ageGroup} ans</Text>
                 {p.isViewingBlocked ? (
-                  <Text style={styles.blockedText}>⏸️ Bloqué</Text>
+                  <IconText icon={Pause} style={styles.blockedText} containerStyle={{ marginTop: 6 }}>Bloqué</IconText>
                 ) : null}
               </TvFocusable>
             )

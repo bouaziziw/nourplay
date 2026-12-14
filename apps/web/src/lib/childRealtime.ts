@@ -58,18 +58,31 @@ export function createChildRealtime(opts: ChildRealtimeOptions): ChildRealtime {
   let stopped = false
   let timer: unknown = null
 
+  // Consecutive failed syncs (API down). The poll backs off exponentially (x2 per failure, capped at 60 s)
+  // instead of hammering an unreachable server every few seconds, and snaps back after the first success.
+  let failures = 0
+  const MAX_BACKOFF_MS = 60_000
+
   const run = (reason: Parameters<ChildRealtimeOptions['sync']>[0]) => {
     if (stopped) return
+    const onResult = (ok: boolean) => {
+      if (stopped) return
+      const before = failures
+      failures = ok ? 0 : Math.min(failures + 1, 6)
+      if (failures !== before) schedule()
+    }
     try {
-      void Promise.resolve(opts.sync(reason)).catch(() => {})
+      void Promise.resolve(opts.sync(reason)).then(() => onResult(true), () => onResult(false))
     } catch {
       // A failing sync must never break the loop; the next tick retries.
+      onResult(false)
     }
   }
 
   const schedule = () => {
     if (timer !== null) clearIv(timer)
-    timer = setIv(() => run('poll'), connected ? pollSlowMs : pollFastMs)
+    const base = connected ? pollSlowMs : pollFastMs
+    timer = setIv(() => run('poll'), Math.min(base * 2 ** failures, Math.max(MAX_BACKOFF_MS, base)))
   }
 
   const setConnected = (value: boolean) => {

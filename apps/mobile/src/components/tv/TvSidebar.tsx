@@ -10,22 +10,23 @@ import { TvFocusable } from '../TvFocusable'
 import { Logo } from '../Logo'
 import { ChildCountdownTimer } from '../ChildCountdownTimer'
 import { TV_THEME, type TvLayoutMetrics } from '../../utils/tv'
+import { Baby, Clapperboard, Heart, History, House, Lock, Popcorn, type LucideIcon } from 'lucide-react-native'
 
 export type TvTabKey = 'home' | 'playlists' | 'videos' | 'favorites' | 'history'
 
 interface TvNavItem {
   key: TvTabKey
-  icon: string
+  icon: LucideIcon
   label: string
   accent: string
 }
 
 const NAV_ITEMS: TvNavItem[] = [
-  { key: 'home', icon: '🏠', label: 'Accueil', accent: '#38BDF8' },
-  { key: 'playlists', icon: '🎬', label: 'Playlists', accent: '#A78BFA' },
-  { key: 'videos', icon: '🍿', label: 'Vidéos', accent: '#34D399' },
-  { key: 'favorites', icon: '❤️', label: 'Favoris', accent: '#FB7185' },
-  { key: 'history', icon: '⏱️', label: 'Historique', accent: '#FBBF24' },
+  { key: 'home', icon: House, label: 'Accueil', accent: '#38BDF8' },
+  { key: 'playlists', icon: Clapperboard, label: 'Playlists', accent: '#A78BFA' },
+  { key: 'videos', icon: Popcorn, label: 'Vidéos', accent: '#34D399' },
+  { key: 'favorites', icon: Heart, label: 'Favoris', accent: '#FB7185' },
+  { key: 'history', icon: History, label: 'Historique', accent: '#FBBF24' },
 ]
 
 export interface TvSidebarHandle {
@@ -184,7 +185,7 @@ export const TvSidebar = memo(
                 accessibilityLabel={item.label}
                 accessibilityState={{ selected: isActive }}
               >
-                <Text style={styles.navIcon}>{item.icon}</Text>
+                <item.icon size={22} color={isActive ? item.accent : TV_THEME.textSecondary} strokeWidth={2.25} />
                 <Text
                   style={[
                     styles.navLabel,
@@ -213,7 +214,7 @@ export const TvSidebar = memo(
             style={styles.navBtn}
             accessibilityLabel="Profils Enfants"
           >
-            <Text style={styles.navIcon}>👶</Text>
+            <Baby size={22} color={TV_THEME.textSecondary} strokeWidth={2.25} />
             <Text style={[styles.navLabel, { fontSize: labelSize }]} numberOfLines={1}>
               Profils
             </Text>
@@ -230,7 +231,7 @@ export const TvSidebar = memo(
             style={[styles.navBtn, styles.parentBtn]}
             accessibilityLabel="Mode Parent"
           >
-            <Text style={styles.navIcon}>🔒</Text>
+            <Lock size={22} color={TV_THEME.gold} strokeWidth={2.25} />
             <Text style={[styles.navLabel, styles.parentLabel, { fontSize: labelSize }]} numberOfLines={1}>
               Parent
             </Text>
@@ -311,9 +312,6 @@ const styles = StyleSheet.create({
   },
   navBtnFocused: {
     backgroundColor: 'rgba(56, 189, 248, 0.3)',
-  },
-  navIcon: {
-    fontSize: 19,
   },
   navLabel: {
     color: TV_THEME.textSecondary,

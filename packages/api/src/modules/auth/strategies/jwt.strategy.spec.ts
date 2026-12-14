@@ -11,9 +11,14 @@ describe('JwtStrategy', () => {
 
   beforeEach(() => {
     findUnique = vi.fn()
-    const config = { get: () => 'test-secret' } as ConfigService
+    const config = { get: () => 'test-secret', getOrThrow: () => 'test-secret' } as unknown as ConfigService
     const prisma = { user: { findUnique } } as unknown as PrismaService
     strategy = new JwtStrategy(config, prisma)
+  })
+
+  it('refuses to start without an access-token secret', () => {
+    const config = { getOrThrow: () => { throw new Error('Missing jwt.accessSecret') } } as unknown as ConfigService
+    expect(() => new JwtStrategy(config, {} as PrismaService)).toThrow(/accessSecret/)
   })
 
   it('returns the authenticated user with the subject expected by CurrentUser', async () => {

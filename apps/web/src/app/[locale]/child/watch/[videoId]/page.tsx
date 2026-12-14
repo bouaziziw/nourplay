@@ -11,6 +11,14 @@ import { RemoteImage } from '../../../../../components/RemoteImage'
 import { api, ApiError, PlaylistDetail, VideoSummary, VideoSearchResult } from '../../../../../lib/api'
 import { classifyViewingDenial, VIEWING_DENIAL_COPY, type ViewingDenialKind } from '../../../../../lib/viewingDenial'
 import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
+import { BookOpen, ChevronLeft, Clapperboard, Hand, Heart, Play, ShieldCheck, SkipForward, ThumbsDown, Timer, Tv, Star, Moon, AlarmClock, Pause, type LucideIcon } from 'lucide-react'
+
+const DENIAL_ICONS: Record<ViewingDenialKind, LucideIcon> = {
+  DAILY_LIMIT: Star,
+  OUTSIDE_SCHEDULE: AlarmClock,
+  BEDTIME: Moon,
+  BLOCKED: Pause,
+}
 
 const AGE_RATING_ORDER = ['ALL', 'AGE_4_PLUS', 'AGE_7_PLUS', 'AGE_10_PLUS', 'AGE_13_PLUS']
 const AGE_GROUP_MAX: Record<string, string> = {
@@ -221,7 +229,7 @@ export default function ChildWatchPage() {
       <div className="flex h-96 flex-col items-center justify-center gap-4">
         <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#1c90d8] border-t-transparent shadow-lg" />
         <p className="text-base font-bold text-sky-800 animate-pulse">
-          Préparation de ta vidéo... 🍿
+          Préparation de ta vidéo…
         </p>
       </div>
     )
@@ -231,7 +239,7 @@ export default function ChildWatchPage() {
     const copy = VIEWING_DENIAL_COPY[viewingDenial]
     return (
       <div role="status" className="rounded-3xl border-2 border-dashed border-sky-200 bg-white/80 p-16 text-center shadow-sm max-w-xl mx-auto my-12">
-        <p className="text-6xl mb-4" aria-hidden="true">{copy.emoji}</p>
+        {(() => { const DenialIcon = DENIAL_ICONS[viewingDenial]; return <DenialIcon className="mx-auto mb-4 h-14 w-14 text-[#1c90d8]" strokeWidth={1.5} aria-hidden="true" /> })()}
         <h2 className="text-xl font-extrabold text-gray-900 mb-2">{copy.title}</h2>
         <p className="text-gray-700 mb-6">{copy.message}</p>
         <button
@@ -248,7 +256,7 @@ export default function ChildWatchPage() {
   if (!video) {
     return (
       <div className="rounded-3xl border-2 border-dashed border-gray-200 bg-white/70 p-16 text-center shadow-sm max-w-xl mx-auto my-12">
-        <p className="text-6xl mb-4">🎬</p>
+        <Clapperboard className="mx-auto mb-4 h-14 w-14 text-gray-300" strokeWidth={1.5} aria-hidden="true" />
         <h2 className="text-xl font-extrabold text-gray-900 mb-2">Vidéo introuvable</h2>
         <p className="text-sm font-medium text-gray-500 mb-6">
           {"Cette vidéo n'est plus accessible ou a été retirée."}
@@ -257,7 +265,7 @@ export default function ChildWatchPage() {
           onClick={() => router.push(`/${locale}/child/playlists`)}
           className="inline-flex items-center gap-2 rounded-2xl bg-[#1c90d8] px-6 py-3 text-sm font-extrabold text-white shadow-md hover:bg-[#1572ad]"
         >
-          <span>Retour aux chaînes ⭐</span>
+          <span>Retour aux chaînes</span>
         </button>
       </div>
     )
@@ -277,15 +285,13 @@ export default function ChildWatchPage() {
           }}
           className="tv-btn inline-flex items-center gap-2 rounded-2xl bg-white/80 px-5 py-2.5 text-sm font-extrabold text-slate-900 shadow-sm transition hover:bg-white hover:text-[#1c90d8] border border-slate-200/90"
         >
-          <svg className="w-5 h-5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
-          </svg>
+          <ChevronLeft className="h-5 w-5 text-[#1c90d8]" strokeWidth={2.5} aria-hidden="true" />
           <span>{playlistId ? 'Retour à la chaîne' : 'Retour aux chaînes'}</span>
         </button>
 
         {playlist && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3.5 py-1.5 text-xs font-black text-[#1c90d8] border border-sky-200 shadow-xs">
-            <span>📺</span>
+            <Tv className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[200px] sm:max-w-xs">{playlist.name}</span>
             {currentSortedIndex >= 0 && <span>(#{sortedVideos[currentSortedIndex]?.position})</span>}
           </span>
@@ -300,7 +306,7 @@ export default function ChildWatchPage() {
           {showResume && (
             <div className="flex items-center justify-between bg-sky-50 border border-sky-200 rounded-2xl px-5 py-3 shadow-sm">
               <div className="flex items-center gap-2.5">
-                <span className="text-xl">⏱️</span>
+                <Timer className="h-5 w-5 text-sky-700" aria-hidden="true" />
                 <span className="text-sm text-sky-900 font-bold">
                   Reprendre à {Math.floor(savedPosition / 60)}:{String(savedPosition % 60).padStart(2, '0')}
                 </span>
@@ -310,7 +316,7 @@ export default function ChildWatchPage() {
                   onClick={() => { setStartAt(savedPosition); setShowResume(false) }}
                   className="h-8 px-4 bg-[#1c90d8] text-white text-xs font-extrabold rounded-xl hover:bg-[#1572ab] transition-all shadow-sm"
                 >
-                  Reprendre ▶
+                  Reprendre
                 </button>
                 <button
                   onClick={() => { setStartAt(0); setShowResume(false) }}
@@ -326,8 +332,8 @@ export default function ChildWatchPage() {
           <div className="relative overflow-hidden rounded-3xl bg-black shadow-2xl border border-white/20">
             {needsApproval ? (
               <div className="bg-white/95 p-8 sm:p-12 text-center space-y-4">
-                <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-3xl">
-                  🛡️
+                <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-amber-600">
+                  <ShieldCheck className="h-8 w-8" strokeWidth={1.75} aria-hidden="true" />
                 </div>
                 <div>
                   <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900">Accord parental requis</h2>
@@ -337,7 +343,7 @@ export default function ChildWatchPage() {
                 </div>
                 {approvalStatus === 'PENDING' ? (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm text-amber-800 font-bold max-w-md mx-auto">
-                    Demande envoyée à ton parent ! ⏳
+                    Demande envoyée à ton parent !
                   </div>
                 ) : approvalStatus === 'DENIED' ? (
                   <div className="space-y-3 max-w-md mx-auto">
@@ -358,7 +364,7 @@ export default function ChildWatchPage() {
                     disabled={requestingApproval}
                     className="h-12 px-8 bg-[#1c90d8] text-white text-base font-extrabold rounded-2xl hover:bg-[#1572ab] transition shadow-md"
                   >
-                    {requestingApproval ? 'Demande en cours…' : 'Demander à mon parent 🙋'}
+                    {requestingApproval ? 'Demande en cours…' : (<span className="inline-flex items-center gap-2"><Hand className="h-5 w-5" aria-hidden="true" /> Demander à mon parent</span>)}
                   </button>
                 )}
               </div>
@@ -386,8 +392,8 @@ export default function ChildWatchPage() {
                 className="group flex items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-emerald-500 to-teal-600 p-4 text-white shadow-xl transition-all duration-200 active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-2xl backdrop-blur-md">
-                    ⏭️
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-md">
+                    <SkipForward className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
                     <span className="inline-flex items-center rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-100">
@@ -398,8 +404,8 @@ export default function ChildWatchPage() {
                     </p>
                   </div>
                 </div>
-                <span className="shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-black text-emerald-800 shadow">
-                  Regarder ▶
+                <span className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-black text-emerald-800 shadow">
+                  Regarder <Play className="h-3 w-3 fill-current" aria-hidden="true" />
                 </span>
               </Link>
             </div>
@@ -416,7 +422,7 @@ export default function ChildWatchPage() {
                 </h1>
                 {playlist && (
                   <p className={`mt-1.5 text-xs font-bold flex items-center gap-1.5 ${isTv ? 'text-sky-400' : 'text-[#1c90d8]'}`}>
-                    <span>📺</span>
+                    <Tv className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{playlist.name}</span>
                     {currentSortedIndex >= 0 && <span className={isTv ? 'text-slate-400' : 'text-slate-500'}>• Épisode {currentSortedIndex + 1} sur {sortedVideos.length}</span>}
                   </p>
@@ -434,7 +440,7 @@ export default function ChildWatchPage() {
                         : 'bg-pink-50 text-pink-600 hover:bg-pink-100'
                     }`}
                   >
-                    <span className="text-lg">❤️</span>
+                    <Heart className={`h-5 w-5 ${myRating === 'THUMBS_UP' ? 'fill-current' : ''}`} aria-hidden="true" />
                     <span>{myRating === 'THUMBS_UP' ? "J'adore !" : "J'aime"}</span>
                   </button>
                   <button
@@ -446,7 +452,7 @@ export default function ChildWatchPage() {
                         : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                     }`}
                   >
-                    👎
+                    <ThumbsDown className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -477,7 +483,7 @@ export default function ChildWatchPage() {
                       : 'bg-white text-gray-600 border-gray-200 hover:border-amber-400 hover:text-amber-600'
                   }`}
                 >
-                  <span>📖</span>
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Mode Lecture</span>
                 </button>
               </div>
@@ -487,7 +493,7 @@ export default function ChildWatchPage() {
             {Boolean(readingMode && ('description' in video) && video.description) && (
               <div className="mt-3 pt-3 border-t border-gray-100 bg-amber-50/70 rounded-2xl p-5 tv-hide">
                 <p className="text-xs font-black text-amber-800 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                  <span>📖</span>
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Histoire écrite & description</span>
                 </p>
                 <p className="text-base leading-relaxed text-gray-800 whitespace-pre-line font-medium">
@@ -511,8 +517,8 @@ export default function ChildWatchPage() {
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-100 backdrop-blur-sm">
                     <span>Épisode suivant</span>
                   </span>
-                  <span className="rounded-xl bg-white px-3 py-1 text-xs font-black text-emerald-800 shadow">
-                    Regarder ▶
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1 text-xs font-black text-emerald-800 shadow">
+                    Regarder <Play className="h-3 w-3 fill-current" aria-hidden="true" />
                   </span>
                 </div>
                 <p className="text-base font-extrabold line-clamp-2 drop-shadow-sm leading-snug">
@@ -532,7 +538,7 @@ export default function ChildWatchPage() {
             >
               <div className={`flex items-center justify-between pb-3 border-b ${isTv ? 'border-white/10' : 'border-slate-200/80'}`}>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">📺</span>
+                  <Tv className="h-5 w-5 text-[#1c90d8]" aria-hidden="true" />
                   <h2 className={`text-base font-extrabold ${isTv ? 'text-white' : 'text-slate-900'}`}>
                     Épisodes de la chaîne
                   </h2>
@@ -571,8 +577,8 @@ export default function ChildWatchPage() {
                             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                           />
                         ) : (
-                          <div className="flex h-full items-center justify-center text-2xl">
-                            🎬
+                          <div className="flex h-full items-center justify-center text-slate-400">
+                            <Clapperboard className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" />
                           </div>
                         )}
                         <span className="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1c90d8] text-[10px] font-black text-white shadow">
@@ -580,8 +586,8 @@ export default function ChildWatchPage() {
                         </span>
                         {isCurrent && (
                           <div className="absolute inset-0 bg-sky-600/20 flex items-center justify-center backdrop-blur-[1px]">
-                            <span className="rounded-md bg-white px-1.5 py-0.5 text-[9px] font-black text-[#1c90d8] shadow">
-                              En cours ▶
+                            <span className="inline-flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[9px] font-black text-[#1c90d8] shadow">
+                              En cours <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
                             </span>
                           </div>
                         )}

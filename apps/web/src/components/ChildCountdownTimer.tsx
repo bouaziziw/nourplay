@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { CircleAlert, Clock } from 'lucide-react'
 
 interface Props {
   sessionLimitMin: number | null
@@ -74,26 +75,18 @@ export function ChildCountdownTimer({
 
   let badgeClasses = 'bg-[#1c90d8]/10 border border-[#1c90d8]/30 text-black'
   let icon = (
-    <svg className="w-3.5 h-3.5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-      <circle cx="12" cy="12" r="10" />
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2" />
-    </svg>
+    <Clock className="h-3.5 w-3.5 text-[#1c90d8]" strokeWidth={2.5} aria-hidden="true" />
   )
 
   if (isCritical) {
     badgeClasses = 'bg-red-50 border-red-300 text-red-600 animate-pulse ring-2 ring-red-200'
     icon = (
-      <svg className="w-3.5 h-3.5 text-red-500 animate-bounce" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-      </svg>
+      <CircleAlert className="h-3.5 w-3.5 text-red-500 animate-bounce" strokeWidth={2.5} aria-hidden="true" />
     )
   } else if (isWarning) {
     badgeClasses = 'bg-amber-50 border-amber-300 text-amber-800 animate-pulse'
     icon = (
-      <svg className="w-3.5 h-3.5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-        <circle cx="12" cy="12" r="10" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2" />
-      </svg>
+      <Clock className="h-3.5 w-3.5 text-amber-600" strokeWidth={2.5} aria-hidden="true" />
     )
   }
 

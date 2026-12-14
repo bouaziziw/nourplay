@@ -12,6 +12,7 @@ import { RemoteImage } from '../../../../../components/RemoteImage'
 import { getPlaylistTheme } from '../../../../../lib/channelTheme'
 import { unpackPlaylistDescription } from '../../../../../lib/playlistCategory'
 import { useTvNavigation } from '../../../../../hooks/useTvNavigation'
+import { ChevronLeft, Clapperboard, CloudDownload, CloudOff, Film, Loader2, Play, Baby, CircleCheck } from 'lucide-react'
 
 const VIDEOS_PER_PAGE = 12
 
@@ -116,7 +117,7 @@ export default function ChildPlaylistPage() {
       <div className="flex h-96 flex-col items-center justify-center gap-4">
         <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#1c90d8] border-t-transparent shadow-lg" />
         <p className="text-base font-bold text-sky-800 animate-pulse">
-          Ouverture de la chaîne... 🎈
+          Ouverture de la chaîne…
         </p>
       </div>
     )
@@ -140,9 +141,7 @@ export default function ChildPlaylistPage() {
               : 'bg-white/80 hover:bg-white text-black border-black/10'
           }`}
         >
-          <svg className="w-5 h-5 text-[#1c90d8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
-          </svg>
+          <ChevronLeft className="h-5 w-5 text-[#1c90d8]" strokeWidth={2.5} aria-hidden="true" />
           <span>Toutes les chaînes</span>
         </button>
 
@@ -161,18 +160,15 @@ export default function ChildPlaylistPage() {
               }`}
             >
               {saving ? (
-                <svg className="w-4 h-4 animate-spin text-gray-400" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
+                <Loader2 className="h-4 w-4 animate-spin text-gray-400" aria-hidden="true" />
               ) : isSaved ? (
                 <>
-                  <span>💾</span>
+                  <CircleCheck className="h-4 w-4" aria-hidden="true" />
                   <span>Enregistré hors-ligne</span>
                 </>
               ) : (
                 <>
-                  <span>📥</span>
+                  <CloudDownload className="h-4 w-4" aria-hidden="true" />
                   <span>Enregistrer hors-ligne</span>
                 </>
               )}
@@ -207,12 +203,12 @@ export default function ChildPlaylistPage() {
                 </p>
               )}
               <div className="mt-3 flex items-center gap-3 text-xs font-bold text-white/90">
-                <span className="rounded-lg bg-black/20 px-2.5 py-1">
-                  🎬 {videos.length} épisode{videos.length !== 1 ? 's' : ''}
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/20 px-2.5 py-1">
+                  <Film className="h-3.5 w-3.5" aria-hidden="true" /> {videos.length} épisode{videos.length !== 1 ? 's' : ''}
                 </span>
                 {session?.displayName && (
-                  <span className="rounded-lg bg-black/20 px-2.5 py-1">
-                    👶 Pour {session.displayName}
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/20 px-2.5 py-1">
+                    <Baby className="h-3.5 w-3.5" aria-hidden="true" /> Pour {session.displayName}
                   </span>
                 )}
               </div>
@@ -228,8 +224,8 @@ export default function ChildPlaylistPage() {
                 className="inline-flex items-center gap-3 rounded-2xl bg-white px-6 py-4 text-base font-black text-gray-900 shadow-2xl transition hover:scale-105 active:scale-95"
                 style={{ color: theme.accentColor }}
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full text-white shadow-md text-lg" style={{ backgroundColor: theme.accentColor }}>
-                  ▶
+                <span className="flex h-10 w-10 items-center justify-center rounded-full text-white shadow-md" style={{ backgroundColor: theme.accentColor }}>
+                  <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
                 </span>
                 <span>Tout regarder</span>
               </Link>
@@ -245,7 +241,7 @@ export default function ChildPlaylistPage() {
       {/* Offline fallback notice */}
       {isOfflineFallback && (
         <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm font-semibold text-amber-800 shadow-sm">
-          <span className="text-xl">✈️</span>
+          <CloudOff className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Mode hors ligne actif — les vidéos nécessitent une connexion pour la lecture en streaming.</span>
         </div>
       )}
@@ -253,7 +249,7 @@ export default function ChildPlaylistPage() {
       {/* Videos Grid */}
       {videos.length === 0 ? (
         <div className="rounded-3xl border-2 border-dashed border-gray-200 bg-white/70 p-16 text-center shadow-sm">
-          <span className="text-6xl">🎬</span>
+          <Clapperboard className="mx-auto h-14 w-14 text-gray-300" strokeWidth={1.5} aria-hidden="true" />
           <h3 className="mt-4 text-xl font-extrabold text-gray-800">Aucune vidéo dans cette chaîne</h3>
           <p className="mt-1 text-sm font-medium text-gray-500">
             {"Reviens bientôt ou demande à ton parent d'ajouter des épisodes."}
@@ -263,7 +259,7 @@ export default function ChildPlaylistPage() {
         <>
           <div className="flex items-center justify-between pt-2">
             <h2 className={`text-xl sm:text-2xl font-black ${isTv ? 'text-white' : 'text-black'}`}>
-              Tous les épisodes 🍿
+              Tous les épisodes
             </h2>
             <span className={`text-xs font-bold ${isTv ? 'text-slate-400' : 'text-black/60'}`}>
               {visibleVideos.length} sur {videos.length}
@@ -310,7 +306,7 @@ export default function ChildPlaylistPage() {
                   {/* Play overlay */}
                   <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition-all duration-300 group-hover:opacity-100 group-focus:opacity-100">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-2xl transition-transform group-hover:scale-105">
-                      <span className="ml-0.5 text-lg font-black">▶</span>
+                      <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
                     </div>
                   </div>
 
@@ -335,10 +331,10 @@ export default function ChildPlaylistPage() {
 
                   <div className={`mt-3 flex items-center justify-between border-t pt-2.5 ${isTv ? 'border-white/10' : 'border-black/10'}`}>
                     <span className="text-xs font-bold text-[#1c90d8]">
-                      Regarder ›
+                      Regarder
                     </span>
                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1c90d8]/10 text-[#1c90d8] text-xs font-bold group-hover:bg-[#1c90d8] group-hover:text-white transition">
-                      ▶
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     </span>
                   </div>
                 </div>
@@ -356,7 +352,7 @@ export default function ChildPlaylistPage() {
             )}
             {!hasMore && videos.length > VIDEOS_PER_PAGE && (
               <span className="text-xs font-bold text-gray-400">
-                🎉 Tous les épisodes sont affichés !
+                Tous les épisodes sont affichés
               </span>
             )}
           </div>

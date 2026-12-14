@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
 import { Public } from '../../common/decorators/public.decorator'
@@ -54,13 +55,16 @@ export class TvCastController {
   constructor(private readonly tvCastService: TvCastService) {}
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('sessions')
   @ApiOperation({ summary: 'Créer une session réceptrice TV avec code et QR de jumelage' })
   createSession(@Body() dto: CreateTvSessionDto) {
     return this.tvCastService.createSession(dto.deviceName)
   }
 
+  // The 6-character code is the only secret protecting an unpaired TV: keep guessing expensive.
   @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @Get('sessions/code/:code')
   @ApiOperation({ summary: 'Lire l’état courant d’une session TV par son code de jumelage' })
   getByCode(@Param('code') code: string) {
@@ -69,6 +73,7 @@ export class TvCastController {
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('pair')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Jumeler une TV au compte parent via code ou QR' })

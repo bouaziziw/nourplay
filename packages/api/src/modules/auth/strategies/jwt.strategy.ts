@@ -14,7 +14,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: config.get<string>('jwt.accessSecret'),
+      // Fail fast at boot rather than silently verifying tokens with an undefined secret.
+      secretOrKey: config.getOrThrow<string>('jwt.accessSecret'),
     })
   }
 

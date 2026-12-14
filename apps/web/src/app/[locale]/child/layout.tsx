@@ -13,10 +13,19 @@ import { ParentUnlockModal } from '../../../components/ParentUnlockModal'
 import { ChildCountdownTimer } from '../../../components/ChildCountdownTimer'
 import { useTvNavigation, setTvModeEnabled } from '../../../hooks/useTvNavigation'
 import { useChildRealtime } from '../../../hooks/useChildRealtime'
+import { childGuardAction } from '../../../lib/childGuard'
+import { Heart, Lock, Monitor, Tv, Moon, AlarmClock, Star, Pause, type LucideIcon } from 'lucide-react'
+
+const DENIAL_ICONS: Record<ViewingDenialKind, LucideIcon> = {
+  DAILY_LIMIT: Star,
+  OUTSIDE_SCHEDULE: AlarmClock,
+  BEDTIME: Moon,
+  BLOCKED: Pause,
+}
 
 function ChildGuard({ children }: { children: React.ReactNode }) {
   const { session, hydrated, clear, updateViewingBlocked, applyRemoteState, isSessionExpired } = useChildSession()
-  const { token, loading: authLoading, unlockParentMode, parentModeUnlocked } = useAuth()
+  const { token, loading: authLoading, unlockParentMode, parentModeUnlocked, sessionUnavailable, refreshToken } = useAuth()
   const { isTv, showTvHelper } = useTvNavigation()
   const router = useRouter()
   const locale = useLocale()
@@ -41,16 +50,19 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (authLoading || isUnlocking || parentModeUnlocked) return
-    if (!token) {
-      router.replace(`/${locale}/auth/login`)
-      return
-    }
-    if (!hydrated) return
-    if (!session && !isProfileSelector) {
-      router.replace(`/${locale}/child`)
-    }
-  }, [authLoading, isUnlocking, parentModeUnlocked, token, hydrated, session, isProfileSelector, router, locale])
+    const action = childGuardAction({
+      authLoading,
+      isUnlocking,
+      parentModeUnlocked,
+      hasToken: Boolean(token),
+      sessionUnavailable,
+      sessionHydrated: hydrated,
+      hasChildSession: Boolean(session),
+      isProfileSelector,
+    })
+    if (action === 'login') router.replace(`/${locale}/auth/login`)
+    else if (action === 'profiles') router.replace(`/${locale}/child`)
+  }, [authLoading, isUnlocking, parentModeUnlocked, token, sessionUnavailable, hydrated, session, isProfileSelector, router, locale])
 
   const handleParentUnlock = async (secret: string) => {
     setIsUnlocking(true)
@@ -99,6 +111,16 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
     }
   }, [session?.isViewingBlocked])
 
+  // The guard lives across every child page, so it must not carry the PREVIOUS profile's state into the next
+  // one: a daily limit, a pause reason or an open "Mode Parent" window from profile A would otherwise block
+  // profile B right after picking it, looking like the app asks the parent to log in again.
+  const activeProfileId = session?.profileId
+  useEffect(() => {
+    setDailyWatchedSec(null)
+    setDenialKind(null)
+    setUnlockOpen(false)
+  }, [activeProfileId])
+
   // Server state is the source of truth. Socket events make changes instant (block, unblock,
   // timer/limits); a short poll + resync on reconnect/online/visible covers every gap.
   const profileIdForSync = session?.profileId
@@ -123,11 +145,30 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
           sessionLimitMin: profile.sessionLimitMin,
           viewingSchedule: profile.viewingSchedule,
         })
-      } catch {
-        // Fail open on transient errors: the next tick retries; the server still enforces on playback.
+      } catch (err) {
+        // Fail open on transient errors (state untouched; the server still enforces on playback), but report
+        // the failure so the poll backs off while the API is unreachable.
+        throw err
       }
     },
   })
+
+  if (!authLoading && !token && sessionUnavailable) {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center gap-4 px-6 text-center ${isTv ? 'bg-[#090d16] text-slate-50' : 'bg-white text-slate-900'}`}>
+        <p className="text-base font-bold">Connexion momentanément indisponible</p>
+        <p className="max-w-sm text-sm opacity-70">Votre compte reste connecté. Vérifiez la connexion internet puis réessayez.</p>
+        <button
+          type="button"
+          onClick={() => { void refreshToken() }}
+          data-tv-focus="primary"
+          className="rounded-2xl bg-[#1c90d8] px-6 py-3 text-sm font-black text-white shadow-md active:scale-95"
+        >
+          Réessayer
+        </button>
+      </div>
+    )
+  }
 
   if (authLoading || !token || !hydrated) {
     return (
@@ -142,7 +183,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       return (
         <BlockingScreen
           isTv={isTv}
-          title={`${VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].title} ${VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].emoji}`}
+          icon={DENIAL_ICONS[denialKind ?? 'BLOCKED']}
+          title={VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].title}
           message={VIEWING_DENIAL_COPY[denialKind ?? 'BLOCKED'].message}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
           onParentUnlock={() => setUnlockOpen(true)}
@@ -157,7 +199,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       return (
         <BlockingScreen
           isTv={isTv}
-          title="Pas maintenant 🌙"
+          icon={Moon}
+          title="Pas maintenant"
           message="La lecture vidéo n'est pas disponible à cette heure."
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
           onParentUnlock={() => setUnlockOpen(true)}
@@ -172,7 +215,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       return (
         <BlockingScreen
           isTv={isTv}
-          title="Temps écoulé ⏰"
+          icon={AlarmClock}
+          title="Temps écoulé"
           message={`La session de ${session.displayName} est terminée pour aujourd'hui.`}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
           onParentUnlock={() => setUnlockOpen(true)}
@@ -187,7 +231,8 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
       return (
         <BlockingScreen
           isTv={isTv}
-          title="Objectif du jour atteint 🌟"
+          icon={Star}
+          title="Objectif du jour atteint"
           message={`${session.displayName} a atteint sa limite de visionnage pour aujourd'hui. À demain !`}
           onExit={() => { clear(); router.replace(`/${locale}/child`) }}
           onParentUnlock={() => setUnlockOpen(true)}
@@ -276,9 +321,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                       : 'text-black hover:text-rose-500'
                   }`}
                 >
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                  </svg>
+                  <Heart className="w-4 h-4" aria-hidden="true" />
                   <span className="hidden md:inline">Favoris</span>
                 </Link>
                 {isTv && (
@@ -335,7 +378,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
                 className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10 transition-all"
                 title="Quitter l'interface TV"
               >
-                <span>🖥️</span>
+                <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Web</span>
               </button>
             )}
@@ -350,7 +393,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
               }`}
               title="Accéder au Mode Parent"
             >
-              <span>🔒</span>
+              <Lock className="h-4 w-4" aria-hidden="true" />
               <span>Mode Parent</span>
             </button>
           </div>
@@ -382,7 +425,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-full bg-slate-900/90 text-white px-5 py-2 text-xs font-black shadow-2xl backdrop-blur-md border border-white/20 flex items-center gap-3 pointer-events-none"
         >
           <span className="flex items-center gap-1.5 text-sky-400">
-            <span>📺</span>
+            <Tv className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Mode TV</span>
           </span>
           <span className="text-gray-500">|</span>
@@ -399,6 +442,7 @@ function ChildGuard({ children }: { children: React.ReactNode }) {
 
 function BlockingScreen({
   isTv = false,
+  icon: Icon,
   title,
   message,
   onExit,
@@ -408,6 +452,7 @@ function BlockingScreen({
   onUnlockSubmit,
 }: {
   isTv?: boolean
+  icon: LucideIcon
   title: string
   message: string
   onExit: () => void
@@ -425,9 +470,11 @@ function BlockingScreen({
             isTv ? 'bg-slate-900 border-white/15 text-slate-50' : 'bg-white border-slate-200 text-slate-900'
           }`}
         >
-          <p className="text-5xl mb-4">{title.slice(-2)}</p>
+          <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full ${isTv ? 'bg-sky-500/20 text-sky-300' : 'bg-[#1c90d8]/10 text-[#1c90d8]'}`}>
+            <Icon className="h-8 w-8" strokeWidth={1.75} aria-hidden="true" />
+          </div>
           <h2 className={`text-xl font-bold mb-2 ${isTv ? 'text-white' : 'text-slate-900'}`}>
-            {title.slice(0, -2).trim()}
+            {title}
           </h2>
           <p className={`text-sm mb-6 ${isTv ? 'text-slate-300' : 'text-slate-600'}`}>{message}</p>
 
@@ -438,7 +485,7 @@ function BlockingScreen({
             tabIndex={0}
             className="w-full bg-[#1c90d8] hover:bg-[#1572ad] text-white font-black px-6 py-3 rounded-2xl transition-transform active:scale-95 shadow-xl flex items-center justify-center gap-2"
           >
-            <span>🔒</span>
+            <Lock className="h-4 w-4" aria-hidden="true" />
             <span>Accéder au Mode Parent</span>
           </button>
 
@@ -454,15 +501,16 @@ function BlockingScreen({
             Changer de profil
           </button>
 
-          {/* Lien de secours : Page de connexion */}
-          <Link
-            href={`/${locale}/auth/login`}
-            className={`mt-4 block text-xs font-semibold hover:text-[#1c90d8] underline underline-offset-2 transition-colors ${
+          {/* Changer de compte est une action sensible : elle passe d'abord par le code parent. */}
+          <button
+            type="button"
+            onClick={onParentUnlock}
+            className={`mt-4 block w-full text-xs font-semibold hover:text-[#1c90d8] underline underline-offset-2 transition-colors ${
               isTv ? 'text-slate-400' : 'text-slate-500'
             }`}
           >
-            Se connecter avec un autre compte
-          </Link>
+            Changer de compte (code parent requis)
+          </button>
         </div>
       </div>
       {unlockOpen && (

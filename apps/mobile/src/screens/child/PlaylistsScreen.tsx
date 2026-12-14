@@ -27,6 +27,8 @@ import { TvHomeView, type ChildApprovedVideo } from '../../components/tv/TvHomeV
 import { useIsTV } from '../../utils/tv'
 import { getAuthErrorMessage } from '../../utils/authError'
 import { unpackPlaylistDescription } from '../../utils/playlistCategory'
+import { IconText } from '../../components/IconText'
+import { Clapperboard, Heart, Lock, Play } from 'lucide-react-native'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChildPlaylists'>
 
@@ -231,7 +233,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
         violationHandledRef.current = true
         void sendLocalScreenTimeNotification(session.displayName)
         Alert.alert(
-          expired ? 'Temps écoulé ⏰' : 'Hors horaires autorisés',
+          expired ? 'Temps écoulé' : 'Hors horaires autorisés',
           expired
             ? `La session de ${session.displayName} est terminée.`
             : `Le visionnage pour ${session.displayName} n'est plus autorisé à cette heure-ci.`,
@@ -311,7 +313,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
     if (auth?.token && session.profileId) {
       void api.users.notifySessionExpired(auth.token, session.profileId).catch(() => {})
     }
-    Alert.alert('Temps écoulé ⏰', `La session de ${session.displayName} est terminée pour aujourd'hui.`, [
+    Alert.alert('Temps écoulé', `La session de ${session.displayName} est terminée pour aujourd'hui.`, [
       {
         text: 'OK',
         onPress: () => {
@@ -327,7 +329,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
       <TouchableOpacity style={styles.favBackdrop} activeOpacity={1} onPress={() => setShowFavorites(false)} />
       <View style={styles.favSheet}>
         <View style={styles.favHandle} />
-        <Text style={styles.favTitle}>❤️ Mes favoris</Text>
+        <IconText icon={Heart} fill gap={8} style={styles.favTitle} containerStyle={{ justifyContent: 'flex-start', marginBottom: 12 }}>Mes favoris</IconText>
         {favoritesLoading ? (
           <ActivityIndicator style={{ marginVertical: 24 }} color="#1c90d8" />
         ) : favorites.length === 0 ? (
@@ -345,7 +347,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                   navigation.push('Watch', { videoId: fav.video.id, fallbackVideo: fav.video })
                 }}
               >
-                <Text style={styles.favRowIcon}>▶</Text>
+                <Play size={16} color="#1c90d8" fill="#1c90d8" />
                 <Text style={styles.favRowTitle} numberOfLines={2}>{fav.video.title}</Text>
               </TvFocusable>
             )}
@@ -410,7 +412,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                   style={styles.mobileNavTab}
                   accessibilityLabel="Favoris"
                 >
-                  <Text style={styles.mobileNavTabText}>❤️</Text>
+                  <Heart size={20} color="#f43f5e" strokeWidth={2.25} />
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -431,7 +433,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
               style={styles.parentBtn}
               activeOpacity={0.8}
             >
-              <Text style={styles.parentBtnText}>🔒 Parent</Text>
+              <IconText icon={Lock} gap={6} style={styles.parentBtnText}>Parent</IconText>
             </TouchableOpacity>
           </View>
         </View>
@@ -452,7 +454,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                   activeOpacity={0.85}
                   onPress={handlePlayFeatured}
                 >
-                  <Text style={styles.heroPlayBtnText}>▶ Lire la vidéo</Text>
+                  <IconText icon={Play} fill gap={8} style={styles.heroPlayBtnText}>Lire la vidéo</IconText>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -465,7 +467,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
           {loading ? (
             <View style={styles.center}>
               <ActivityIndicator size="large" color="#1c90d8" />
-              <Text style={styles.loadingText}>Chargement des vidéos... 🎬</Text>
+              <Text style={styles.loadingText}>Chargement des vidéos…</Text>
             </View>
           ) : loadError ? (
             <View style={styles.center}>
@@ -497,7 +499,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
                         <OptimizedImage uri={firstThumb} style={styles.cardImg} recyclingKey={pl.id} />
                       ) : null}
                       <View style={styles.cardPlayBadge}>
-                        <Text style={styles.cardPlayIcon}>▶</Text>
+                        <Play size={20} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
                       </View>
                     </View>
                     <View style={styles.cardBody}>
@@ -509,7 +511,7 @@ export default function ChildPlaylistsScreen({ navigation }: Props) {
             />
           ) : (
             <View style={styles.center}>
-              <Text style={styles.emptyEmoji}>🎬</Text>
+              <Clapperboard size={40} color="#94a3b8" strokeWidth={1.5} style={{ marginBottom: 10 }} />
               <Text style={styles.emptyTitle}>Aucune playlist approuvée</Text>
               <Text style={styles.emptySub}>
                 Demande à un parent d&apos;ajouter et de valider des vidéos depuis son espace.
@@ -605,7 +607,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardPlayIcon: { color: '#ffffff', fontSize: 24, fontWeight: '900' },
   cardBody: { marginTop: 6 },
   cardTitle: {
     color: '#000000',
@@ -617,16 +618,14 @@ const styles = StyleSheet.create({
   errorText: { color: '#b91c1c', fontSize: 13, fontWeight: '600', textAlign: 'center', marginBottom: 12 },
   retryBtn: { backgroundColor: '#1c90d8', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10, minHeight: 42, justifyContent: 'center' },
   retryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
-  emptyEmoji: { fontSize: 40, marginBottom: 10 },
   emptyTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 4, textAlign: 'center' },
   emptySub: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 19 },
   favBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   favSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 28, maxHeight: '70%' },
   favHandle: { width: 40, height: 4, backgroundColor: '#e5e7eb', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 12 },
-  favTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
+  favTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
   favEmpty: { fontSize: 14, color: '#64748b', textAlign: 'center', paddingVertical: 24 },
   favRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 8, borderRadius: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
-  favRowIcon: { fontSize: 16, color: '#1c90d8', fontWeight: '800' },
   favRowTitle: { flex: 1, fontSize: 14, fontWeight: '600', color: '#0f172a' },
   favCloseBtn: { marginTop: 12, backgroundColor: '#f1f5f9', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   favCloseText: { fontSize: 14, fontWeight: '700', color: '#334155' },

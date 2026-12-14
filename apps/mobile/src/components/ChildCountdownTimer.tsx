@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { View, Text, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native'
 import { useIsTV } from '../utils/tv'
+import { IconText } from './IconText'
+import { Clock } from 'lucide-react-native'
 
 interface Props {
   sessionLimitMin: number | null
@@ -95,7 +97,7 @@ export function ChildCountdownTimer({
 
   return (
     <View style={[styles.badge, containerStyle]}>
-      <Text style={textStyle}>⏱️ {formatTime(remainingSec)}</Text>
+      <IconText icon={Clock} style={textStyle} gap={4}>{formatTime(remainingSec)}</IconText>
     </View>
   )
 }

@@ -21,6 +21,8 @@ interface AuthState {
 }
 
 interface AuthContext extends AuthState {
+  /** The API could not be reached while restoring the session: the account is NOT signed out, retry instead of asking for a login. */
+  sessionUnavailable: boolean
   login: (email: string, password: string) => Promise<{ requiresTwoFactor?: boolean; userId?: string }>
   logout: () => Promise<void>
   refreshToken: () => Promise<void>
@@ -52,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: true,
     parentModeUnlocked: isParentUnlockedStored(),
   }))
+  const [sessionUnavailable, setSessionUnavailable] = useState(false)
   const refreshInFlight = useRef<Promise<void> | null>(null)
 
   const lastRefreshAtRef = useRef(0)
@@ -63,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadUser = useCallback(async (token: string, skipRefreshRetry = false): Promise<'ok' | 'invalid' | 'transient'> => {
     try {
       const user = await api.users.me(token, skipRefreshRetry)
+      setSessionUnavailable(false)
       setState(current => ({
         user,
         token,
@@ -103,8 +107,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         // Still unreachable: keep the current session (cookie is intact) and stop showing the
         // loading state; the online/visibility listeners below retry without a re-login.
+        setSessionUnavailable(true)
         setState(current => ({ ...current, loading: false }))
       } catch {
+        setSessionUnavailable(true)
         setState(current => ({ ...current, loading: false }))
       } finally {
         refreshInFlight.current = null
@@ -156,6 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
     if (result.accessToken) {
       await loadUser(result.accessToken)
+      // The password was just typed: also obtain the parent token the API requires for history & co,
+      // otherwise the first parent-only request after login is refused with a 403.
+      await api.auth.verifyParentPassword(result.accessToken, password).catch(() => {})
       syncHouseholdTimezone(result.accessToken, password)
     }
     setState(current => ({ ...current, parentModeUnlocked: true }))
@@ -237,7 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [lockParentMode])
 
   return (
-    <AuthCtx.Provider value={{ ...state, login, logout, refreshToken, setToken, reloadUser, unlockParentMode, lockParentMode }}>
+    <AuthCtx.Provider value={{ ...state, sessionUnavailable, login, logout, refreshToken, setToken, reloadUser, unlockParentMode, lockParentMode }}>
       {children}
     </AuthCtx.Provider>
   )

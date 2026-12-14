@@ -48,6 +48,19 @@ const withPWA = withPWAInit({
   },
 })
 
+const IS_PROD = process.env.NODE_ENV === 'production'
+
+// API origin the browser talks to directly (http(s) + its websocket twin). Hosted builds go through
+// a same-origin proxy ('self'); a local production build falls back to the dev API like lib/api.ts.
+function apiConnectSources() {
+  const configured = process.env.NEXT_PUBLIC_API_URL
+  let origin = ''
+  if (configured?.startsWith('http')) origin = new URL(configured).origin
+  else if (!configured && !process.env.VERCEL) origin = 'http://localhost:4000'
+  if (!origin) return []
+  return [origin, origin.replace(/^http/, 'ws')]
+}
+
 const securityHeaders = [
   { key: 'X-DNS-Prefetch-Control', value: 'on' },
   { key: 'X-Frame-Options', value: 'DENY' },
@@ -62,20 +75,25 @@ const securityHeaders = [
     value: 'max-age=63072000; includeSubDomains; preload',
   },
   {
-    // Report-Only d'abord : Next injecte des scripts inline ; passer en `Content-Security-Policy`
-    // (avec nonces via middleware) après avoir observé les rapports.
-    key: 'Content-Security-Policy-Report-Only',
+    // Appliquée en production. En développement elle reste en Report-Only : le serveur de dev
+    // utilise des scripts `eval` (HMR) et l'API locale en http://localhost:4000, que la politique
+    // de production bloquerait. `'unsafe-inline'` reste nécessaire tant que Next injecte ses scripts
+    // inline sans nonce ; les directives de cadrage (frame-ancestors, frame-src, object-src,
+    // base-uri, form-action) sont déjà pleinement effectives.
+    key: IS_PROD ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only',
     value: [
       "default-src 'self'",
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
       "form-action 'self'",
-      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
+      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https: wss:",
-      "script-src 'self' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com",
+      ["connect-src 'self' https: wss:", ...apiConnectSources()].join(' '),
+      "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
     ].join('; '),
   },
 ]
@@ -109,6 +127,7 @@ const nextConfig = {
   output: process.platform === 'win32' ? undefined : 'standalone',
   compress: true,
   poweredByHeader: false,
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
   skipTrailingSlashRedirect: true,
   async rewrites() {

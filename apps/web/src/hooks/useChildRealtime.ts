@@ -19,10 +19,18 @@ declare global {
   }
 }
 
+/** Same resolution as lib/api.ts: the socket must reach the API, not the Next dev server. */
 function apiBaseUrl(): string {
   const apiEnv = process.env.NEXT_PUBLIC_API_URL
   if (apiEnv && apiEnv.startsWith('http')) return apiEnv.replace(/\/api\/v1\/?$/, '')
-  return typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname
+    // Hosted builds reach the API through a same-origin proxy (relative NEXT_PUBLIC_API_URL).
+    if (apiEnv?.startsWith('/') || host.endsWith('vercel.app') || host.endsWith('nour-play.app')) {
+      return window.location.origin
+    }
+  }
+  return 'http://localhost:4000'
 }
 
 /**
@@ -46,7 +54,7 @@ export function useChildRealtime({ token, profileId, sync, onCommand }: Options)
           transports: ['websocket', 'polling'],
           reconnection: true,
           reconnectionDelay: 1_000,
-          reconnectionDelayMax: 10_000,
+          reconnectionDelayMax: 30_000,
         }),
       sync: () => syncRef.current(),
       onConnectionChange: setConnected,

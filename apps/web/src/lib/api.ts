@@ -1,4 +1,6 @@
-import { classifyRefreshStatus } from './refreshStatus'
+import { hasRecentUserInteraction, installUserInteractionTracking } from './parentActivity'
+import { classifyRefreshStatus, isCredentialCheckPath } from './refreshStatus'
+import { cachedGet, invalidateRequestCache, isCacheablePath } from './requestCache'
 function getApiUrl(): string {
   if (process.env.NEXT_PUBLIC_API_URL?.startsWith('/')) {
     return process.env.NEXT_PUBLIC_API_URL
@@ -77,6 +79,20 @@ async function refreshAccessToken(): Promise<string | null> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}, isRetry = false): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (method !== 'GET') {
+    try {
+      return await requestNetwork<T>(path, init, isRetry)
+    } finally {
+      invalidateRequestCache()
+    }
+  }
+  if (isRetry || init.signal || !isCacheablePath(path)) return requestNetwork<T>(path, init, isRetry)
+  const auth = (init.headers as Record<string, string> | undefined)?.Authorization ?? ''
+  return cachedGet<T>(`${auth}|${path}`, () => requestNetwork<T>(path, init, isRetry))
+}
+
+async function requestNetwork<T>(path: string, init: RequestInit = {}, isRetry = false): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     credentials: 'include',
@@ -89,6 +105,7 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
     && !isRetry
     && !path.startsWith('/auth/login')
     && !path.startsWith('/auth/refresh')
+    && !isCredentialCheckPath(path)
   ) {
     const newToken = await refreshAccessToken()
     if (newToken) {
@@ -111,6 +128,10 @@ async function request<T>(path: string, init: RequestInit = {}, isRetry = false)
     notifyParentLockRequired(res.status, body.code)
     throw new ApiError(res.status, msg, body.code, body.reason)
   }
+
+  // Sliding renewal: the API re-issues the parent token while the parent is active.
+  const renewedParentToken = res.headers.get('X-Parent-Token')
+  if (renewedParentToken) setParentToken(renewedParentToken)
 
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -511,6 +532,8 @@ export interface WatchPartyInfo {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // -- Jeton "mode parent" (exige par l'API pour l'historique)
+installUserInteractionTracking(typeof window !== 'undefined' ? window : undefined)
+
 const PARENT_TOKEN_KEY = 'nourplay_parent_token'
 export const PARENT_LOCK_EVENT = 'nourplay:parent-lock-required'
 let parentTokenMem: string | null = null
@@ -541,7 +564,9 @@ function notifyParentLockRequired(status: number, code?: string) {
 
 function bearer(token: string): { headers: Record<string, string> } {
   const parent = getParentToken()
-  return { headers: { Authorization: `Bearer ${token}`, ...(parent ? { 'X-Parent-Token': parent } : {}) } }
+  // The activity flag lets the API renew the unlock; it is sent only after a real user interaction.
+  const activity: Record<string, string> = parent && hasRecentUserInteraction() ? { 'X-Parent-Activity': '1' } : {}
+  return { headers: { Authorization: `Bearer ${token}`, ...(parent ? { 'X-Parent-Token': parent } : {}), ...activity } }
 }
 
 async function requestBlob(path: string, init: RequestInit = {}, isRetry = false): Promise<Blob> {
@@ -552,6 +577,7 @@ async function requestBlob(path: string, init: RequestInit = {}, isRetry = false
     && !isRetry
     && !path.startsWith('/auth/login')
     && !path.startsWith('/auth/refresh')
+    && !isCredentialCheckPath(path)
   ) {
     const newToken = await refreshAccessToken()
     if (newToken) {

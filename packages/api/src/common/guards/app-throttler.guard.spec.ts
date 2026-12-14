@@ -1,8 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractClientTracker } from './app-throttler.guard'
 
 describe('extractClientTracker', () => {
-  it('prefers x-vercel-forwarded-for over proxy ip', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('prefers x-vercel-forwarded-for over proxy ip when running on Vercel', () => {
+    vi.stubEnv('VERCEL', '1')
     const tracker = extractClientTracker({
       ip: '127.0.0.1',
       method: 'GET',
@@ -15,32 +18,25 @@ describe('extractClientTracker', () => {
     expect(tracker).toBe('203.0.113.42')
   })
 
-  it('falls back to first x-forwarded-for then x-real-ip then req.ip', () => {
-    expect(
+  it('ignores client-supplied forwarding headers off Vercel (no rate-limit bypass)', () => {
+    vi.stubEnv('VERCEL', '')
+    const base = { ip: '198.51.100.7', method: 'GET', originalUrl: '/api/v1/videos' }
+    const forged = ['1.1.1.1', '2.2.2.2', '3.3.3.3'].map((fake) =>
       extractClientTracker({
-        ip: '127.0.0.1',
-        method: 'GET',
-        originalUrl: '/api/v1/videos',
-        headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.2' },
+        ...base,
+        headers: { 'x-forwarded-for': fake, 'x-real-ip': fake, 'x-vercel-forwarded-for': fake },
       }),
-    ).toBe('198.51.100.7')
-
-    expect(
-      extractClientTracker({
-        ip: '127.0.0.1',
-        method: 'GET',
-        originalUrl: '/api/v1/videos',
-        headers: { 'x-real-ip': '192.0.2.55' },
-      }),
-    ).toBe('192.0.2.55')
+    )
+    expect(new Set(forged)).toEqual(new Set(['198.51.100.7']))
   })
 
   it('scopes POST /auth/login tracking by client IP and normalized email', () => {
+    vi.stubEnv('VERCEL', '')
     const tracker = extractClientTracker({
-      ip: '127.0.0.1',
+      ip: '203.0.113.10',
       method: 'POST',
       originalUrl: '/api/v1/auth/login',
-      headers: { 'x-forwarded-for': '203.0.113.10' },
+      headers: { 'x-forwarded-for': '9.9.9.9' },
       body: { email: ' Parent@Example.com ' },
     })
     expect(tracker).toBe('203.0.113.10:parent@example.com')
