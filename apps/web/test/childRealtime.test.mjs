@@ -96,3 +96,13 @@ test('poll backs off while the API is unreachable and snaps back after one succe
   await new Promise((r) => setImmediate(r))
   assert.equal(activeTimer().ms, 5_000)
 })
+
+test('without a socket (serverless hosting) it polls fast on its own and stops cleanly', () => {
+  const { calls, ctl, activeTimer } = setup({ createSocket: () => null })
+  assert.deepEqual(calls, ['poll'])
+  assert.equal(activeTimer().ms, 5_000)
+  assert.equal(ctl.isConnected(), false)
+  ctl.notify('visible')
+  assert.equal(calls.at(-1), 'visible')
+  assert.doesNotThrow(() => ctl.stop())
+})

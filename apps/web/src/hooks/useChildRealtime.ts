@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { createChildRealtime, type RemoteCommand } from '../lib/childRealtime'
+import { canHoldSocket } from '../lib/realtimeHost'
 
 interface Options {
   token: string | null
@@ -49,13 +50,15 @@ export function useChildRealtime({ token, profileId, sync, onCommand }: Options)
     const controller = createChildRealtime({
       profileId,
       createSocket: () =>
-        io(`${apiBaseUrl()}/cast`, {
-          auth: { token },
-          transports: ['websocket', 'polling'],
-          reconnection: true,
-          reconnectionDelay: 1_000,
-          reconnectionDelayMax: 30_000,
-        }),
+        canHoldSocket()
+          ? io(`${apiBaseUrl()}/cast`, {
+              auth: { token },
+              transports: ['websocket', 'polling'],
+              reconnection: true,
+              reconnectionDelay: 1_000,
+              reconnectionDelayMax: 30_000,
+            })
+          : null,
       sync: () => syncRef.current(),
       onConnectionChange: setConnected,
       onCommand: (cmd, latencyMs) => {
