@@ -1,0 +1,9 @@
+# Exceptions Trivy (lues par aquasecurity/trivy-action depuis la racine). Chaque ligne expire : revue obligatoire.
+#
+# domutils 3.2.2 (DoS CPU/mémoire sur documents très imbriqués), corrigé uniquement en domutils >= 4.1.0.
+# Chemin : apps/mobile > react-native-svg > css-select@5 > domutils@3. Aucun css-select / react-native-svg
+# publié n'utilise encore domutils >= 4 (4.x = ESM seul + domhandler 6, risque de casser le build mobile).
+# Exposition faible : analyse de chaînes SVG écrites par les développeurs, pas d'entrée utilisateur.
+# À retirer dès qu'une version amont embarque domutils >= 4.1.0.
+CVE-2026-145164 exp:2027-03-31
+CVE-2026-145165 exp:2027-03-31
