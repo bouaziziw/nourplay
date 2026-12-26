@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import { api, TvSessionInfo } from '../../../lib/api'
 import { VideoPlayer } from '../../../components/VideoPlayer'
 import { RemoteImage } from '../../../components/RemoteImage'
+import { canHoldSocket } from '../../../lib/realtimeHost'
 
 function getSocketBaseUrl(): string {
   if (typeof window !== 'undefined') {
@@ -44,16 +45,19 @@ export default function TvReceiverPage() {
 
   useEffect(() => {
     if (!session?.pairingCode) return
-    const socket = io(`${getSocketBaseUrl()}/cast`, {
-      auth: { pairingCode: session.pairingCode },
-      transports: ['websocket', 'polling'],
-    })
+    // Serverless hosting cannot hold a socket: the 4 s poll below is then the only channel.
+    const socket = canHoldSocket()
+      ? io(`${getSocketBaseUrl()}/cast`, {
+          auth: { pairingCode: session.pairingCode },
+          transports: ['websocket', 'polling'],
+        })
+      : null
 
-    socket.on('tv:paired', () => {
+    socket?.on('tv:paired', () => {
       void api.tvCast.getByCode(session.pairingCode).then(setSession).catch(() => {})
     })
 
-    socket.on('tv:command', (cmd: Partial<TvSessionInfo>) => {
+    socket?.on('tv:command', (cmd: Partial<TvSessionInfo>) => {
       setSession(prev => prev ? {
         ...prev,
         currentVideoId: cmd.currentVideoId !== undefined ? cmd.currentVideoId : prev.currentVideoId,
@@ -63,7 +67,7 @@ export default function TvReceiverPage() {
       } : prev)
     })
 
-    socket.on('tv:disconnected', () => {
+    socket?.on('tv:disconnected', () => {
       setSession(prev => prev ? { ...prev, status: 'WAITING', currentVideoId: null, queue: [] } : prev)
     })
 
@@ -74,7 +78,7 @@ export default function TvReceiverPage() {
 
     return () => {
       clearInterval(poll)
-      socket.disconnect()
+      socket?.disconnect()
     }
   }, [session?.pairingCode])
 

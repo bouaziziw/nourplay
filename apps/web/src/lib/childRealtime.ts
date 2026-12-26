@@ -27,7 +27,8 @@ export interface RealtimeSocket {
 
 export interface ChildRealtimeOptions {
   profileId: string
-  createSocket: () => RealtimeSocket
+  /** Returns null when no socket can be held (serverless hosting): the poll then runs alone. */
+  createSocket: () => RealtimeSocket | null
   /** Re-reads the profile from the server and applies it. Must be idempotent. */
   sync: (reason: 'connect' | 'event' | 'poll' | 'online' | 'visible') => Promise<void> | void
   /** Called for each command addressed to this profile (after the sync is triggered). */
@@ -93,14 +94,14 @@ export function createChildRealtime(opts: ChildRealtimeOptions): ChildRealtime {
   }
 
   const socket = opts.createSocket()
-  socket.on('connect', () => {
+  socket?.on('connect', () => {
     socket.emit('join-child-session', { profileId: opts.profileId })
     setConnected(true)
     run('connect') // resync: events emitted while we were down are lost
   })
-  socket.on('disconnect', () => setConnected(false))
-  socket.on('connect_error', () => setConnected(false))
-  socket.on('child:remote-command', (cmd: RemoteCommand) => {
+  socket?.on('disconnect', () => setConnected(false))
+  socket?.on('connect_error', () => setConnected(false))
+  socket?.on('child:remote-command', (cmd: RemoteCommand) => {
     if (stopped || !cmd || (cmd.profileId && cmd.profileId !== opts.profileId)) return
     const latency = typeof cmd.ts === 'number' ? now() - cmd.ts : null
     run('event')
@@ -116,7 +117,7 @@ export function createChildRealtime(opts: ChildRealtimeOptions): ChildRealtime {
       if (timer !== null) clearIv(timer)
       timer = null
       try {
-        socket.disconnect()
+        socket?.disconnect()
       } catch {
         // already closed
       }
