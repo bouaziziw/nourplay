@@ -128,6 +128,16 @@ async function bootstrap() {
 }
 
 bootstrap().catch((error) => {
+  // Une seule ligne courte d'abord : les logs Vercel tronquent les messages multi-lignes, et la cause
+  // (connexion DB, Redis, config) doit rester lisible. Les identifiants des URL sont masqués.
+  const e = error as { name?: string; code?: string; message?: string }
+  const summary = `${e?.name ?? 'Error'}${e?.code ? ` [${e.code}]` : ''}: ${String(e?.message ?? error)}`
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(-2)
+    .join(' | ')
+    .replace(/:\/\/[^@\s/]*@/g, '://***@')
+  console.error(`BOOTSTRAP_FAILED ${summary}`)
   console.error('❌ Failed to bootstrap application:', error)
   process.exit(1)
 })
